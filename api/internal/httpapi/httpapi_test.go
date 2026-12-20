@@ -1,0 +1,259 @@
+package httpapi_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/tesserix/tiffin-service/api/internal/analytics"
+	"github.com/tesserix/tiffin-service/api/internal/auth"
+	"github.com/tesserix/tiffin-service/api/internal/customers"
+	"github.com/tesserix/tiffin-service/api/internal/httpapi"
+	"github.com/tesserix/tiffin-service/api/internal/kitchen"
+	"github.com/tesserix/tiffin-service/api/internal/media"
+	"github.com/tesserix/tiffin-service/api/internal/menu"
+	"github.com/tesserix/tiffin-service/api/internal/orders"
+	"github.com/tesserix/tiffin-service/api/internal/secrets"
+	"github.com/tesserix/tiffin-service/api/internal/settings"
+	"github.com/tesserix/tiffin-service/api/internal/testdb"
+)
+
+type memPhotos struct{ m map[string][]byte }
+
+func (p *memPhotos) Put(_ context.Context, key, _ string, body io.Reader) error {
+	b, _ := io.ReadAll(body)
+	p.m[key] = b
+	return nil
+}
+
+func (p *memPhotos) Get(_ context.Context, key string) (io.ReadCloser, string, error) {
+	b, ok := p.m[key]
+	if !ok {
+		return nil, "", media.ErrNotFound
+	}
+	return io.NopCloser(bytes.NewReader(b)), "image/png", nil
+}
+
+type app struct {
+	t      *testing.T
+	h      http.Handler
+	photos *memPhotos
+}
+
+var pngBytes, _ = base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+
+func newApp(t *testing.T, devAuth bool) *app {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	pool := testdb.New(t)
+	now := func() time.Time { return time.Date(2026, 12, 20, 8, 0, 0, 0, time.FixedZone("AEDT", 11*3600)) }
+	st := settings.NewStore(pool)
+	box, _ := secrets.NewBox(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
+	signer, _ := auth.NewSigner("0123456789abcdef0123456789abcdef", now)
+	cust := customers.NewService(pool, st, customers.DevGeocoder{})
+	if err := cust.EnsureAdmins(context.Background(), []string{"samyak.rout@gmail.com"}); err != nil {
+		t.Fatal(err)
+	}
+	photos := &memPhotos{m: map[string][]byte{}}
+	h := httpapi.New(httpapi.Deps{
+		Menu: menu.NewService(menu.NewStore(pool), st, now), Customers: cust, Orders: orders.NewService(pool, st, now),
+		Kitchen: kitchen.NewService(pool), Analytics: analytics.NewService(pool), Secrets: secrets.NewStore(pool, box),
+		Settings: st, Photos: photos, Signer: signer, DevAuth: devAuth, Now: now, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	return &app{t: t, h: h, photos: photos}
+}
+
+func (a *app) do(method, path, token string, body any) (int, map[string]any, string) {
+	a.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req := httptest.NewRequest(method, path, rd)
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	w := httptest.NewRecorder()
+	a.h.ServeHTTP(w, req)
+	var out map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	return w.Code, out, w.Body.String()
+}
+
+func (a *app) login(email string) string {
+	a.t.Helper()
+	code, out, raw := a.do("POST", "/api/v1/auth/dev", "", map[string]string{"email": email, "name": email})
+	if code != 200 {
+		a.t.Fatalf("login %s: %d %s", email, code, raw)
+	}
+	return out["token"].(string)
+}
+
+func (a *app) must(method, path, token string, body any, want int) map[string]any {
+	a.t.Helper()
+	code, out, raw := a.do(method, path, token, body)
+	if code != want {
+		a.t.Fatalf("%s %s = %d, want %d: %s", method, path, code, want, raw)
+	}
+	return out
+}
+
+func TestUnauthenticatedAndNonAdminAreKeptOutOfOwnerRoutes(t *testing.T) {
+	a := newApp(t, true)
+	if code, _, _ := a.do("GET", "/api/v1/me", "", nil); code != 401 {
+		t.Fatalf("no token /me = %d, want 401", code)
+	}
+	if code, _, _ := a.do("GET", "/api/v1/admin/items", "", nil); code != 401 {
+		t.Fatalf("no token admin = %d, want 401", code)
+	}
+	if code, _, _ := a.do("GET", "/api/v1/admin/items", "garbage", nil); code != 401 {
+		t.Fatalf("bad token admin = %d, want 401", code)
+	}
+	stranger := a.login("someone.else@gmail.com")
+	for _, p := range []string{"/api/v1/admin/items", "/api/v1/admin/queue", "/api/v1/admin/customers", "/api/v1/admin/secrets", "/api/v1/admin/analytics"} {
+		if code, _, _ := a.do("GET", p, stranger, nil); code != 403 {
+			t.Fatalf("customer %s = %d, want 403", p, code)
+		}
+	}
+	owner := a.login("Samyak.Rout@gmail.com")
+	a.must("GET", "/api/v1/admin/items", owner, nil, 200)
+}
+
+func TestDevLoginRouteDoesNotExistWhenDisabled(t *testing.T) {
+	a := newApp(t, false)
+	if code, _, _ := a.do("POST", "/api/v1/auth/dev", "", map[string]string{"email": "x@y.com"}); code != 404 {
+		t.Fatalf("dev login with auth disabled = %d, want 404", code)
+	}
+}
+
+func TestOrderJourneyFromMenuToKitchenToCancellation(t *testing.T) {
+	a := newApp(t, true)
+	owner := a.login("samyak.rout@gmail.com")
+	cust := a.login("asha@example.com")
+
+	item := a.must("POST", "/api/v1/admin/items", owner, map[string]any{"name": "Dal thali", "kind": "thali", "price_cents": 1400, "active": true}, 201)
+	id := item["id"].(string)
+	a.must("PUT", "/api/v1/admin/menu/2026-12-22", owner, map[string]any{"item_ids": []string{id}}, 204)
+	a.must("PUT", "/api/v1/admin/menu/2027-02-01", owner, map[string]any{"item_ids": []string{id}}, 400)
+
+	menuOut := a.must("GET", "/api/v1/menu", "", nil, 200)
+	if days := menuOut["days"].([]any); len(days) != 1 {
+		t.Fatalf("menu days = %v, want 1", days)
+	}
+
+	order := map[string]any{"payment_method": "cod", "days": []any{map[string]any{"date": "2026-12-22", "lines": []any{map[string]any{"item_id": id, "qty": 2}}}}}
+	a.must("POST", "/api/v1/orders", cust, order, 400)
+	a.must("PUT", "/api/v1/me", cust, map[string]any{"name": "Asha", "phone": "0400111222"}, 200)
+	a.must("PUT", "/api/v1/me/address", cust, map[string]any{"line1": "1 Swan St", "suburb": "Richmond", "postcode": "3121"}, 200)
+	a.must("PUT", "/api/v1/me/address", cust, map[string]any{"line1": "1 Nowhere", "suburb": "X", "postcode": "0000"}, 400)
+
+	q := a.must("POST", "/api/v1/orders/quote", cust, order, 200)
+	if q["total_cents"].(float64) != 2800 {
+		t.Fatalf("quote = %v, want 2800", q)
+	}
+	placed := a.must("POST", "/api/v1/orders", cust, order, 201)
+	dayID := placed["days"].([]any)[0].(map[string]any)["id"].(string)
+
+	queue := a.must("GET", "/api/v1/admin/queue?date=2026-12-22", owner, nil, 200)
+	cards := queue["cards"].([]any)
+	if len(cards) != 1 || cards[0].(map[string]any)["phone"] != "0400111222" {
+		t.Fatalf("queue = %v", queue)
+	}
+	a.must("POST", "/api/v1/admin/queue/"+dayID+"/status", owner, map[string]any{"status": "preparing"}, 409)
+	a.must("POST", "/api/v1/admin/queue/"+dayID+"/status", owner, map[string]any{"status": "accepted"}, 204)
+
+	stranger := a.login("mallory@example.com")
+	a.must("POST", "/api/v1/order-days/"+dayID+"/cancel", stranger, nil, 404)
+	res := a.must("POST", "/api/v1/order-days/"+dayID+"/cancel", cust, nil, 200)
+	if res["fee_cents"].(float64) != 0 {
+		t.Fatalf("cancel 2 days ahead fee = %v, want 0", res["fee_cents"])
+	}
+	mine := a.must("GET", "/api/v1/orders", cust, nil, 200)
+	if st := mine["orders"].([]any)[0].(map[string]any)["days"].([]any)[0].(map[string]any)["status"]; st != "cancelled" {
+		t.Fatalf("status = %v, want cancelled", st)
+	}
+	a.must("POST", "/api/v1/order-days/"+dayID+"/cancel", cust, nil, 409)
+}
+
+func multipartFile(name string, data []byte) (*bytes.Buffer, string) {
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	fw, _ := w.CreateFormFile("file", name)
+	_, _ = fw.Write(data)
+	_ = w.Close()
+	return &buf, w.FormDataContentType()
+}
+
+func TestPhotoUploadValidatesTypeAndServesPublicly(t *testing.T) {
+	a := newApp(t, true)
+	owner := a.login("samyak.rout@gmail.com")
+	item := a.must("POST", "/api/v1/admin/items", owner, map[string]any{"name": "Paneer", "kind": "item", "price_cents": 900, "active": true}, 201)
+	id := item["id"].(string)
+
+	upload := func(token, name string, data []byte) *httptest.ResponseRecorder {
+		body, ct := multipartFile(name, data)
+		req := httptest.NewRequest("POST", "/api/v1/admin/items/"+id+"/photo", body)
+		req.Header.Set("Content-Type", ct)
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		a.h.ServeHTTP(w, req)
+		return w
+	}
+	if w := upload(owner, "x.png", []byte("<html>not an image</html>")); w.Code != 400 {
+		t.Fatalf("non-image upload = %d, want 400", w.Code)
+	}
+	if w := upload(a.login("c@example.com"), "x.png", pngBytes); w.Code != 403 {
+		t.Fatalf("customer upload = %d, want 403", w.Code)
+	}
+	w := upload(owner, "x.png", pngBytes)
+	if w.Code != 200 {
+		t.Fatalf("upload = %d %s", w.Code, w.Body.String())
+	}
+	var out map[string]string
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	if !strings.HasSuffix(out["photo_key"], ".png") {
+		t.Fatalf("key = %q", out["photo_key"])
+	}
+	get := httptest.NewRecorder()
+	a.h.ServeHTTP(get, httptest.NewRequest("GET", "/media/"+out["photo_key"], nil))
+	if get.Code != 200 || !bytes.Equal(get.Body.Bytes(), pngBytes) {
+		t.Fatalf("media get = %d", get.Code)
+	}
+	miss := httptest.NewRecorder()
+	a.h.ServeHTTP(miss, httptest.NewRequest("GET", "/media/missing.png", nil))
+	if miss.Code != 404 {
+		t.Fatalf("missing media = %d, want 404", miss.Code)
+	}
+}
+
+func TestSecretsAreWriteOnlyOverHTTP(t *testing.T) {
+	a := newApp(t, true)
+	owner := a.login("samyak.rout@gmail.com")
+	a.must("PUT", "/api/v1/admin/secrets/stripe_secret_key", owner, map[string]any{"value": "sk_test_topsecret"}, 204)
+	code, _, raw := a.do("GET", "/api/v1/admin/secrets", owner, nil)
+	if code != 200 || !strings.Contains(raw, "stripe_secret_key") || strings.Contains(raw, "topsecret") {
+		t.Fatalf("list = %d %s", code, raw)
+	}
+	a.must("PUT", "/api/v1/admin/secrets/Bad%20Name", owner, map[string]any{"value": "x"}, 400)
+}
+
+func TestSettingsRejectBrokenPolicy(t *testing.T) {
+	a := newApp(t, true)
+	owner := a.login("samyak.rout@gmail.com")
+	cfg := a.must("GET", "/api/v1/admin/settings", owner, nil, 200)
+	cfg["delivery_bands"] = []any{map[string]any{"max_km": 7, "cents": 0}}
+	a.must("PUT", "/api/v1/admin/settings", owner, cfg, 400)
+}

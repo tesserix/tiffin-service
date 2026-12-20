@@ -1,0 +1,285 @@
+package httpapi
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/tesserix/tiffin-service/api/internal/menu"
+	"github.com/tesserix/tiffin-service/api/internal/settings"
+)
+
+const maxPhotoBytes = 5 << 20
+
+var photoTypes = map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+
+func (s *Server) getPhoto(c *gin.Context) {
+	if s.Photos == nil {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	body, ct, err := s.Photos.Get(c.Request.Context(), c.Param("key"))
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	defer body.Close()
+	c.Header("Cache-Control", "public, max-age=31536000, immutable")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.DataFromReader(http.StatusOK, -1, ct, body, nil)
+}
+
+func (s *Server) adminItems(c *gin.Context) {
+	items, err := s.Menu.Items(c.Request.Context())
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": orEmpty(items)})
+}
+
+func (s *Server) adminCreateItem(c *gin.Context) {
+	var in menu.ItemInput
+	if !bind(c, &in) {
+		return
+	}
+	it, err := s.Menu.CreateItem(c.Request.Context(), in)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, it)
+}
+
+func (s *Server) adminUpdateItem(c *gin.Context) {
+	var in menu.ItemInput
+	if !bind(c, &in) {
+		return
+	}
+	it, err := s.Menu.UpdateItem(c.Request.Context(), c.Param("id"), in)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, it)
+}
+
+func (s *Server) adminPhoto(c *gin.Context) {
+	if s.Photos == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "photo storage is not configured"})
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxPhotoBytes+1024)
+	fh, err := c.FormFile("file")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "attach an image under 5 MB as 'file'"})
+		return
+	}
+	f, err := fh.Open()
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	defer f.Close()
+	head := make([]byte, 512)
+	n, _ := io.ReadFull(f, head)
+	ct := http.DetectContentType(head[:n])
+	ext, ok := photoTypes[ct]
+	if !ok || fh.Size > maxPhotoBytes {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "photo must be a JPEG, PNG or WebP under 5 MB"})
+		return
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		s.fail(c, err)
+		return
+	}
+	suffix := make([]byte, 6)
+	if _, err := rand.Read(suffix); err != nil {
+		s.fail(c, err)
+		return
+	}
+	key := c.Param("id") + "-" + hex.EncodeToString(suffix) + ext
+	if err := s.Photos.Put(c.Request.Context(), key, ct, f); err != nil {
+		s.fail(c, err)
+		return
+	}
+	if err := s.Menu.SetPhoto(c.Request.Context(), c.Param("id"), key); err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"photo_key": key})
+}
+
+func (s *Server) adminMenu(c *gin.Context) {
+	days, err := s.Menu.OwnerMenu(c.Request.Context())
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"days": orEmpty(days)})
+}
+
+func (s *Server) adminSetDay(c *gin.Context) {
+	var in struct {
+		ItemIDs []string `json:"item_ids"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if _, err := time.Parse("2006-01-02", c.Param("date")); err != nil {
+		s.fail(c, errors.Join(errBadRequest, errors.New("date must be YYYY-MM-DD")))
+		return
+	}
+	if err := s.Menu.SetDay(c.Request.Context(), c.Param("date"), in.ItemIDs); err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) dayParam(c *gin.Context, name string) (string, bool) {
+	v := c.Query(name)
+	if v == "" {
+		cfg, err := s.Settings.Get(c.Request.Context())
+		if err == nil {
+			v, _ = cfg.Today(s.Now())
+		}
+	}
+	if _, err := time.Parse("2006-01-02", v); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": name + " must be YYYY-MM-DD"})
+		return "", false
+	}
+	return v, true
+}
+
+func (s *Server) adminQueue(c *gin.Context) {
+	day, ok := s.dayParam(c, "date")
+	if !ok {
+		return
+	}
+	cards, err := s.Kitchen.Queue(c.Request.Context(), day)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"date": day, "cards": cards})
+}
+
+func (s *Server) adminPrep(c *gin.Context) {
+	day, ok := s.dayParam(c, "date")
+	if !ok {
+		return
+	}
+	prep, err := s.Kitchen.Prep(c.Request.Context(), day)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"date": day, "items": prep})
+}
+
+func (s *Server) adminAdvance(c *gin.Context) {
+	var in struct {
+		Status string `json:"status"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.Kitchen.Advance(c.Request.Context(), c.Param("id"), in.Status); err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) adminAnalytics(c *gin.Context) {
+	to, ok := s.dayParam(c, "to")
+	if !ok {
+		return
+	}
+	from := c.Query("from")
+	if from == "" {
+		from, _ = settings.AddDays(to, -29)
+	}
+	if _, err := time.Parse("2006-01-02", from); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "from must be YYYY-MM-DD"})
+		return
+	}
+	ov, err := s.Analytics.Overview(c.Request.Context(), from, to)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, ov)
+}
+
+func (s *Server) adminCustomers(c *gin.Context) {
+	rows, err := s.Analytics.Customers(c.Request.Context())
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"customers": orEmpty(rows)})
+}
+
+func (s *Server) adminReviews(c *gin.Context) {
+	rows, err := s.Analytics.Reviews(c.Request.Context())
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"reviews": orEmpty(rows)})
+}
+
+func (s *Server) adminGetSettings(c *gin.Context) {
+	cfg, err := s.Settings.Get(c.Request.Context())
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, cfg)
+}
+
+func (s *Server) adminPutSettings(c *gin.Context) {
+	var in settings.Config
+	if !bind(c, &in) {
+		return
+	}
+	if err := in.Validate(); err != nil {
+		s.fail(c, errors.Join(errBadRequest, err))
+		return
+	}
+	if err := s.Settings.Put(c.Request.Context(), in); err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, in)
+}
+
+func (s *Server) adminListSecrets(c *gin.Context) {
+	list, err := s.Secrets.List(c.Request.Context())
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"secrets": orEmpty(list)})
+}
+
+func (s *Server) adminPutSecret(c *gin.Context) {
+	var in struct {
+		Value string `json:"value"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.Secrets.Put(c.Request.Context(), c.Param("name"), in.Value); err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}

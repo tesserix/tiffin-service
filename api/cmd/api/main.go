@@ -1,0 +1,117 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/tesserix/tiffin-service/api/internal/analytics"
+	"github.com/tesserix/tiffin-service/api/internal/auth"
+	"github.com/tesserix/tiffin-service/api/internal/customers"
+	"github.com/tesserix/tiffin-service/api/internal/db"
+	"github.com/tesserix/tiffin-service/api/internal/httpapi"
+	"github.com/tesserix/tiffin-service/api/internal/kitchen"
+	"github.com/tesserix/tiffin-service/api/internal/media"
+	"github.com/tesserix/tiffin-service/api/internal/menu"
+	"github.com/tesserix/tiffin-service/api/internal/orders"
+	"github.com/tesserix/tiffin-service/api/internal/secrets"
+	"github.com/tesserix/tiffin-service/api/internal/seed"
+	"github.com/tesserix/tiffin-service/api/internal/settings"
+)
+
+func main() {
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if err := run(log); err != nil {
+		log.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func env(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func run(log *slog.Logger) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	appEnv, authMode := env("APP_ENV", "local"), env("AUTH_MODE", "dev")
+	if authMode != "dev" {
+		return errors.New("AUTH_MODE must be dev: Cognito sign-in is not wired yet")
+	}
+	if appEnv != "local" {
+		return fmt.Errorf("AUTH_MODE=dev is refused when APP_ENV=%q", appEnv)
+	}
+	gin.SetMode(gin.ReleaseMode)
+
+	pool, err := db.Connect(ctx, env("DATABASE_URL", "postgres://tiffin:tiffin@localhost:55440/tiffin?sslmode=disable"))
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := db.Migrate(ctx, pool); err != nil {
+		return err
+	}
+
+	signer, err := auth.NewSigner(os.Getenv("AUTH_SIGNING_KEY"), time.Now)
+	if err != nil {
+		return err
+	}
+	box, err := secrets.NewBox(os.Getenv("SECRETS_KEY"))
+	if err != nil {
+		return err
+	}
+	var photos httpapi.Photos
+	if bucket := os.Getenv("S3_BUCKET"); bucket != "" {
+		s3, err := media.NewS3(ctx, media.Config{Endpoint: os.Getenv("S3_ENDPOINT"), Bucket: bucket, Region: env("AWS_REGION", "ap-southeast-2"),
+			AccessKey: os.Getenv("S3_ACCESS_KEY"), SecretKey: os.Getenv("S3_SECRET_KEY")})
+		if err != nil {
+			return err
+		}
+		photos = s3
+	}
+
+	st := settings.NewStore(pool)
+	cust := customers.NewService(pool, st, customers.DevGeocoder{})
+	if err := cust.EnsureAdmins(ctx, strings.Split(os.Getenv("ADMIN_EMAILS"), ",")); err != nil {
+		return err
+	}
+	menuSvc := menu.NewService(menu.NewStore(pool), st, time.Now)
+	if os.Getenv("SEED") == "true" {
+		if err := seed.Run(ctx, pool, menuSvc, st, time.Now()); err != nil {
+			return err
+		}
+	}
+
+	handler := httpapi.New(httpapi.Deps{
+		Menu: menuSvc, Customers: cust, Orders: orders.NewService(pool, st, time.Now), Kitchen: kitchen.NewService(pool),
+		Analytics: analytics.NewService(pool), Secrets: secrets.NewStore(pool, box), Settings: st, Photos: photos,
+		Signer: signer, DevAuth: true, Now: time.Now, Log: log,
+	})
+	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: handler,
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+
+	errc := make(chan error, 1)
+	go func() { errc <- srv.ListenAndServe() }()
+	log.Info("listening", "addr", srv.Addr, "env", appEnv)
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return srv.Shutdown(shutdown)
+}

@@ -1,0 +1,173 @@
+// Package httpapi wires the HTTP routes, auth middleware and error mapping.
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/tesserix/tiffin-service/api/internal/analytics"
+	"github.com/tesserix/tiffin-service/api/internal/auth"
+	"github.com/tesserix/tiffin-service/api/internal/billing"
+	"github.com/tesserix/tiffin-service/api/internal/customers"
+	"github.com/tesserix/tiffin-service/api/internal/kitchen"
+	"github.com/tesserix/tiffin-service/api/internal/media"
+	"github.com/tesserix/tiffin-service/api/internal/menu"
+	"github.com/tesserix/tiffin-service/api/internal/orders"
+	"github.com/tesserix/tiffin-service/api/internal/secrets"
+	"github.com/tesserix/tiffin-service/api/internal/settings"
+)
+
+type Photos interface {
+	Put(ctx context.Context, key, contentType string, body io.Reader) error
+	Get(ctx context.Context, key string) (io.ReadCloser, string, error)
+}
+
+type Deps struct {
+	Menu      *menu.Service
+	Customers *customers.Service
+	Orders    *orders.Service
+	Kitchen   *kitchen.Service
+	Analytics *analytics.Service
+	Secrets   *secrets.Store
+	Settings  *settings.Store
+	Photos    Photos
+	Signer    *auth.Signer
+	DevAuth   bool
+	Now       func() time.Time
+	Log       *slog.Logger
+}
+
+type Server struct{ Deps }
+
+const (
+	ctxUser  = "user"
+	ctxAdmin = "admin"
+)
+
+func New(d Deps) *gin.Engine {
+	s := &Server{d}
+	r := gin.New()
+	r.Use(gin.Recovery(), s.accessLog())
+
+	r.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) })
+	r.GET("/media/:key", s.getPhoto)
+
+	v1 := r.Group("/api/v1")
+	v1.GET("/config", s.publicConfig)
+	v1.GET("/menu", s.customerMenu)
+	if s.DevAuth {
+		v1.POST("/auth/dev", s.devLogin)
+	}
+
+	me := v1.Group("", s.authn())
+	me.GET("/me", s.getMe)
+	me.PUT("/me", s.putMe)
+	me.PUT("/me/address", s.putAddress)
+	me.POST("/orders/quote", s.quote)
+	me.POST("/orders", s.createOrder)
+	me.GET("/orders", s.listOrders)
+	me.PUT("/order-days/:id", s.modifyDay)
+	me.POST("/order-days/:id/cancel", s.cancelDay)
+	me.POST("/order-days/:id/review", s.review)
+
+	ad := v1.Group("/admin", s.authn(), s.requireAdmin())
+	ad.GET("/items", s.adminItems)
+	ad.POST("/items", s.adminCreateItem)
+	ad.PUT("/items/:id", s.adminUpdateItem)
+	ad.POST("/items/:id/photo", s.adminPhoto)
+	ad.GET("/menu", s.adminMenu)
+	ad.PUT("/menu/:date", s.adminSetDay)
+	ad.GET("/queue", s.adminQueue)
+	ad.GET("/prep", s.adminPrep)
+	ad.POST("/queue/:id/status", s.adminAdvance)
+	ad.GET("/analytics", s.adminAnalytics)
+	ad.GET("/customers", s.adminCustomers)
+	ad.GET("/reviews", s.adminReviews)
+	ad.GET("/settings", s.adminGetSettings)
+	ad.PUT("/settings", s.adminPutSettings)
+	ad.GET("/secrets", s.adminListSecrets)
+	ad.PUT("/secrets/:name", s.adminPutSecret)
+	return r
+}
+
+func (s *Server) accessLog() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		start := s.Now()
+		c.Next()
+		s.Log.Info("request", "method", c.Request.Method, "path", c.FullPath(), "status", c.Writer.Status(), "ms", s.Now().Sub(start).Milliseconds())
+	}
+}
+
+func (s *Server) authn() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
+		if !ok {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "sign in required"})
+			return
+		}
+		claims, err := s.Signer.Verify(token)
+		if err != nil {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "session expired, sign in again"})
+			return
+		}
+		c.Set(ctxUser, claims)
+		c.Next()
+	}
+}
+
+func (s *Server) requireAdmin() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		ok, err := s.Customers.IsAdmin(c.Request.Context(), claims(c).Email)
+		if err != nil {
+			s.fail(c, err)
+			c.Abort()
+			return
+		}
+		if !ok {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "this account is not allowed to use the owner site"})
+			return
+		}
+		c.Set(ctxAdmin, true)
+		c.Next()
+	}
+}
+
+func claims(c *gin.Context) auth.Claims { return c.MustGet(ctxUser).(auth.Claims) }
+
+func (s *Server) fail(c *gin.Context, err error) {
+	status, msg := http.StatusInternalServerError, "something went wrong"
+	switch {
+	case errors.Is(err, orders.ErrNotFound), errors.Is(err, menu.ErrNotFound), errors.Is(err, customers.ErrNotFound),
+		errors.Is(err, kitchen.ErrNotFound), errors.Is(err, secrets.ErrNotFound), errors.Is(err, media.ErrNotFound):
+		status, msg = http.StatusNotFound, "not found"
+	case errors.Is(err, orders.ErrLocked), errors.Is(err, orders.ErrNotCancellable), errors.Is(err, billing.ErrTooLate),
+		errors.Is(err, kitchen.ErrBadTransition), errors.Is(err, orders.ErrNotDelivered):
+		status, msg = http.StatusConflict, err.Error()
+	case errors.Is(err, orders.ErrInvalid), errors.Is(err, orders.ErrOutsideWindow), errors.Is(err, orders.ErrNotOnMenu),
+		errors.Is(err, orders.ErrCutoff), errors.Is(err, orders.ErrProfileIncomplete), errors.Is(err, orders.ErrPaymentUnavailable),
+		errors.Is(err, menu.ErrInvalid), errors.Is(err, menu.ErrOutsideHorizon), errors.Is(err, menu.ErrUnknownItem),
+		errors.Is(err, customers.ErrInvalid), errors.Is(err, customers.ErrUnserviceable), errors.Is(err, secrets.ErrInvalid),
+		errors.Is(err, errBadRequest):
+		status, msg = http.StatusBadRequest, err.Error()
+	default:
+		s.Log.Error("request failed", "path", c.FullPath(), "err", err)
+	}
+	c.JSON(status, gin.H{"error": msg})
+}
+
+var errBadRequest = errors.New("bad request")
+
+func bind(c *gin.Context, v any) bool {
+	if err := c.ShouldBindJSON(v); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "request body is not valid"})
+		return false
+	}
+	return true
+}
