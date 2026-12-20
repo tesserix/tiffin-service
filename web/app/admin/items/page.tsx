@@ -50,7 +50,7 @@ export default function Items() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h1 className="text-3xl font-semibold">Items &amp; thalis</h1><p className="mt-1 text-muted">Price and photo changes show on the customer site straight away. Orders already placed keep their price.</p></div>
+        <div><h1 className="text-2xl font-semibold">Items &amp; thalis</h1><p className="mt-1 text-muted">Price and photo changes show on the customer site straight away. Orders already placed keep their price.</p></div>
         <Button onClick={() => { setFormError(null); setDraft(blank); }}>Add item</Button>
       </div>
       <ErrorNote message={error ?? uploadError} />
@@ -59,12 +59,12 @@ export default function Items() {
           <Card key={i.id} className={`flex flex-col overflow-hidden p-0 ${i.active ? "" : "opacity-60"}`}>
             <Photo itemKey={i.photo_key} name={i.name} kind={i.kind} className="h-40 w-full" />
             <div className="flex flex-1 flex-col p-4">
-              <div className="flex items-start justify-between gap-2"><h2 className="text-lg font-semibold">{i.name}</h2><span className="font-extrabold tracking-tight text-lg">{money(i.price_cents)}</span></div>
+              <div className="flex items-start justify-between gap-2"><h2 className="text-lg font-semibold">{i.name}</h2><span className="font-semibold tracking-tight text-lg">{money(i.price_cents)}</span></div>
               <p className="mt-1 line-clamp-2 flex-1 text-sm text-muted">{i.description || "No description"}</p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 {i.kind === "thali" && <Chip tone="brand">Thali</Chip>}{!i.active && <Chip tone="bad">Hidden</Chip>}
                 <span className="ml-auto flex gap-2">
-                  <label className="cursor-pointer rounded-full border border-line bg-paper px-3.5 py-1.5 text-sm hover:bg-cream focus-within:outline-2">
+                  <label className="cursor-pointer rounded-md border border-line bg-paper px-3.5 py-1.5 text-sm hover:bg-cream focus-within:outline-2">
                     {busy === i.id ? "Uploading…" : i.photo_key ? "Replace photo" : "Add photo"}
                     <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(i.id, f); e.target.value = ""; }} />
                   </label>

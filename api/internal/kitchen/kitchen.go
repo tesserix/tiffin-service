@@ -11,7 +11,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/tesserix/tiffin-service/api/internal/loyalty"
 	"github.com/tesserix/tiffin-service/api/internal/pii"
+	"github.com/tesserix/tiffin-service/api/internal/settings"
 )
 
 var (
@@ -54,9 +56,14 @@ type PrepItem struct {
 	Qty  int    `json:"qty"`
 }
 
-type Service struct{ pool *pgxpool.Pool }
+type Service struct {
+	pool     *pgxpool.Pool
+	settings *settings.Store
+}
 
-func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
+func NewService(pool *pgxpool.Pool, st *settings.Store) *Service {
+	return &Service{pool: pool, settings: st}
+}
 
 // Queue lists every order for one delivery day. COD cash to collect includes any carried cancellation fees on the order's first live day.
 func (s *Service) Queue(ctx context.Context, day string) ([]Card, error) {
@@ -125,7 +132,12 @@ func (s *Service) Prep(ctx context.Context, day string) ([]PrepItem, error) {
 	return items, nil
 }
 
+// Advance moves a day one step; reaching delivered fulfils the order and credits loyalty points once.
 func (s *Service) Advance(ctx context.Context, dayID, to string) error {
+	cfg, err := s.settings.Get(ctx)
+	if err != nil {
+		return err
+	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var status string
 		err := tx.QueryRow(ctx, `select status from order_days where id::text = $1 for update`, dayID).Scan(&status)
@@ -140,6 +152,9 @@ func (s *Service) Advance(ctx context.Context, dayID, to string) error {
 		}
 		if _, err := tx.Exec(ctx, `update order_days set status = $2 where id::text = $1`, dayID, to); err != nil {
 			return fmt.Errorf("advance day: %w", err)
+		}
+		if to == "delivered" {
+			return loyalty.Earn(ctx, tx, cfg, dayID)
 		}
 		return nil
 	})

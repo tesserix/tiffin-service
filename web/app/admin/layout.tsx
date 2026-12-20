@@ -4,13 +4,17 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { Button, Card, Loading } from "@/components/ui";
 import { useSession } from "@/components/session";
+import { Logo } from "@/components/Logo";
 
 const nav = [
   { href: "/admin", label: "Dashboard" },
   { href: "/admin/queue", label: "Kitchen" },
+  { href: "/admin/deliveries", label: "Deliveries" },
   { href: "/admin/menu", label: "Menu planner" },
   { href: "/admin/items", label: "Items & thalis" },
+  { href: "/admin/capacity", label: "Capacity" },
   { href: "/admin/customers", label: "Customers" },
+  { href: "/admin/loyalty", label: "Rewards & points" },
   { href: "/admin/reviews", label: "Reviews" },
   { href: "/admin/settings", label: "Settings" },
 ];
@@ -20,7 +24,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const path = usePathname();
   if (!ready) return <Loading />;
   if (!user)
-    return <main className="mx-auto max-w-md px-4 py-16 text-center"><h1 className="text-3xl font-semibold">Owner site</h1><p className="mt-2 text-muted">Sign in with the owner account.</p><Link href="/login"><Button className="mt-6">Sign in</Button></Link></main>;
+    return <main className="mx-auto max-w-md px-4 py-16 text-center"><h1 className="text-2xl font-semibold">Owner site</h1><p className="mt-2 text-muted">Sign in with the owner account.</p><Link href="/login"><Button className="mt-6">Sign in</Button></Link></main>;
   if (!user.is_admin)
     return (
       <main className="mx-auto max-w-md px-4 py-16">
@@ -33,12 +37,12 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     );
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 lg:flex-row">
-      <aside className="lg:w-56 lg:shrink-0">
-        <Link href="/admin" className="mb-4 hidden font-extrabold tracking-tight text-xl font-semibold lg:block">Home <span className="text-brand">Tiffin</span><span className="block text-xs font-sans font-normal text-muted">Owner site</span></Link>
+      <aside className="lg:w-52 lg:shrink-0">
+        <Link href="/admin" className="mb-5 hidden lg:block"><Logo sub={false} /><span className="mt-1 block text-xs text-muted">Owner site</span></Link>
         <nav className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4 lg:mx-0 lg:flex-col lg:px-0" aria-label="Owner">
           {nav.map((n) => {
             const on = n.href === "/admin" ? path === "/admin" : path.startsWith(n.href);
-            return <Link key={n.href} href={n.href} className={`whitespace-nowrap rounded-xl px-3.5 py-2 text-[15px] transition-colors ${on ? "bg-ink text-cream" : "text-muted hover:bg-paper hover:text-ink"}`}>{n.label}</Link>;
+            return <Link key={n.href} href={n.href} className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${on ? "bg-ink text-white" : "text-muted hover:bg-cream hover:text-ink"}`}>{n.label}</Link>;
           })}
         </nav>
         <div className="mt-6 hidden border-t border-line pt-4 text-sm text-muted lg:block">

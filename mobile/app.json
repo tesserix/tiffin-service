@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Home Tiffin",
+    "name": "Mother's Den",
     "slug": "tiffin-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -15,7 +15,7 @@
       "package": "app.tesserix.tiffin",
       "predictiveBackGestureEnabled": false,
       "adaptiveIcon": {
-        "backgroundColor": "#ff3008",
+        "backgroundColor": "#1f4d3a",
         "foregroundImage": "./assets/images/android-icon-foreground.png"
       }
     },

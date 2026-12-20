@@ -26,3 +26,8 @@ export function policyText(c: { free_lead_minutes: number; cancellation_tiers: {
   const steps = c.cancellation_tiers.map((t, i) => `${t.percent}% within ${hoursLabel(bounds[i])}`);
   return `Change or cancel free more than ${hoursLabel(c.free_lead_minutes)} before delivery. After that you can only cancel, for a fee: ${steps.join(", ")}. Nothing can be changed or cancelled in the last ${hoursLabel(bounds[bounds.length - 1])}.`;
 }
+
+export const clock12 = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
+};

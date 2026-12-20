@@ -36,3 +36,27 @@ export function policyText(c: { free_lead_minutes: number; cancellation_tiers: {
   const last = bounds[bounds.length - 1];
   return `Change or cancel free more than ${hoursLabel(c.free_lead_minutes)} before delivery. After that you can only cancel, for a fee: ${steps.join(", ")}. Nothing can be changed or cancelled in the last ${hoursLabel(last)}.`;
 }
+
+export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** "12:00" -> "12:00 pm" */
+export const clock12 = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
+};
+
+export const windowLabel = (start: string, end: string) => `${clock12(start)}–${clock12(end)}`;
+
+const inZone = (iso: string, tz: string, opts: Intl.DateTimeFormatOptions) => new Date(iso).toLocaleString("en-AU", { timeZone: tz, ...opts });
+
+export const timeAt = (iso: string, tz: string) => inZone(iso, tz, { hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s?(am|pm)/i, (m) => m.trim().toLowerCase().padStart(3, " "));
+
+/** "Order by 9:00 am today" / "…tomorrow" / "…Mon 21 Dec" in the kitchen's time zone. */
+export function cutoffPhrase(iso: string, tz: string, today: string) {
+  const day = inZone(iso, tz, { year: "numeric", month: "2-digit", day: "2-digit" }).split("/").reverse().join("-");
+  const when = day === today ? "today" : day === addDays(today, 1) ? "tomorrow" : inZone(iso, tz, { weekday: "short", day: "numeric", month: "short" });
+  return `${timeAt(iso, tz)} ${when}`;
+}
+
+export const pointsLabel = (n: number) => `${n.toLocaleString("en-AU")} pt${n === 1 ? "" : "s"}`;
+export const pointsValue = (points: number, centsPer: number) => money(points * centsPer);

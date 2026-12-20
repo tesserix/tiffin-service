@@ -11,7 +11,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/tesserix/tiffin-service/api/internal/availability"
 	"github.com/tesserix/tiffin-service/api/internal/billing"
+	"github.com/tesserix/tiffin-service/api/internal/loyalty"
 	"github.com/tesserix/tiffin-service/api/internal/settings"
 )
 
@@ -19,7 +21,7 @@ var (
 	ErrInvalid            = errors.New("invalid order")
 	ErrNotFound           = errors.New("order not found")
 	ErrOutsideWindow      = errors.New("day is outside the ordering window")
-	ErrCutoff             = errors.New("ordering for that day has closed")
+	ErrCutoff             = availability.ErrCutoff
 	ErrNotOnMenu          = errors.New("item is not on the menu for that day")
 	ErrProfileIncomplete  = errors.New("add your phone number and delivery address first")
 	ErrPaymentUnavailable = errors.New("payment method is not available")
@@ -36,8 +38,9 @@ type LineReq struct {
 }
 
 type DayReq struct {
-	Date  string    `json:"date"`
-	Lines []LineReq `json:"lines"`
+	Date    string              `json:"date"`
+	Lines   []LineReq           `json:"lines"`
+	Rewards []loyalty.RewardReq `json:"rewards,omitempty"`
 }
 
 type CreateReq struct {
@@ -57,6 +60,10 @@ type Quote struct {
 	OwedCents  int        `json:"owed_cents"`
 	TotalCents int        `json:"total_cents"`
 	DistanceKm float64    `json:"distance_km"`
+
+	PointsSpend   int `json:"points_spend"`
+	PointsBalance int `json:"points_balance"`
+	PointsEarn    int `json:"points_earn"`
 }
 
 type Line struct {
@@ -68,18 +75,21 @@ type Line struct {
 }
 
 type Day struct {
-	ID                string    `json:"id"`
-	Date              string    `json:"date"`
-	DeliverAt         time.Time `json:"deliver_at"`
-	Status            string    `json:"status"`
-	ItemsCents        int       `json:"items_cents"`
-	DeliveryFeeCents  int       `json:"delivery_fee_cents"`
-	TotalCents        int       `json:"total_cents"`
-	CancelFeeCents    int       `json:"cancel_fee_cents"`
-	Lines             []Line    `json:"lines"`
-	CanModify         bool      `json:"can_modify"`
-	CanCancel         bool      `json:"can_cancel"`
-	CancelFeeNowCents int       `json:"cancel_fee_now_cents"`
+	ID                string             `json:"id"`
+	Date              string             `json:"date"`
+	DeliverAt         time.Time          `json:"deliver_at"`
+	Status            string             `json:"status"`
+	ItemsCents        int                `json:"items_cents"`
+	DeliveryFeeCents  int                `json:"delivery_fee_cents"`
+	TotalCents        int                `json:"total_cents"`
+	CancelFeeCents    int                `json:"cancel_fee_cents"`
+	Lines             []Line             `json:"lines"`
+	DeliverUntil      time.Time          `json:"deliver_until"`
+	Rewards           []loyalty.Redeemed `json:"rewards"`
+	PointsSpent       int                `json:"points_spent"`
+	CanModify         bool               `json:"can_modify"`
+	CanCancel         bool               `json:"can_cancel"`
+	CancelFeeNowCents int                `json:"cancel_fee_now_cents"`
 }
 
 type Order struct {
@@ -98,12 +108,13 @@ type CancelResult struct {
 type Service struct {
 	pool          *pgxpool.Pool
 	settings      *settings.Store
+	av            *availability.Service
 	now           func() time.Time
 	StripeEnabled bool
 }
 
 func NewService(pool *pgxpool.Pool, st *settings.Store, now func() time.Time) *Service {
-	return &Service{pool: pool, settings: st, now: now}
+	return &Service{pool: pool, settings: st, av: availability.NewService(pool, now), now: now}
 }
 
 type queryer interface {
@@ -117,28 +128,31 @@ type pricedLine struct {
 }
 
 type pricedDay struct {
-	date      string
-	deliverAt time.Time
-	lines     []pricedLine
-	items     int
-	fee       int
-	total     int
+	date       string
+	deliverAt  time.Time
+	deliverEnd time.Time
+	rewards    []loyalty.RewardReq
+	meals      int
+	lines      []pricedLine
+	items      int
+	fee        int
+	total      int
 }
 
 type profile struct {
 	phone, addressText, instructions string
-	distanceKm                       float64
+	distanceKm, lat, lng             float64
 	owedCents                        int
 }
 
 func (s *Service) loadProfile(ctx context.Context, q queryer, userID string, lock bool) (profile, error) {
-	sql := `select u.phone, a.line1 || ', ' || a.suburb || ' ' || a.postcode, a.instructions, a.distance_km, u.owed_cents
+	sql := `select u.phone, a.line1 || ', ' || a.suburb || ' ' || a.postcode, a.instructions, a.distance_km, a.lat, a.lng, u.owed_cents
 		from users u join addresses a on a.user_id = u.id where u.id = $1`
 	if lock {
 		sql += ` for update of u`
 	}
 	var p profile
-	err := q.QueryRow(ctx, sql, userID).Scan(&p.phone, &p.addressText, &p.instructions, &p.distanceKm, &p.owedCents)
+	err := q.QueryRow(ctx, sql, userID).Scan(&p.phone, &p.addressText, &p.instructions, &p.distanceKm, &p.lat, &p.lng, &p.owedCents)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return profile{}, ErrProfileIncomplete
 	}
@@ -225,6 +239,16 @@ func (s *Service) priceOrder(ctx context.Context, q queryer, cfg settings.Config
 	fee := billing.DeliveryFee(cfg.DeliveryBands(), p.distanceKm)
 	days := make([]pricedDay, 0, len(req.Days))
 	seen := map[string]bool{}
+	dates := make([]string, 0, len(req.Days))
+	for _, d := range req.Days {
+		if _, err := time.Parse("2006-01-02", d.Date); err == nil {
+			dates = append(dates, d.Date)
+		}
+	}
+	status, err := s.av.ForDays(ctx, q, cfg, dates)
+	if err != nil {
+		return nil, err
+	}
 	for _, d := range req.Days {
 		if _, err := time.Parse("2006-01-02", d.Date); err != nil {
 			return nil, fmt.Errorf("%w: bad date %q", ErrInvalid, d.Date)
@@ -240,14 +264,26 @@ func (s *Service) priceOrder(ctx context.Context, q queryer, cfg settings.Config
 		if err != nil {
 			return nil, err
 		}
-		if at.Sub(now) < time.Duration(cfg.OrderCutoffMinutes)*time.Minute {
-			return nil, fmt.Errorf("%w: %s", ErrCutoff, d.Date)
+		until, err := cfg.DeliveryUntil(d.Date)
+		if err != nil {
+			return nil, err
 		}
 		lines, items, err := s.priceLines(ctx, q, d.Date, d.Lines)
 		if err != nil {
 			return nil, err
 		}
-		days = append(days, pricedDay{date: d.Date, deliverAt: at, lines: lines, items: items, fee: fee, total: items + fee})
+		meals := 0
+		for _, l := range lines {
+			meals += l.qty
+		}
+		st := status[d.Date]
+		if !st.Open {
+			return nil, fmt.Errorf("%w: %s", st.Err(), d.Date)
+		}
+		if st.Left != nil && meals > *st.Left {
+			return nil, fmt.Errorf("%w: only %d left on %s", availability.ErrSoldOut, *st.Left, d.Date)
+		}
+		days = append(days, pricedDay{date: d.Date, deliverAt: at, deliverEnd: until, rewards: d.Rewards, meals: meals, lines: lines, items: items, fee: fee, total: items + fee})
 	}
 	sort.Slice(days, func(i, j int) bool { return days[i].date < days[j].date })
 	return days, nil
@@ -267,9 +303,27 @@ func (s *Service) Quote(ctx context.Context, userID string, req CreateReq) (Quot
 		return Quote{}, err
 	}
 	q := Quote{OwedCents: p.owedCents, TotalCents: p.owedCents, DistanceKm: p.distanceKm}
+	food := 0
 	for _, d := range days {
 		q.Days = append(q.Days, DayQuote{Date: d.date, ItemsCents: d.items, DeliveryFeeCents: d.fee, TotalCents: d.total})
 		q.TotalCents += d.total
+		food += d.items
+		_, cost, err := loyalty.Cost(ctx, s.pool, d.rewards)
+		if err != nil {
+			return Quote{}, err
+		}
+		q.PointsSpend += cost
+	}
+	bal, lifetime, err := loyalty.Balance(ctx, s.pool, userID)
+	if err != nil {
+		return Quote{}, err
+	}
+	q.PointsBalance = bal
+	if q.PointsSpend > bal {
+		return Quote{}, fmt.Errorf("%w: need %d, have %d", loyalty.ErrInsufficient, q.PointsSpend, bal)
+	}
+	if cfg.Loyalty.Enabled {
+		q.PointsEarn, _ = loyalty.PointsForSpend(cfg.Loyalty, lifetime, food)
 	}
 	return q, nil
 }
@@ -281,6 +335,9 @@ func (s *Service) Create(ctx context.Context, userID string, req CreateReq) (Ord
 	}
 	var orderID string
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockDates(ctx, tx, req.Days); err != nil {
+			return err
+		}
 		p, err := s.loadProfile(ctx, tx, userID, true)
 		if err != nil {
 			return err
@@ -300,13 +357,16 @@ func (s *Service) Create(ctx context.Context, userID string, req CreateReq) (Ord
 		}
 		for _, d := range days {
 			var dayID string
-			err := tx.QueryRow(ctx, `insert into order_days (order_id, day, deliver_at, items_cents, delivery_fee_cents, total_cents,
-				address_text, distance_km, instructions, phone) values ($1,$2::date,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
-				orderID, d.date, d.deliverAt, d.items, d.fee, d.total, p.addressText, p.distanceKm, p.instructions, p.phone).Scan(&dayID)
+			err := tx.QueryRow(ctx, `insert into order_days (order_id, day, deliver_at, deliver_until, items_cents, delivery_fee_cents, total_cents,
+				address_text, distance_km, instructions, phone, lat, lng) values ($1,$2::date,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning id`,
+				orderID, d.date, d.deliverAt, d.deliverEnd, d.items, d.fee, d.total, p.addressText, p.distanceKm, p.instructions, p.phone, p.lat, p.lng).Scan(&dayID)
 			if err != nil {
 				return fmt.Errorf("insert day %s: %w", d.date, err)
 			}
 			if err := insertLines(ctx, tx, dayID, d.lines); err != nil {
+				return err
+			}
+			if _, err := loyalty.Redeem(ctx, tx, userID, dayID, d.rewards); err != nil {
 				return err
 			}
 		}
@@ -316,6 +376,24 @@ func (s *Service) Create(ctx context.Context, userID string, req CreateReq) (Ord
 		return Order{}, err
 	}
 	return s.orderByID(ctx, userID, orderID)
+}
+
+// lockDates serialises concurrent orders for the same days so the meal cap cannot be overshot.
+func lockDates(ctx context.Context, tx pgx.Tx, days []DayReq) error {
+	dates := make([]string, 0, len(days))
+	for _, d := range days {
+		dates = append(dates, d.Date)
+	}
+	sort.Strings(dates)
+	for i, d := range dates {
+		if i > 0 && d == dates[i-1] {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext($1))`, "day:"+d); err != nil {
+			return fmt.Errorf("lock day %s: %w", d, err)
+		}
+	}
+	return nil
 }
 
 func insertLines(ctx context.Context, tx pgx.Tx, dayID string, lines []pricedLine) error {
@@ -375,7 +453,7 @@ func (s *Service) list(ctx context.Context, userID, onlyOrder string) ([]Order, 
 	if len(ids) == 0 {
 		return out, nil
 	}
-	drows, err := s.pool.Query(ctx, `select order_id::text, id, day::text, deliver_at, status, items_cents, delivery_fee_cents, total_cents, cancel_fee_cents
+	drows, err := s.pool.Query(ctx, `select order_id::text, id, day::text, deliver_at, coalesce(deliver_until, deliver_at), status, items_cents, delivery_fee_cents, total_cents, cancel_fee_cents
 		from order_days where order_id::text = any($1) order by day, created_at`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("list days: %w", err)
@@ -389,7 +467,7 @@ func (s *Service) list(ctx context.Context, userID, onlyOrder string) ([]Order, 
 	for drows.Next() {
 		var oid string
 		var d Day
-		if err := drows.Scan(&oid, &d.ID, &d.Date, &d.DeliverAt, &d.Status, &d.ItemsCents, &d.DeliveryFeeCents, &d.TotalCents, &d.CancelFeeCents); err != nil {
+		if err := drows.Scan(&oid, &d.ID, &d.Date, &d.DeliverAt, &d.DeliverUntil, &d.Status, &d.ItemsCents, &d.DeliveryFeeCents, &d.TotalCents, &d.CancelFeeCents); err != nil {
 			drows.Close()
 			return nil, fmt.Errorf("scan day: %w", err)
 		}
@@ -422,11 +500,38 @@ func (s *Service) list(ctx context.Context, userID, onlyOrder string) ([]Order, 
 			return nil, err
 		}
 	}
+	rewards := map[string][]loyalty.Redeemed{}
+	if len(dayIDs) > 0 {
+		rrows, err := s.pool.Query(ctx, `select order_day_id::text, reward_id::text, name, points_cost, qty from order_rewards where order_day_id::text = any($1) order by name`, dayIDs)
+		if err != nil {
+			return nil, fmt.Errorf("list rewards: %w", err)
+		}
+		for rrows.Next() {
+			var did string
+			var r loyalty.Redeemed
+			if err := rrows.Scan(&did, &r.RewardID, &r.Name, &r.PointsCost, &r.Qty); err != nil {
+				rrows.Close()
+				return nil, fmt.Errorf("scan reward: %w", err)
+			}
+			rewards[did] = append(rewards[did], r)
+		}
+		rrows.Close()
+		if err := rrows.Err(); err != nil {
+			return nil, err
+		}
+	}
 	policy := cfg.Policy()
 	now := s.now()
 	for _, p := range pend {
 		d := p.day
 		d.Lines = lines[d.ID]
+		d.Rewards = rewards[d.ID]
+		if d.Rewards == nil {
+			d.Rewards = []loyalty.Redeemed{}
+		}
+		for _, r := range d.Rewards {
+			d.PointsSpent += r.PointsCost * r.Qty
+		}
 		editable := d.Status == "placed" || d.Status == "accepted"
 		d.CanModify = editable && billing.CanModify(policy, now, d.DeliverAt)
 		if cancellableStatus(d.Status) {
@@ -486,8 +591,14 @@ func (s *Service) ModifyDay(ctx context.Context, userID, dayID string, reqs []Li
 			return ErrLocked
 		}
 		date := d.deliverAt.In(mustLoc(cfg)).Format("2006-01-02")
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext($1))`, "day:"+date); err != nil {
+			return fmt.Errorf("lock day %s: %w", date, err)
+		}
 		lines, items, err := s.priceLines(ctx, tx, date, reqs)
 		if err != nil {
+			return err
+		}
+		if err := s.checkCapForModify(ctx, tx, cfg, date, d.orderDayID, lines); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `delete from order_lines where order_day_id = $1`, d.orderDayID); err != nil {
@@ -506,6 +617,34 @@ func (s *Service) ModifyDay(ctx context.Context, userID, dayID string, reqs []Li
 		return Day{}, err
 	}
 	return s.dayByID(ctx, userID, dayID)
+}
+
+// checkCapForModify counts the day's other meals, so a customer's own current meals are not double-counted.
+func (s *Service) checkCapForModify(ctx context.Context, tx pgx.Tx, cfg settings.Config, date, dayID string, lines []pricedLine) error {
+	ov, err := availability.Overrides(ctx, tx, []string{date})
+	if err != nil {
+		return err
+	}
+	booked, err := availability.Booked(ctx, tx, []string{date})
+	if err != nil {
+		return err
+	}
+	var own int
+	if err := tx.QueryRow(ctx, `select coalesce(sum(qty),0)::int from order_lines where order_day_id = $1`, dayID).Scan(&own); err != nil {
+		return fmt.Errorf("count own meals: %w", err)
+	}
+	st, err := availability.Compute(cfg, date, ov[date], booked[date]-own, s.now())
+	if err != nil {
+		return err
+	}
+	meals := 0
+	for _, l := range lines {
+		meals += l.qty
+	}
+	if st.Left != nil && meals > *st.Left {
+		return fmt.Errorf("%w: only %d left on %s", availability.ErrSoldOut, *st.Left, date)
+	}
+	return nil
 }
 
 func mustLoc(cfg settings.Config) *time.Location {
@@ -560,6 +699,9 @@ func (s *Service) CancelDay(ctx context.Context, userID, dayID string) (CancelRe
 			}
 		}
 		if err := restoreCarriedFees(ctx, tx, userID, d.orderID); err != nil {
+			return err
+		}
+		if err := loyalty.Refund(ctx, tx, userID, d.orderDayID); err != nil {
 			return err
 		}
 		res = CancelResult{FeeCents: fee, RefundCents: d.totalCents - fee}

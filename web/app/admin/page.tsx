@@ -8,7 +8,7 @@ import { useSession } from "@/components/session";
 import { Button, Card, ErrorNote, Loading, Stars } from "@/components/ui";
 
 const Kpi = ({ label, value, sub }: { label: string; value: string; sub?: string }) => (
-  <Card className="p-4"><p className="text-sm text-muted">{label}</p><p className="mt-1 font-extrabold tracking-tight text-3xl font-semibold">{value}</p>{sub && <p className="mt-0.5 text-xs text-muted">{sub}</p>}</Card>
+  <Card className="p-4"><p className="text-sm text-muted">{label}</p><p className="mt-1 font-semibold tracking-tight text-2xl font-semibold">{value}</p>{sub && <p className="mt-0.5 text-xs text-muted">{sub}</p>}</Card>
 );
 
 export default function Dashboard() {
@@ -19,9 +19,9 @@ export default function Dashboard() {
   if (!config) return <Loading />;
   const max = Math.max(1, ...(data?.per_day ?? []).map((d) => d.orders));
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl font-semibold">Dashboard</h1>
+        <h1 className="text-2xl font-semibold">Dashboard</h1>
         <div className="flex gap-2" role="group" aria-label="Range">
           {[7, 30, 90].map((r) => <Button key={r} size="sm" variant={range === r ? "primary" : "ghost"} onClick={() => setRange(r)}>Last {r} days</Button>)}
         </div>

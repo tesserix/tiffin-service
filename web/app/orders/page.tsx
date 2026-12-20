@@ -121,18 +121,18 @@ function Orders() {
 
   if (!ready) return <Loading />;
   if (!user)
-    return <main className="mx-auto max-w-md px-4 py-16 text-center"><h1 className="text-3xl font-semibold">Your orders</h1><p className="mt-2 text-muted">Sign in to see your orders.</p><Link href="/login"><Button className="mt-6">Sign in</Button></Link></main>;
+    return <main className="mx-auto max-w-md px-4 py-16 text-center"><h1 className="text-2xl font-semibold">Your orders</h1><p className="mt-2 text-muted">Sign in to see your orders.</p><Link href="/login"><Button className="mt-6">Sign in</Button></Link></main>;
 
   const done = () => { setDialog(null); void load(); };
   return (
-    <main className="mx-auto max-w-3xl px-4 py-8">
-      <h1 className="text-3xl font-semibold">My orders</h1>
-      {params.get("placed") && <p role="status" className="mt-4 rounded-xl border border-[#bfe9d2] bg-leaf-soft px-4 py-3 text-leaf">Thank you — your order is in and scheduled. We will start cooking on the day.</p>}
-      {user.owed_cents > 0 && <p className="mt-4 rounded-xl border border-[#ffd2c9] bg-brand-soft px-4 py-3 text-brand-dark">You have {money(user.owed_cents)} in earlier cancellation fees. It is added to your next order.</p>}
+    <main className="mx-auto max-w-4xl px-6 py-6">
+      <h1 className="text-2xl font-semibold">My orders</h1>
+      {params.get("placed") && <p role="status" className="mt-4 rounded-md border border-[#bfe9d2] bg-leaf-soft px-4 py-3 text-leaf">Thank you — your order is in and scheduled. We will start cooking on the day.</p>}
+      {user.owed_cents > 0 && <p className="mt-4 rounded-md border border-[#ffd2c9] bg-brand-soft px-4 py-3 text-brand-dark">You have {money(user.owed_cents)} in earlier cancellation fees. It is added to your next order.</p>}
       <div className="mt-4"><ErrorNote message={error} /></div>
       {!orders && !error && <Loading />}
       {orders?.length === 0 && <Card className="mt-6">No orders yet. <Link className="text-brand-dark underline" href="/">Browse the menu</Link>.</Card>}
-      <div className="mt-6 space-y-6">
+      <div className="mt-6 space-y-5">
         {orders?.map((o) => (
           <section key={o.id} aria-label={`Order placed ${new Date(o.created_at).toLocaleDateString("en-AU")}`}>
             <p className="mb-2 text-sm text-muted">Placed {new Date(o.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · Cash on delivery</p>
@@ -145,6 +145,7 @@ function Orders() {
                   </div>
                   <ul className="mt-2 text-[15px]">
                     {d.lines.map((l) => <li key={l.item_id} className="flex justify-between py-0.5"><span>{l.qty} × {l.name}</span><span className="text-muted">{money(l.qty * l.unit_price_cents)}</span></li>)}
+                    {d.rewards.map((r) => <li key={r.reward_id} className="flex justify-between py-0.5"><span>{r.qty} × {r.name}</span><span className="text-muted">{(r.points_cost * r.qty).toLocaleString("en-AU")} pts</span></li>)}
                     <li className="flex justify-between py-0.5 text-muted"><span>Delivery</span><span>{money(d.delivery_fee_cents)}</span></li>
                   </ul>
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">

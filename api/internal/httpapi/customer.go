@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/tesserix/tiffin-service/api/internal/availability"
 	"github.com/tesserix/tiffin-service/api/internal/customers"
 	"github.com/tesserix/tiffin-service/api/internal/menu"
 	"github.com/tesserix/tiffin-service/api/internal/orders"
@@ -41,34 +42,64 @@ func (s *Server) publicConfig(c *gin.Context) {
 	}
 	today, _ := cfg.Today(s.Now())
 	c.JSON(http.StatusOK, gin.H{
-		"timezone": cfg.Timezone, "delivery_time": cfg.DeliveryTime, "today": today,
+		"timezone": cfg.Timezone, "today": today, "schedule": cfg.Schedule, "paused": cfg.PauseOrders,
 		"delivery_bands": cfg.Bands, "cancellation_tiers": cfg.Tiers, "free_lead_minutes": cfg.FreeLeadMinutes,
-		"order_cutoff_minutes": cfg.OrderCutoffMinutes, "stripe_enabled": s.Orders.StripeEnabled, "currency": "AUD",
+		"loyalty": cfg.Loyalty, "stripe_enabled": s.Orders.StripeEnabled, "currency": "AUD",
 	})
 }
 
 func (s *Server) customerMenu(c *gin.Context) {
-	days, err := s.Menu.CustomerMenu(c.Request.Context())
+	ctx := c.Request.Context()
+	days, err := s.Menu.CustomerMenu(ctx)
 	if err != nil {
 		s.fail(c, err)
 		return
 	}
-	cfg, err := s.Settings.Get(c.Request.Context())
+	cfg, err := s.Settings.Get(ctx)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	dates := make([]string, len(days))
+	for i, d := range days {
+		dates[i] = d.Date
+	}
+	status, err := s.Availability.ForDays(ctx, s.Availability.Pool(), cfg, dates)
 	if err != nil {
 		s.fail(c, err)
 		return
 	}
 	type openDay struct {
 		menu.Day
-		Open bool `json:"open"`
+		availability.Status
+		DeliveryStart string `json:"delivery_start"`
+		DeliveryEnd   string `json:"delivery_end"`
 	}
 	out := make([]openDay, 0, len(days))
-	cutoff := time.Duration(cfg.OrderCutoffMinutes) * time.Minute
 	for _, d := range days {
-		at, err := cfg.DeliveryAt(d.Date)
-		out = append(out, openDay{Day: d, Open: err == nil && at.Sub(s.Now()) >= cutoff})
+		rule, _ := cfg.Rule(d.Date)
+		out = append(out, openDay{Day: d, Status: status[d.Date], DeliveryStart: rule.DeliveryStart, DeliveryEnd: rule.DeliveryEnd})
 	}
 	c.JSON(http.StatusOK, gin.H{"days": out})
+}
+
+func (s *Server) publicRewards(c *gin.Context) {
+	rs, err := s.Loyalty.ListRewards(c.Request.Context(), true)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"rewards": rs})
+}
+
+func (s *Server) myLoyalty(c *gin.Context) {
+	sum, err := s.Loyalty.Summary(c.Request.Context(), claims(c).Sub)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"user_id": claims(c).Sub, "loyalty_id": sum.LoyaltyID, "balance": sum.Balance, "lifetime": sum.Lifetime,
+		"tier": sum.Tier, "next_tier": sum.NextTier, "points_to_next": sum.PointsToNext, "point_value_cents": sum.PointValueCent, "recent": sum.Recent})
 }
 
 func orEmpty[T any](v []T) []T {

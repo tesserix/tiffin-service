@@ -37,11 +37,11 @@ export default function MenuPlanner() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-3xl font-semibold">Menu planner</h1>
+        <h1 className="text-2xl font-semibold">Menu planner</h1>
         <p className="mt-1 text-muted">Publish up to 30 days ahead. Customers only see the next 14 days, and the window moves forward each morning.</p>
       </div>
       <ErrorNote message={error ?? menu.error ?? items.error} />
-      {saved && <p role="status" className="rounded-xl border border-[#bfe9d2] bg-leaf-soft px-4 py-2.5 text-leaf">{saved}</p>}
+      {saved && <p role="status" className="rounded-md border border-[#bfe9d2] bg-leaf-soft px-4 py-2.5 text-leaf">{saved}</p>}
       <div className="grid gap-4 xl:grid-cols-[1fr_22rem]">
         <Card className="p-0">
           <ul className="divide-y divide-line">

@@ -3,37 +3,33 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { addBulk, pruneCart, setQty, useCart } from "@/lib/cart";
-import { addDays, dayParts, longDay, money } from "@/lib/format";
+import { addDays, cutoffPhrase, dayParts, longDay, money, windowLabel } from "@/lib/format";
 import type { Item, MenuDay } from "@/lib/types";
-import { Button, Card, ErrorNote, Loading, Photo, Stepper } from "@/components/ui";
+import { Button, Card, Chip, ErrorNote, Loading, Photo, Stepper } from "@/components/ui";
 import { useSession } from "@/components/session";
 
 function ItemCard({ item, date, qty, closed }: { item: Item; date: string; qty: number; closed: boolean }) {
   return (
-    <article className="group flex flex-col">
-      <div className="relative overflow-hidden rounded-2xl">
-        <Photo itemKey={item.photo_key} name={item.name} kind={item.kind} className="aspect-[4/3] w-full transition-transform duration-300 group-hover:scale-[1.03]" />
-        {!closed && (
-          <div className="absolute bottom-3 right-3">
-            {qty === 0 ? (
-              <button onClick={() => setQty(date, item.id, 1)} aria-label={`Add ${item.name}`}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-2xl font-medium shadow-md transition-transform hover:scale-105 active:scale-95">+</button>
-            ) : (
-              <div className="rounded-full bg-white shadow-md"><Stepper qty={qty} label={item.name} onChange={(n) => setQty(date, item.id, n)} /></div>
-            )}
-          </div>
-        )}
-        {item.kind === "thali" && <span className="absolute left-3 top-3 rounded-full bg-white px-2.5 py-1 text-xs font-bold">Thali</span>}
+    <article className="flex flex-col overflow-hidden rounded-lg border border-line bg-white">
+      <Photo itemKey={item.photo_key} name={item.name} className="aspect-[16/10] w-full" />
+      <div className="flex flex-1 flex-col p-3">
+        <h3 className="text-[15px] font-semibold leading-snug">{item.name}</h3>
+        <p className="mt-0.5 line-clamp-2 flex-1 text-[13px] text-muted">{item.description}</p>
+        <div className="mt-3 flex items-center justify-between">
+          <span className="font-semibold tabular-nums">{money(item.price_cents)}</span>
+          {closed ? null : qty === 0 ? (
+            <Button size="sm" variant="ghost" onClick={() => setQty(date, item.id, 1)} aria-label={`Add ${item.name}`}>Add</Button>
+          ) : (
+            <Stepper qty={qty} label={item.name} onChange={(n) => setQty(date, item.id, n)} />
+          )}
+        </div>
       </div>
-      <h3 className="mt-2.5 text-[17px] font-bold leading-snug">{item.name}</h3>
-      <p className="mt-0.5 text-[15px] font-semibold">{money(item.price_cents)}</p>
-      <p className="mt-0.5 line-clamp-2 text-sm text-muted">{item.description}</p>
     </article>
   );
 }
 
 function BulkPanel({ days: allDays }: { days: MenuDay[] }) {
-  const days = useMemo(() => allDays.filter((d) => d.open !== false), [allDays]);
+  const days = useMemo(() => allDays.filter((d) => d.open), [allDays]);
   const items = useMemo(() => {
     const m = new Map<string, { item: Item; dates: string[] }>();
     for (const d of days) for (const it of d.items) (m.get(it.id) ?? m.set(it.id, { item: it, dates: [] }).get(it.id)!).dates.push(d.date);
@@ -49,13 +45,13 @@ function BulkPanel({ days: allDays }: { days: MenuDay[] }) {
   const toggle = (d: string) => setPicked(chosen.includes(d) ? chosen.filter((x) => x !== d) : [...chosen, d]);
   const weekdays = dates.filter((d) => !dayParts(d).weekend);
   return (
-    <div className="rounded-3xl bg-cream p-6 sm:p-8">
-      <h2 className="text-2xl font-extrabold tracking-tight">Plan your week</h2>
+    <div className="rounded-lg border border-line bg-cream p-4">
+      <h2 className="text-2xl font-semibold tracking-tight">Plan your week</h2>
       <p className="mt-1 text-muted">Pick one meal, choose the days, and we add it to your cart in one go.</p>
       <div className="mt-4 flex flex-wrap items-end gap-3">
         <label className="min-w-48 flex-1">
           <span className="mb-1 block text-sm font-medium">Meal</span>
-          <select value={current.item.id} onChange={(e) => { setItemId(e.target.value); setPicked([]); }} className="w-full rounded-xl border border-line bg-white px-3 py-3">
+          <select value={current.item.id} onChange={(e) => { setItemId(e.target.value); setPicked([]); }} className="w-full rounded-md border border-line bg-white px-3 py-3">
             {items.map(({ item, dates: ds }) => (
               <option key={item.id} value={item.id}>{item.name} — {money(item.price_cents)} ({ds.length} days)</option>
             ))}
@@ -72,7 +68,7 @@ function BulkPanel({ days: allDays }: { days: MenuDay[] }) {
           const on = chosen.includes(d);
           return (
             <button key={d} type="button" aria-pressed={on} onClick={() => toggle(d)}
-              className={`rounded-full px-4 py-2 text-sm font-semibold transition-colors ${on ? "bg-ink text-white" : "bg-white hover:bg-line"}`}>
+              className={`rounded-md px-4 py-2 text-sm font-semibold transition-colors ${on ? "bg-ink text-white" : "bg-white hover:bg-line"}`}>
               {p.dow} {p.dom}
             </button>
           );
@@ -90,6 +86,13 @@ function BulkPanel({ days: allDays }: { days: MenuDay[] }) {
   );
 }
 
+const closedText: Record<string, string> = {
+  paused: "The kitchen is not taking new orders right now.",
+  closed_day: "The kitchen is closed on this day.",
+  cutoff: "Ordering for this day has closed.",
+  sold_out: "This day is fully booked.",
+};
+
 export default function Home() {
   const { config, user, ready } = useSession();
   const cart = useCart();
@@ -99,13 +102,13 @@ export default function Home() {
 
   useEffect(() => {
     api<{ days: MenuDay[] }>("/menu")
-      .then((r) => { setDays(r.days); pruneCart(new Set(r.days.filter((d) => d.open !== false).map((d) => d.date))); })
+      .then((r) => { setDays(r.days); pruneCart(new Set(r.days.filter((d) => d.open).map((d) => d.date))); })
       .catch((e: Error) => setError(e.message));
   }, []);
 
   const byDate = useMemo(() => new Map((days ?? []).map((d) => [d.date, d])), [days]);
   const strip = useMemo(() => (config ? Array.from({ length: 14 }, (_, i) => addDays(config.today, i)) : []), [config]);
-  const active = selected && byDate.has(selected) ? selected : (days?.find((d) => d.open !== false) ?? days?.[0])?.date ?? null;
+  const active = selected && byDate.has(selected) ? selected : (days?.find((d) => d.open) ?? days?.[0])?.date ?? null;
   const activeDay = active ? byDate.get(active) : undefined;
 
   const meals = Object.values(cart).reduce((n, d) => n + Object.values(d).reduce((a, b) => a + b, 0), 0);
@@ -121,70 +124,71 @@ export default function Home() {
   const thalis = activeDay?.items.filter((i) => i.kind === "thali") ?? [];
   const singles = activeDay?.items.filter((i) => i.kind !== "thali") ?? [];
   const grid = (list: Item[], d: MenuDay) => (
-    <div className="grid grid-cols-2 gap-x-4 gap-y-7 md:grid-cols-3 lg:grid-cols-4">
-      {list.map((it) => <ItemCard key={it.id} item={it} date={d.date} qty={cart[d.date]?.[it.id] ?? 0} closed={d.open === false} />)}
+    <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+      {list.map((it) => <ItemCard key={it.id} item={it} date={d.date} qty={cart[d.date]?.[it.id] ?? 0} closed={!d.open} />)}
     </div>
   );
 
   return (
-    <main className="mx-auto max-w-6xl px-4 pb-32 pt-5">
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand to-[#ff7a45] px-6 py-8 text-white sm:px-10 sm:py-12">
-        <div className="relative z-10 max-w-lg">
-          <h1 className="text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">Home-cooked meals, delivered.</h1>
-          <p className="mt-3 text-lg text-white/90">Order a day or a whole fortnight ahead. Cooked fresh each morning, at your door by {config?.delivery_time ?? "12:00"}.</p>
-          <div className="mt-5 flex flex-wrap gap-2 text-sm font-semibold">
-            <span className="rounded-full bg-white px-3.5 py-1.5 text-ink">Free delivery within {config?.delivery_bands[0]?.max_km ?? 7} km</span>
-            <span className="rounded-full bg-black/25 px-3.5 py-1.5">Order up to 14 days ahead</span>
-            <span className="rounded-full bg-black/25 px-3.5 py-1.5">Free changes until 24 h before</span>
-          </div>
+    <main className="mx-auto max-w-7xl px-6 pb-28 pt-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-b border-line pb-4">
+        <div>
+          <h1 className="text-xl font-semibold">Home-cooked meals, delivered</h1>
+          <p className="text-sm text-muted">Order up to 14 days ahead. Free delivery within {config?.delivery_bands[0]?.max_km ?? 7} km. Free changes until 24 hours before.</p>
         </div>
-        <div aria-hidden className="absolute right-10 top-1/2 hidden -translate-y-1/2 select-none text-[10rem] leading-none sm:block">🍛</div>
-      </section>
+        {config?.loyalty.enabled && <Link href="/rewards" className="text-sm font-medium text-brand underline-offset-2 hover:underline">Earn points on every order</Link>}
+      </div>
 
-      {ready && !user && (
-        <p className="mt-4 rounded-2xl bg-cream px-4 py-3 text-[15px]"><strong>Browse freely.</strong> To place an order you&apos;ll sign in and share your delivery address, so we can deliver and keep you updated.</p>
-      )}
-
+      {config?.paused && <p role="status" className="mt-4 rounded-md border border-line bg-cream px-4 py-2.5 text-sm">{closedText.paused}</p>}
+      {ready && !user && <p className="mt-4 text-sm text-muted">You can browse without an account. To order, you will sign in and share your delivery address.</p>}
       {error && <div className="mt-4"><ErrorNote message={error} /></div>}
       {!days && !error && <Loading label="Loading the menu" />}
-      {days && days.length === 0 && <Card className="mt-6">The menu for the coming days is being planned. Please check back soon.</Card>}
+      {days && days.length === 0 && <Card className="mt-5">The menu for the coming days is being planned. Please check back soon.</Card>}
 
       {days && days.length > 0 && (
         <>
-          <div className="no-scrollbar sticky top-[57px] z-20 -mx-4 mt-5 flex gap-2 overflow-x-auto bg-white/95 px-4 py-3 backdrop-blur" role="tablist" aria-label="Days">
+          <div className="no-scrollbar -mx-6 mt-4 flex gap-1.5 overflow-x-auto px-6" role="tablist" aria-label="Days">
             {strip.map((date) => {
-              const has = byDate.has(date);
+              const d = byDate.get(date);
               const on = active === date;
               const count = Object.values(cart[date] ?? {}).reduce((a, b) => a + b, 0);
               return (
-                <button key={date} role="tab" aria-selected={on} disabled={!has} onClick={() => setSelected(date)}
-                  className={`relative shrink-0 rounded-full px-4 py-2.5 text-sm font-semibold transition-colors ${on ? "bg-ink text-white" : has ? "bg-cream hover:bg-line" : "bg-transparent text-muted/50 line-through"}`}>
+                <button key={date} role="tab" aria-selected={on} disabled={!d} onClick={() => setSelected(date)}
+                  className={`shrink-0 rounded-md border px-3.5 py-2 text-sm font-medium transition-colors ${on ? "border-ink bg-ink text-white" : d ? "border-line bg-white hover:bg-cream" : "border-transparent text-muted/50"} ${d && !d.open && !on ? "text-muted" : ""}`}>
                   {label(date)}
-                  {count > 0 && <span className="ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-xs text-white">{count}</span>}
+                  {count > 0 && <span className="ml-1.5 rounded bg-brand px-1.5 text-xs text-white">{count}</span>}
                 </button>
               );
             })}
           </div>
 
           {activeDay && (
-            <section className="mt-3" aria-label={`Menu for ${longDay(activeDay.date)}`}>
-              <h2 className="text-2xl font-extrabold tracking-tight">{longDay(activeDay.date)}</h2>
-              {activeDay.open === false && <p role="status" className="mt-3 rounded-2xl bg-cream px-4 py-3 text-muted">Ordering for this day has closed. Pick another day to order.</p>}
-              {thalis.length > 0 && <><h3 className="mb-3 mt-6 text-xl">Thalis</h3>{grid(thalis, activeDay)}</>}
-              {singles.length > 0 && <><h3 className="mb-3 mt-9 text-xl">À la carte</h3>{grid(singles, activeDay)}</>}
+            <section className="mt-5" aria-label={`Menu for ${longDay(activeDay.date)}`}>
+              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-2">
+                <h2 className="text-lg font-semibold">{longDay(activeDay.date)}</h2>
+                <p className="text-sm text-muted">
+                  Delivery {windowLabel(activeDay.delivery_start, activeDay.delivery_end)}
+                  {activeDay.open && config && <> · Order by {cutoffPhrase(activeDay.cutoff_at, config.timezone, config.today)}</>}
+                  {activeDay.open && activeDay.left !== undefined && <> · <span className={activeDay.left <= 5 ? "font-medium text-chili" : ""}>{activeDay.left} meals left</span></>}
+                </p>
+              </div>
+              {activeDay.note && <p className="mb-3 text-sm"><Chip>Note</Chip> {activeDay.note}</p>}
+              {!activeDay.open && <p role="status" className="mb-4 rounded-md border border-line bg-cream px-4 py-2.5 text-sm">{closedText[activeDay.reason ?? "cutoff"]} Pick another day to order.</p>}
+              {thalis.length > 0 && <><h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Thalis</h3>{grid(thalis, activeDay)}</>}
+              {singles.length > 0 && <><h3 className="mb-2 mt-6 text-sm font-semibold uppercase tracking-wide text-muted">À la carte</h3>{grid(singles, activeDay)}</>}
             </section>
           )}
 
-          <div className="mt-12"><BulkPanel days={days} /></div>
+          <div className="mt-8"><BulkPanel days={days} /></div>
         </>
       )}
 
       {meals > 0 && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 px-4">
-          <Link href="/checkout" className="pointer-events-auto mx-auto flex max-w-xl items-center justify-between rounded-full bg-ink px-6 py-4 text-white shadow-xl hover:bg-black">
-            <span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-brand px-2 text-sm font-bold">{meals}</span>
-            <span className="font-bold">{user ? "View cart" : "Sign in to order"}</span>
-            <span className="font-bold tabular-nums">{money(itemsCents)}</span>
+        <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 px-6">
+          <Link href="/checkout" className="pointer-events-auto mx-auto flex max-w-xl items-center justify-between rounded-md bg-ink px-5 py-3 text-white shadow-lg hover:bg-black">
+            <span className="rounded bg-white/15 px-2 py-0.5 text-sm font-semibold tabular-nums">{meals}</span>
+            <span className="font-semibold">{user ? "View cart" : "Sign in to order"}</span>
+            <span className="font-semibold tabular-nums">{money(itemsCents)}</span>
           </Link>
         </div>
       )}

@@ -50,12 +50,12 @@ export default function Queue() {
   const cash = live.reduce((s, c) => s + c.collect_cents, 0);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl font-semibold">Kitchen</h1>
+        <h1 className="text-2xl font-semibold">Kitchen</h1>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="ghost" aria-label="Previous day" onClick={() => setDate(addDays(day, -1))}>←</Button>
-          <input type="date" value={day} onChange={(e) => e.target.value && setDate(e.target.value)} className="rounded-xl border border-line bg-white px-3 py-1.5" aria-label="Day" />
+          <input type="date" value={day} onChange={(e) => e.target.value && setDate(e.target.value)} className="rounded-md border border-line bg-white px-3 py-1.5" aria-label="Day" />
           <Button size="sm" variant="ghost" aria-label="Next day" onClick={() => setDate(addDays(day, 1))}>→</Button>
           <Button size="sm" variant="soft" onClick={() => setDate(config.today)}>Today</Button>
         </div>
@@ -101,7 +101,7 @@ export default function Queue() {
             </Card>
           ))}
           {cancelled.length > 0 && (
-            <details className="rounded-2xl border border-line px-4 py-3 text-sm text-muted">
+            <details className="rounded-lg border border-line px-4 py-3 text-sm text-muted">
               <summary className="cursor-pointer">{cancelled.length} cancelled</summary>
               <ul className="mt-2 space-y-1">{cancelled.map((c) => <li key={c.id}>{c.customer_name || "Customer"}{c.cancel_fee_cents > 0 ? ` — fee ${money(c.cancel_fee_cents)}` : " — no fee"}</li>)}</ul>
             </details>

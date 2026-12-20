@@ -9,7 +9,7 @@ export default function Reviews() {
   if (!data) return <Loading />;
   return (
     <div className="space-y-5">
-      <h1 className="text-3xl font-semibold">Reviews</h1>
+      <h1 className="text-2xl font-semibold">Reviews</h1>
       <ErrorNote message={error} />
       {data.reviews.length === 0 && <Card className="text-muted">No reviews yet. Customers can rate a meal after it is delivered.</Card>}
       <div className="grid gap-3 md:grid-cols-2">

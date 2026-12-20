@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { useLoad } from "@/lib/useLoad";
-import type { Settings } from "@/lib/types";
+import { WEEKDAYS } from "@/lib/format";
+import type { DayRule, LoyaltyTier, Settings } from "@/lib/types";
 import { Button, Card, Chip, ErrorNote, Field, Loading, inputCls } from "@/components/ui";
 
 const known = [
@@ -72,12 +73,12 @@ export default function SettingsPage() {
   };
   const num = (v: string) => (v === "" ? 0 : Number(v));
   return (
-    <div className="space-y-6">
-      <h1 className="text-3xl font-semibold">Settings</h1>
+    <div className="space-y-5">
+      <h1 className="text-2xl font-semibold">Settings</h1>
       <ErrorNote message={err ?? error} />
-      {msg && <p role="status" className="rounded-xl border border-[#bfe9d2] bg-leaf-soft px-4 py-2.5 text-leaf">{msg}</p>}
+      {msg && <p role="status" className="rounded-md border border-[#bfe9d2] bg-leaf-soft px-4 py-2.5 text-leaf">{msg}</p>}
       <Card className="space-y-4">
-        <h2 className="text-xl font-semibold">Delivery fee by distance</h2>
+        <h2 className="text-lg font-semibold">Delivery fee by distance</h2>
         {cfg.delivery_bands.map((b, i) => (
           <div key={i} className="grid grid-cols-2 gap-3 sm:max-w-md">
             <Field label={i === cfg.delivery_bands.length - 1 ? "Beyond the last band (km)" : `Up to (km)`}>
@@ -89,7 +90,7 @@ export default function SettingsPage() {
         ))}
       </Card>
       <Card className="space-y-4">
-        <h2 className="text-xl font-semibold">Cancellation fees</h2>
+        <h2 className="text-lg font-semibold">Cancellation fees</h2>
         <p className="text-sm text-muted">Free more than this long before delivery; changes lock at the same point.</p>
         <Field label="Free until (minutes before delivery)"><input className={`${inputCls} sm:max-w-48`} inputMode="numeric" value={cfg.free_lead_minutes} onChange={(e) => set({ free_lead_minutes: num(e.target.value), modify_lead_minutes: num(e.target.value) })} /></Field>
         {cfg.cancellation_tiers.map((t, i) => (
@@ -101,14 +102,66 @@ export default function SettingsPage() {
         <p className="text-sm text-muted">After the last band, orders can no longer be cancelled.</p>
       </Card>
       <Card className="space-y-4">
-        <h2 className="text-xl font-semibold">Kitchen</h2>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Delivery time (HH:MM)"><input className={inputCls} value={cfg.delivery_time} onChange={(e) => set({ delivery_time: e.target.value })} /></Field>
-          <Field label="Orders close (minutes before)"><input className={inputCls} inputMode="numeric" value={cfg.order_cutoff_minutes} onChange={(e) => set({ order_cutoff_minutes: num(e.target.value) })} /></Field>
-          <Field label="Time zone"><input className={inputCls} value={cfg.timezone} onChange={(e) => set({ timezone: e.target.value })} /></Field>
-          <Field label="Kitchen latitude"><input className={inputCls} inputMode="decimal" value={cfg.kitchen.Lat} onChange={(e) => set({ kitchen: { ...cfg.kitchen, Lat: num(e.target.value) } })} /></Field>
-          <Field label="Kitchen longitude"><input className={inputCls} inputMode="decimal" value={cfg.kitchen.Lng} onChange={(e) => set({ kitchen: { ...cfg.kitchen, Lng: num(e.target.value) } })} /></Field>
+        <h2 className="text-lg font-semibold">Opening days and ordering cut-off</h2>
+        <p className="text-sm text-muted">For each weekday set when you deliver and the last moment a new order is accepted. A cut-off of &ldquo;1 day before at 20:00&rdquo; closes ordering for Tuesday at 8 pm on Monday. Cooking from scratch is easier to plan with an early cut-off.</p>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[44rem] text-left text-sm">
+            <thead className="text-xs uppercase tracking-wide text-muted"><tr><th className="pb-2 font-medium">Day</th><th className="pb-2 font-medium">Open</th><th className="pb-2 font-medium">Delivery from</th><th className="pb-2 font-medium">Delivery until</th><th className="pb-2 font-medium">Orders close</th><th className="pb-2 font-medium">at</th></tr></thead>
+            <tbody>{cfg.schedule.map((r, i) => {
+              const upd = (patch: Partial<DayRule>) => set({ schedule: cfg.schedule.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+              return (
+                <tr key={i} className="border-t border-line">
+                  <td className="py-2 pr-3 font-medium">{WEEKDAYS[i]}</td>
+                  <td className="py-2 pr-3"><input type="checkbox" aria-label={`${WEEKDAYS[i]} open`} checked={r.open} onChange={(e) => upd({ open: e.target.checked })} /></td>
+                  <td className="py-2 pr-3"><input type="time" className={`${inputCls} w-32 py-1.5`} aria-label={`${WEEKDAYS[i]} delivery from`} value={r.delivery_start} onChange={(e) => upd({ delivery_start: e.target.value })} /></td>
+                  <td className="py-2 pr-3"><input type="time" className={`${inputCls} w-32 py-1.5`} aria-label={`${WEEKDAYS[i]} delivery until`} value={r.delivery_end} onChange={(e) => upd({ delivery_end: e.target.value })} /></td>
+                  <td className="py-2 pr-3">
+                    <select className={`${inputCls} w-44 py-1.5`} aria-label={`${WEEKDAYS[i]} cut-off day`} value={r.cutoff_days_before} onChange={(e) => upd({ cutoff_days_before: Number(e.target.value) })}>
+                      <option value={0}>Same day</option>
+                      {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n} day{n > 1 ? "s" : ""} before</option>)}
+                    </select>
+                  </td>
+                  <td className="py-2"><input type="time" className={`${inputCls} w-32 py-1.5`} aria-label={`${WEEKDAYS[i]} cut-off time`} value={r.cutoff_time} onChange={(e) => upd({ cutoff_time: e.target.value })} /></td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
         </div>
+        <div className="grid gap-3 border-t border-line pt-4 sm:grid-cols-3">
+          <Field label="Default meal cap per day" hint="0 means no limit. Override a single day on the Capacity page."><input className={inputCls} inputMode="numeric" value={cfg.max_meals_per_day} onChange={(e) => set({ max_meals_per_day: num(e.target.value) })} /></Field>
+          <Field label="Time zone"><input className={inputCls} value={cfg.timezone} onChange={(e) => set({ timezone: e.target.value })} /></Field>
+          <label className="flex items-start gap-2 pt-6 text-sm"><input type="checkbox" className="mt-1" checked={cfg.pause_orders} onChange={(e) => set({ pause_orders: e.target.checked })} /><span><span className="font-medium">Pause all new orders</span><span className="block text-muted">Existing orders are kept. Use for holidays or if you are unwell.</span></span></label>
+        </div>
+      </Card>
+      <Card className="space-y-4">
+        <h2 className="text-lg font-semibold">Kitchen location</h2>
+        <p className="text-sm text-muted">Delivery fees and the delivery route are measured from here.</p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="Latitude"><input className={inputCls} inputMode="decimal" value={cfg.kitchen.Lat} onChange={(e) => set({ kitchen: { ...cfg.kitchen, Lat: num(e.target.value) } })} /></Field>
+          <Field label="Longitude"><input className={inputCls} inputMode="decimal" value={cfg.kitchen.Lng} onChange={(e) => set({ kitchen: { ...cfg.kitchen, Lng: num(e.target.value) } })} /></Field>
+        </div>
+      </Card>
+      <Card className="space-y-4">
+        <h2 className="text-lg font-semibold">Loyalty points</h2>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cfg.loyalty.enabled} onChange={(e) => set({ loyalty: { ...cfg.loyalty, enabled: e.target.checked } })} />Customers earn and spend points</label>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="Points earned per $1 of food"><input className={inputCls} inputMode="numeric" value={cfg.loyalty.points_per_dollar} onChange={(e) => set({ loyalty: { ...cfg.loyalty, points_per_dollar: num(e.target.value) } })} /></Field>
+          <Field label="Value of one point (cents)" hint="Used to show customers what their points are worth."><input className={inputCls} inputMode="numeric" value={cfg.loyalty.point_value_cents} onChange={(e) => set({ loyalty: { ...cfg.loyalty, point_value_cents: num(e.target.value) } })} /></Field>
+        </div>
+        <p className="text-sm text-muted">At {cfg.loyalty.points_per_dollar} points per $1 and {cfg.loyalty.point_value_cents}¢ per point, a base-tier customer gets back about {((cfg.loyalty.points_per_dollar * cfg.loyalty.point_value_cents) / 100 * (cfg.loyalty.tiers[0]?.multiplier_pct ?? 100) / 100 * 100).toFixed(1)}% of what they spend as points.</p>
+        <table className="w-full max-w-xl text-left text-sm">
+          <thead className="text-xs uppercase tracking-wide text-muted"><tr><th className="pb-2 font-medium">Tier</th><th className="pb-2 font-medium">Lifetime points from</th><th className="pb-2 font-medium">Earn rate (%)</th></tr></thead>
+          <tbody>{cfg.loyalty.tiers.map((t, i) => {
+            const upd = (patch: Partial<LoyaltyTier>) => set({ loyalty: { ...cfg.loyalty, tiers: cfg.loyalty.tiers.map((x, j) => (j === i ? { ...x, ...patch } : x)) } });
+            return (
+              <tr key={i} className="border-t border-line">
+                <td className="py-2 pr-3"><input className={`${inputCls} py-1.5`} aria-label="Tier name" value={t.name} onChange={(e) => upd({ name: e.target.value })} /></td>
+                <td className="py-2 pr-3"><input className={`${inputCls} py-1.5`} inputMode="numeric" aria-label="Tier minimum" disabled={i === 0} value={t.min_lifetime} onChange={(e) => upd({ min_lifetime: num(e.target.value) })} /></td>
+                <td className="py-2"><input className={`${inputCls} py-1.5`} inputMode="numeric" aria-label="Tier multiplier" value={t.multiplier_pct} onChange={(e) => upd({ multiplier_pct: num(e.target.value) })} /></td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
       </Card>
       <Button onClick={save}>Save settings</Button>
       <SecretsCard />

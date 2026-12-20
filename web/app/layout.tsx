@@ -4,10 +4,10 @@ import { SessionProvider } from "@/components/session";
 import { Header } from "@/components/Header";
 
 export const metadata: Metadata = {
-  title: "Home Tiffin — fresh home-cooked meals",
+  title: "Mother's Den Tiffin Service — fresh home-cooked meals",
   description: "Home-cooked tiffins delivered to your door. Order a day, a week or a fortnight ahead.",
 };
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#fbf6ec" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#ffffff" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

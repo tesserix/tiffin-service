@@ -4,6 +4,9 @@ import { Suspense, useState } from "react";
 import { Button, Card, ErrorNote, Field, inputCls } from "@/components/ui";
 import { useSession } from "@/components/session";
 
+// Only plain same-site paths: no protocol-relative (//host), backslashes or control characters.
+const safeNext = (n: string | null) => (n && /^\/(?![/\\])[A-Za-z0-9\-._~/?=&%]*$/.test(n) ? n : null);
+
 const demos = [
   { label: "Customer: Asha", email: "asha@example.com", name: "Asha Kapoor", hint: "A regular customer" },
   { label: "Owner: Samyak", email: "samyak.rout@gmail.com", name: "Samyak Rout", hint: "Sees the owner site" },
@@ -21,19 +24,19 @@ function LoginForm() {
     setError(null);
     try {
       const u = await login(e, n);
-      router.push(next?.startsWith("/") ? next : u.is_admin ? "/admin" : "/");
+      router.push(safeNext(next) ?? (u.is_admin ? "/admin" : "/"));
     } catch (err) {
       setError((err as Error).message);
     }
   };
   return (
     <main className="mx-auto max-w-md px-4 py-12">
-      <h1 className="text-3xl font-extrabold tracking-tight">{next === "/checkout" ? "Sign in to place your order" : "Sign in"}</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">{next === "/checkout" ? "Sign in to place your order" : "Sign in"}</h1>
       <p className="mt-2 text-muted">{next === "/checkout" ? "We need an account to deliver your meals and keep you updated on every order. " : ""}Google sign-in arrives with the AWS deployment. For now this is a local test login: any email works.</p>
       <Card className="mt-6 space-y-3">
         <p className="text-sm font-medium">Quick picks</p>
         {demos.map((d) => (
-          <button key={d.email} onClick={() => go(d.email, d.name)} className="flex w-full items-center justify-between rounded-xl border border-line px-4 py-3 text-left transition-colors hover:border-brand hover:bg-brand-soft/40">
+          <button key={d.email} onClick={() => go(d.email, d.name)} className="flex w-full items-center justify-between rounded-md border border-line px-4 py-3 text-left transition-colors hover:border-brand hover:bg-brand-soft/40">
             <span><span className="block font-medium">{d.label}</span><span className="text-xs text-muted">{d.hint}</span></span>
             <span className="text-xs text-muted">{d.email}</span>
           </button>

@@ -39,7 +39,7 @@ func setup(t *testing.T) *fixture {
 	ctx := context.Background()
 	thali, _ := m.CreateItem(ctx, menu.ItemInput{Name: "Dal thali", Kind: "thali", PriceCents: 1400, Active: true})
 	_ = m.SetDay(ctx, "2026-12-22", []string{thali.ID})
-	f := &fixture{pool: pool, c: c, k: kitchen.NewService(pool), o: o, dayIDs: map[string]string{}, userIDs: map[string]string{}}
+	f := &fixture{pool: pool, c: c, k: kitchen.NewService(pool, st), o: o, dayIDs: map[string]string{}, userIDs: map[string]string{}}
 	for _, who := range []struct {
 		email, name string
 		qty         int
@@ -136,5 +136,26 @@ func TestAdvanceFollowsTheFlowOneStepAtATime(t *testing.T) {
 	}
 	if err := f.k.Advance(ctx, "00000000-0000-0000-0000-000000000000", "accepted"); !errors.Is(err, kitchen.ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestDeliveringAnOrderCreditsLoyaltyPointsOnFoodSpendOnce(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	id := f.dayIDs["Asha"] // 2 thalis at $14 = $28 food
+	for _, to := range []string{"accepted", "preparing", "ready", "out_for_delivery", "delivered"} {
+		if err := f.k.Advance(ctx, id, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.k.Advance(ctx, id, "delivered"); !errors.Is(err, kitchen.ErrBadTransition) {
+		t.Fatalf("a delivered order cannot be delivered again: %v", err)
+	}
+	var pts int
+	if err := f.pool.QueryRow(ctx, `select coalesce(sum(delta),0)::int from points_ledger where user_id = $1`, f.userIDs["Asha"]).Scan(&pts); err != nil {
+		t.Fatal(err)
+	}
+	if pts != 140 {
+		t.Fatalf("points = %d, want 140 (5 per dollar on $28 of food, delivery excluded)", pts)
 	}
 }

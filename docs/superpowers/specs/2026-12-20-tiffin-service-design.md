@@ -154,6 +154,29 @@ later, Google client secret, webhook signing keys, geocoding config) live in a
 - One visual system across all three: white surfaces, near-black text, a single
   red brand colour, image-first cards, large touch targets.
 
+## Kitchen rules, loyalty and deliveries (added after approval)
+
+- Brand: Mother's Den Tiffin Service.
+- **Schedule:** per weekday the owner sets open/closed, delivery window and an order
+  cut-off (N days before at HH:MM). `availability.Compute` is the single rule for
+  whether a day takes orders: pause > closed day > cut-off > meal cap.
+- **Over-commit control:** a default meal cap per day plus per-date overrides
+  (close a date, change its cap, add a customer-visible note). Orders for the
+  same date serialise on an advisory lock, so concurrent orders cannot exceed
+  the cap; modifying a day re-checks it without double-counting its own meals.
+- **Loyalty:** append-only `points_ledger`. 5 points per $1 of food (delivery
+  excluded), 1 point = 1 cent, tier multipliers 100/125/150% by lifetime points.
+  Points are credited once when a day is delivered, spent on rewards attached
+  to a delivery day, and refunded in full if that day is cancelled. Redemption
+  locks the user row so two orders cannot spend the same points. Every member
+  has a unique id (`MD-XXXX-XXXX`, Crockford base32). Owner adjustments need a
+  reason, are audited and cannot take a balance below zero.
+- **Deliveries:** the delivery page plans the route from the kitchen over
+  straight-line distance: exact for up to 9 stops, nearest-neighbour plus 2-opt
+  above that. Arrival times assume 30 km/h plus 4 minutes per stop and stops past
+  the window are flagged. Delivered stops leave the route; marking an order
+  delivered fulfils it and credits points.
+
 ## Local development
 
 `docker compose up` runs: Postgres, the API, the web app, MinIO (photos),

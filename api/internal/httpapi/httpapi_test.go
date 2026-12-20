@@ -18,9 +18,12 @@ import (
 
 	"github.com/tesserix/tiffin-service/api/internal/analytics"
 	"github.com/tesserix/tiffin-service/api/internal/auth"
+	"github.com/tesserix/tiffin-service/api/internal/availability"
 	"github.com/tesserix/tiffin-service/api/internal/customers"
+	"github.com/tesserix/tiffin-service/api/internal/delivery"
 	"github.com/tesserix/tiffin-service/api/internal/httpapi"
 	"github.com/tesserix/tiffin-service/api/internal/kitchen"
+	"github.com/tesserix/tiffin-service/api/internal/loyalty"
 	"github.com/tesserix/tiffin-service/api/internal/media"
 	"github.com/tesserix/tiffin-service/api/internal/menu"
 	"github.com/tesserix/tiffin-service/api/internal/orders"
@@ -74,9 +77,11 @@ func newAppAt(t *testing.T, devAuth bool, at time.Time) *app {
 	}
 	photos := &memPhotos{m: map[string][]byte{}}
 	logs := &bytes.Buffer{}
+	kit := kitchen.NewService(pool, st)
 	h := httpapi.New(httpapi.Deps{
 		Menu: menu.NewService(menu.NewStore(pool), st, now), Customers: cust, Orders: orders.NewService(pool, st, now),
-		Kitchen: kitchen.NewService(pool), Analytics: analytics.NewService(pool), Secrets: secrets.NewStore(pool, box),
+		Availability: availability.NewService(pool, now), Loyalty: loyalty.NewService(pool, st), Delivery: delivery.NewService(pool, st, kit, now),
+		Kitchen: kit, Analytics: analytics.NewService(pool), Secrets: secrets.NewStore(pool, box),
 		Settings: st, Photos: photos, Signer: signer, DevAuth: devAuth, Now: now, Log: slog.New(pii.NewHandler(slog.NewTextHandler(logs, nil))),
 	})
 	return &app{t: t, h: h, photos: photos, logs: logs}

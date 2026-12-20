@@ -16,10 +16,13 @@ import (
 
 	"github.com/tesserix/tiffin-service/api/internal/analytics"
 	"github.com/tesserix/tiffin-service/api/internal/auth"
+	"github.com/tesserix/tiffin-service/api/internal/availability"
 	"github.com/tesserix/tiffin-service/api/internal/customers"
 	"github.com/tesserix/tiffin-service/api/internal/db"
+	"github.com/tesserix/tiffin-service/api/internal/delivery"
 	"github.com/tesserix/tiffin-service/api/internal/httpapi"
 	"github.com/tesserix/tiffin-service/api/internal/kitchen"
+	"github.com/tesserix/tiffin-service/api/internal/loyalty"
 	"github.com/tesserix/tiffin-service/api/internal/media"
 	"github.com/tesserix/tiffin-service/api/internal/menu"
 	"github.com/tesserix/tiffin-service/api/internal/orders"
@@ -91,13 +94,19 @@ func run(log *slog.Logger) error {
 	}
 	menuSvc := menu.NewService(menu.NewStore(pool), st, time.Now)
 	if os.Getenv("SEED") == "true" {
-		if err := seed.Run(ctx, pool, menuSvc, st, time.Now()); err != nil {
+		if err := seed.Run(ctx, pool, menuSvc, loyalty.NewService(pool, st), st, time.Now()); err != nil {
 			return err
 		}
 	}
 
+	kit := kitchen.NewService(pool, st)
+	loy := loyalty.NewService(pool, st)
+	if err := loy.Backfill(ctx); err != nil {
+		return err
+	}
 	handler := httpapi.New(httpapi.Deps{
-		Menu: menuSvc, Customers: cust, Orders: orders.NewService(pool, st, time.Now), Kitchen: kitchen.NewService(pool),
+		Menu: menuSvc, Customers: cust, Orders: orders.NewService(pool, st, time.Now), Kitchen: kit, Availability: availability.NewService(pool, time.Now), Loyalty: loy,
+		Delivery:  delivery.NewService(pool, st, kit, time.Now),
 		Analytics: analytics.NewService(pool), Secrets: secrets.NewStore(pool, box), Settings: st, Photos: photos,
 		Signer: signer, DevAuth: true, Now: time.Now, Log: log,
 	})

@@ -3,15 +3,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
-import { cartLines, clearCart, setQty, useCart } from "@/lib/cart";
-import { longDay, money, policyText } from "@/lib/format";
-import type { MenuDay, Quote } from "@/lib/types";
+import { cartLines, clearCart, setQty, setRewardQty, useCart, useRewardCart } from "@/lib/cart";
+import { longDay, money, policyText, pointsLabel } from "@/lib/format";
+import type { MenuDay, Quote, Reward } from "@/lib/types";
 import { Button, Card, ErrorNote, Field, Loading, Stepper, inputCls } from "@/components/ui";
 import { useSession } from "@/components/session";
 
 export default function Checkout() {
   const { user, address, config, ready, refresh } = useSession();
   const cart = useCart();
+  const rewardCart = useRewardCart();
+  const [rewards, setRewards] = useState<Reward[]>([]);
   const router = useRouter();
   const [days, setDays] = useState<MenuDay[] | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -21,13 +23,14 @@ export default function Checkout() {
   const [seeded, setSeeded] = useState(false);
 
   useEffect(() => { api<{ days: MenuDay[] }>("/menu").then((r) => setDays(r.days)).catch((e: Error) => setError(e.message)); }, []);
+  useEffect(() => { api<{ rewards: Reward[] }>("/rewards").then((r) => setRewards(r.rewards)).catch(() => undefined); }, []);
   if (user && !seeded) {
     setSeeded(true);
     setForm({ name: user.name, phone: user.phone, line1: address?.line1 ?? "", suburb: address?.suburb ?? "", postcode: address?.postcode ?? "", instructions: address?.instructions ?? "" });
   }
 
-  const lines = useMemo(() => cartLines(cart), [cart]);
-  const body = useMemo(() => ({ payment_method: "cod", days: lines.map((d) => ({ date: d.date, lines: d.lines })) }), [lines]);
+  const lines = useMemo(() => cartLines(cart, rewardCart), [cart, rewardCart]);
+  const body = useMemo(() => ({ payment_method: "cod", days: lines }), [lines]);
   const profileReady = !!user && user.phone !== "" && user.has_address;
 
   useEffect(() => {
@@ -68,7 +71,7 @@ export default function Checkout() {
   if (lines.length === 0)
     return (
       <main className="mx-auto max-w-2xl px-4 py-16 text-center">
-        <h1 className="text-3xl font-semibold">Your cart is empty</h1>
+        <h1 className="text-2xl font-semibold">Your cart is empty</h1>
         <p className="mt-2 text-muted">Choose a few days from the menu to get started.</p>
         <Link href="/"><Button className="mt-6">Browse the menu</Button></Link>
       </main>
@@ -77,9 +80,9 @@ export default function Checkout() {
   const itemOf = (date: string, id: string) => days.find((d) => d.date === date)?.items.find((i) => i.id === id);
 
   return (
-    <main className="mx-auto grid max-w-5xl gap-8 px-4 py-8 lg:grid-cols-[1fr_22rem]">
-      <div className="space-y-6">
-        <h1 className="text-3xl font-semibold">Checkout</h1>
+    <main className="mx-auto grid max-w-7xl gap-8 px-6 py-6 lg:grid-cols-[1fr_22rem]">
+      <div className="space-y-5">
+        <h1 className="text-xl font-semibold">Checkout</h1>
         {lines.map(({ date, lines: ls }) => (
           <Card key={date}>
             <h2 className="mb-2 text-lg font-semibold">{longDay(date)}</h2>
@@ -94,13 +97,26 @@ export default function Checkout() {
                 );
               })}
             </ul>
+            {config?.loyalty.enabled && user && rewards.length > 0 && (
+              <div className="mt-3 border-t border-line pt-3">
+                <p className="mb-1 text-sm font-medium">Use points for an extra</p>
+                <ul className="divide-y divide-line">
+                  {rewards.map((r) => (
+                    <li key={r.id} className="flex items-center justify-between gap-3 py-2">
+                      <span className="text-sm">{r.name}<span className="ml-2 text-muted">{pointsLabel(r.points_cost)}</span></span>
+                      <Stepper qty={rewardCart[date]?.[r.id] ?? 0} label={r.name} onChange={(n) => setRewardQty(date, r.id, n)} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </Card>
         ))}
       </div>
 
       <aside className="space-y-4">
         {!user ? (
-          <Card><h2 className="text-lg font-bold">Sign in to place your order</h2><p className="mb-4 mt-1 text-sm text-muted">Browsing is open to everyone, but ordering needs an account with your phone and delivery address, so we can deliver and keep you updated.</p><Link href="/login?next=/checkout"><Button className="w-full">Sign in to continue</Button></Link></Card>
+          <Card><h2 className="text-lg font-semibold">Sign in to place your order</h2><p className="mb-4 mt-1 text-sm text-muted">Browsing is open to everyone, but ordering needs an account with your phone and delivery address, so we can deliver and keep you updated.</p><Link href="/login?next=/checkout"><Button className="w-full">Sign in to continue</Button></Link></Card>
         ) : (
           <>
             <Card className="space-y-3">
@@ -127,7 +143,13 @@ export default function Checkout() {
                   {quote.owed_cents > 0 && <div className="flex justify-between"><dt className="text-muted">Earlier cancellation fees</dt><dd>{money(quote.owed_cents)}</dd></div>}
                   <div className="flex justify-between border-t border-line pt-2 text-lg font-semibold"><dt>Total</dt><dd>{money(quote.total_cents)}</dd></div>
                 </dl>
-                <p className="mt-3 rounded-xl bg-cream px-3 py-2 text-sm text-muted">Pay cash on delivery. Card payments are coming soon.</p>
+                {config?.loyalty.enabled && (
+                  <dl className="mt-3 space-y-1 rounded-md bg-cream px-3 py-2 text-sm">
+                    {quote.points_spend > 0 && <div className="flex justify-between"><dt className="text-muted">Points used</dt><dd>{pointsLabel(quote.points_spend)} of {pointsLabel(quote.points_balance)}</dd></div>}
+                    <div className="flex justify-between"><dt className="text-muted">Points you will earn</dt><dd>{pointsLabel(quote.points_earn)}</dd></div>
+                  </dl>
+                )}
+                <p className="mt-3 rounded-md bg-cream px-3 py-2 text-sm text-muted">Pay cash on delivery. Card payments are coming soon.</p>
                 <Button className="mt-4 w-full" disabled={busy} onClick={place}>{busy ? "Placing order…" : `Place order · ${money(quote.total_cents)}`}</Button>
               </Card>
             )}

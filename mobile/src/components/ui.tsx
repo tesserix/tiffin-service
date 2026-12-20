@@ -30,20 +30,9 @@ export function Stepper({ qty, onChange, label }: { qty: number; onChange: (n: n
   );
 }
 
-const emojiFor = (name: string, kind: string) => {
-  const n = name.toLowerCase();
-  const rules: [string, string][] = [["gulab", "🍮"], ["roti", "🫓"], ["chole", "🫘"], ["rajma", "🫘"], ["chicken", "🍗"], ["paneer", "🧀"], ["dal", "🥣"], ["rice", "🍚"]];
-  return rules.find(([k]) => n.includes(k))?.[1] ?? (kind === "thali" ? "🍛" : "🍽️");
-};
-const tiles = ["#ffe2b8", "#ffd6cf", "#d9f2c2", "#fff0a8"];
-
-export function Photo({ photoKey, name, kind, style }: { photoKey: string; name: string; kind: string; style?: ViewStyle }) {
+export function Photo({ photoKey, name, style }: { photoKey: string; name: string; kind?: string; style?: ViewStyle }) {
   if (photoKey) return <Image source={{ uri: mediaUrl(photoKey) }} contentFit="cover" transition={150} accessibilityLabel={name} style={style as object} />;
-  return (
-    <View accessibilityElementsHidden style={[{ backgroundColor: tiles[(name.length + kind.length) % tiles.length], alignItems: "center", justifyContent: "center" }, style]}>
-      <Text style={{ fontSize: 64 }}>{emojiFor(name, kind)}</Text>
-    </View>
-  );
+  return <View accessibilityElementsHidden style={[{ backgroundColor: color.surface }, style]} />;
 }
 
 export const Loading = () => <View style={s.center}><ActivityIndicator color={color.brand} /></View>;

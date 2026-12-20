@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/tesserix/tiffin-service/api/internal/loyalty"
 	"github.com/tesserix/tiffin-service/api/internal/menu"
 	"github.com/tesserix/tiffin-service/api/internal/settings"
 )
@@ -30,7 +32,10 @@ var dishes = []dish{
 	{"Gulab Jamun x2", "Warm, syrup-soaked, made fresh", "item", 500},
 }
 
-func Run(ctx context.Context, pool *pgxpool.Pool, svc *menu.Service, st *settings.Store, now time.Time) error {
+func Run(ctx context.Context, pool *pgxpool.Pool, svc *menu.Service, loy *loyalty.Service, st *settings.Store, now time.Time) error {
+	if err := seedRewards(ctx, loy); err != nil {
+		return err
+	}
 	var n int
 	if err := pool.QueryRow(ctx, `select count(*) from items`).Scan(&n); err != nil {
 		return fmt.Errorf("check seed state: %w", err)
@@ -62,6 +67,28 @@ func Run(ctx context.Context, pool *pgxpool.Pool, svc *menu.Service, st *setting
 		}
 	}
 	return history(ctx, pool, ids, today)
+}
+
+var rewards = []loyalty.RewardInput{
+	{Name: "Gulab Jamun x2", Description: "Two warm gulab jamun with your meal", PointsCost: 400, Active: true},
+	{Name: "Cold drink", Description: "Chilled soft drink or lassi", PointsCost: 300, Active: true},
+	{Name: "Extra roti x4", Description: "Four fresh whole-wheat rotis", PointsCost: 350, Active: true},
+}
+
+func seedRewards(ctx context.Context, loy *loyalty.Service) error {
+	have, err := loy.ListRewards(ctx, false)
+	if err != nil {
+		return err
+	}
+	if len(have) > 0 {
+		return nil
+	}
+	for _, r := range rewards {
+		if _, err := loy.CreateReward(ctx, r); err != nil {
+			return fmt.Errorf("seed reward %s: %w", r.Name, err)
+		}
+	}
+	return nil
 }
 
 // history inserts delivered orders and reviews for the past ten days so the owner dashboard has data.
@@ -97,6 +124,9 @@ func history(ctx context.Context, pool *pgxpool.Pool, itemIDs []string, today st
 				select $1, id, name, price_cents, 1 from items where id = $2`, dayID, item); err != nil {
 				return fmt.Errorf("seed line: %w", err)
 			}
+			if err := earn(ctx, pool, dayID); err != nil {
+				return err
+			}
 			if back%3 != 0 {
 				if _, err := pool.Exec(ctx, `insert into reviews (user_id, item_id, order_day_id, rating, comment) values ($1,$2,$3,$4,$5)`,
 					uid, item, dayID, 4+back%2, "Tasted like home. Arrived hot and on time."); err != nil {
@@ -106,4 +136,8 @@ func history(ctx context.Context, pool *pgxpool.Pool, itemIDs []string, today st
 		}
 	}
 	return nil
+}
+
+func earn(ctx context.Context, pool *pgxpool.Pool, dayID string) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return loyalty.Earn(ctx, tx, settings.Default(), dayID) })
 }

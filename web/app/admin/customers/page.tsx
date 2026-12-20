@@ -20,7 +20,7 @@ export default function Customers() {
   if (!data) return <Loading />;
   return (
     <div className="space-y-5">
-      <div><h1 className="text-3xl font-semibold">Customers</h1><p className="mt-1 text-muted">Who orders, how often, what they have cancelled, and what they owe.</p></div>
+      <div><h1 className="text-2xl font-semibold">Customers</h1><p className="mt-1 text-muted">Who orders, how often, what they have cancelled, and what they owe.</p></div>
       <ErrorNote message={error ?? err} />
       <Card className="overflow-x-auto p-0">
         <table className="w-full min-w-[44rem] text-left text-[15px]">

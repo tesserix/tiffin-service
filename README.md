@@ -1,4 +1,4 @@
-# tiffin-service
+# Mother's Den Tiffin Service
 
 Home-based tiffin service: customers order up to 14 days ahead, the owner and
 kitchen run the queue, one Go API behind both. Design: `docs/superpowers/specs/`.

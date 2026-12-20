@@ -4,10 +4,17 @@ import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-n
 import { ErrorState, Loading, Photo, Screen, Stepper } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useCart } from "@/lib/cart";
-import { addDays, longDay, money, shortDay } from "@/lib/format";
+import { addDays, clock12, longDay, money, shortDay } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { color, font, radius, shadow } from "@/lib/theme";
 import type { Item, MenuDay } from "@/lib/types";
+
+const closedText: Record<string, string> = {
+  paused: "The kitchen is not taking new orders right now.",
+  closed_day: "The kitchen is closed on this day.",
+  cutoff: "Ordering for this day has closed.",
+  sold_out: "This day is fully booked.",
+};
 
 export default function MenuScreen() {
   const { config, user } = useSession();
@@ -19,14 +26,14 @@ export default function MenuScreen() {
   const load = useCallback(() => {
     setError(null);
     api<{ days: MenuDay[] }>("/menu")
-      .then((r) => { setDays(r.days); prune(new Set(r.days.filter((d) => d.open !== false).map((d) => d.date))); })
+      .then((r) => { setDays(r.days); prune(new Set(r.days.filter((d) => d.open).map((d) => d.date))); })
       .catch((e: Error) => setError(e.message));
   }, [prune]);
   useEffect(load, [load]);
 
   const byDate = useMemo(() => new Map((days ?? []).map((d) => [d.date, d])), [days]);
   const strip = useMemo(() => (config ? Array.from({ length: 14 }, (_, i) => addDays(config.today, i)) : []), [config]);
-  const active = selected && byDate.has(selected) ? selected : (days?.find((d) => d.open !== false) ?? days?.[0])?.date ?? null;
+  const active = selected && byDate.has(selected) ? selected : (days?.find((d) => d.open) ?? days?.[0])?.date ?? null;
   const day = active ? byDate.get(active) : undefined;
   const items = useMemo(() => [...(day?.items ?? [])].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "thali" ? -1 : 1)), [day]);
   const itemsCents = Object.entries(cart).reduce((sum, [date, lines]) =>
@@ -36,7 +43,7 @@ export default function MenuScreen() {
 
   const renderItem = ({ item }: { item: Item }) => {
     const qty = day ? cart[day.date]?.[item.id] ?? 0 : 0;
-    const closed = day?.open === false;
+    const closed = day && !day.open;
     return (
       <View style={s.cell}>
         <View>
@@ -77,9 +84,8 @@ export default function MenuScreen() {
             ListHeaderComponent={
               <View>
                 <View style={s.hero}>
-                  <Text style={s.heroTitle}>Home-cooked meals, delivered.</Text>
-                  <Text style={s.heroSub}>Order up to 14 days ahead. At your door by {config?.delivery_time ?? "12:00"}.</Text>
-                  <View style={s.heroPill}><Text style={{ fontWeight: font.bold }}>Free delivery within {config?.delivery_bands[0]?.max_km ?? 7} km</Text></View>
+                  <Text style={s.heroTitle}>Home-cooked meals, delivered</Text>
+                  <Text style={s.heroSub}>Order up to 14 days ahead. Free delivery within {config?.delivery_bands[0]?.max_km ?? 7} km.</Text>
                 </View>
                 {!user && <Text style={s.notice}><Text style={{ fontWeight: font.bold }}>Browse freely.</Text> To order, you&apos;ll sign in and share your delivery address.</Text>}
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip} accessibilityRole="tablist">
@@ -95,7 +101,7 @@ export default function MenuScreen() {
                   })}
                 </ScrollView>
                 {day && <Text style={s.dayTitle}>{longDay(day.date)}</Text>}
-                {day?.open === false && <Text style={s.notice}>Ordering for this day has closed. Pick another day.</Text>}
+                {day && !day.open && <Text style={s.notice}>Ordering for this day has closed. Pick another day.</Text>}
               </View>
             }
             ListEmptyComponent={<Text style={[s.notice, { marginTop: 24 }]}>The menu for the coming days is being planned.</Text>}
@@ -116,15 +122,16 @@ export default function MenuScreen() {
 }
 
 const s = StyleSheet.create({
-  hero: { margin: 16, padding: 22, borderRadius: radius.lg, backgroundColor: color.brand },
-  heroTitle: { color: color.white, fontSize: 28, fontWeight: font.heavy, lineHeight: 32 },
-  heroSub: { color: "rgba(255,255,255,0.92)", fontSize: 15, marginTop: 8 },
+  hero: { marginHorizontal: 16, marginTop: 12, marginBottom: 4 },
+  heroTitle: { color: color.ink, fontSize: 22, fontWeight: font.bold },
+  heroSub: { color: color.muted, fontSize: 14, marginTop: 4 },
+  meta: { marginHorizontal: 16, marginBottom: 10, color: color.muted, fontSize: 13 },
   heroPill: { alignSelf: "flex-start", backgroundColor: color.white, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 7, marginTop: 14 },
   notice: { marginHorizontal: 16, marginBottom: 8, padding: 14, borderRadius: radius.md, backgroundColor: color.surface, color: color.ink, fontSize: 14 },
   strip: { paddingHorizontal: 16, paddingVertical: 10, gap: 8 },
   dayChip: { minHeight: 44, paddingHorizontal: 18, borderRadius: radius.pill, backgroundColor: color.surface, justifyContent: "center" },
   dayText: { fontWeight: font.semi, fontSize: 15 },
-  dayTitle: { fontSize: 22, fontWeight: font.heavy, marginHorizontal: 16, marginTop: 8, marginBottom: 14 },
+  dayTitle: { fontSize: 18, fontWeight: font.bold, marginHorizontal: 16, marginTop: 8, marginBottom: 14 },
   cell: { flex: 1, marginBottom: 22 },
   photo: { width: "100%", aspectRatio: 4 / 3, borderRadius: radius.md },
   tag: { position: "absolute", left: 8, top: 8, backgroundColor: color.white, borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 3 },

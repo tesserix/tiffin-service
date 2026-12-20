@@ -15,9 +15,12 @@ import (
 
 	"github.com/tesserix/tiffin-service/api/internal/analytics"
 	"github.com/tesserix/tiffin-service/api/internal/auth"
+	"github.com/tesserix/tiffin-service/api/internal/availability"
 	"github.com/tesserix/tiffin-service/api/internal/billing"
 	"github.com/tesserix/tiffin-service/api/internal/customers"
+	"github.com/tesserix/tiffin-service/api/internal/delivery"
 	"github.com/tesserix/tiffin-service/api/internal/kitchen"
+	"github.com/tesserix/tiffin-service/api/internal/loyalty"
 	"github.com/tesserix/tiffin-service/api/internal/media"
 	"github.com/tesserix/tiffin-service/api/internal/menu"
 	"github.com/tesserix/tiffin-service/api/internal/orders"
@@ -31,18 +34,21 @@ type Photos interface {
 }
 
 type Deps struct {
-	Menu      *menu.Service
-	Customers *customers.Service
-	Orders    *orders.Service
-	Kitchen   *kitchen.Service
-	Analytics *analytics.Service
-	Secrets   *secrets.Store
-	Settings  *settings.Store
-	Photos    Photos
-	Signer    *auth.Signer
-	DevAuth   bool
-	Now       func() time.Time
-	Log       *slog.Logger
+	Menu         *menu.Service
+	Customers    *customers.Service
+	Orders       *orders.Service
+	Kitchen      *kitchen.Service
+	Availability *availability.Service
+	Loyalty      *loyalty.Service
+	Delivery     *delivery.Service
+	Analytics    *analytics.Service
+	Secrets      *secrets.Store
+	Settings     *settings.Store
+	Photos       Photos
+	Signer       *auth.Signer
+	DevAuth      bool
+	Now          func() time.Time
+	Log          *slog.Logger
 }
 
 type Server struct{ Deps }
@@ -63,6 +69,7 @@ func New(d Deps) *gin.Engine {
 	v1 := r.Group("/api/v1")
 	v1.GET("/config", s.publicConfig)
 	v1.GET("/menu", s.customerMenu)
+	v1.GET("/rewards", s.publicRewards)
 	if s.DevAuth {
 		v1.POST("/auth/dev", s.devLogin)
 	}
@@ -73,6 +80,7 @@ func New(d Deps) *gin.Engine {
 	me.PUT("/me/address", s.putAddress)
 	me.POST("/orders/quote", s.quote)
 	me.POST("/orders", s.createOrder)
+	me.GET("/me/loyalty", s.myLoyalty)
 	me.GET("/orders", s.listOrders)
 	me.PUT("/order-days/:id", s.modifyDay)
 	me.POST("/order-days/:id/cancel", s.cancelDay)
@@ -90,6 +98,15 @@ func New(d Deps) *gin.Engine {
 	ad.POST("/queue/:id/status", s.adminAdvance)
 	ad.POST("/queue/:id/contact", s.adminDayContact)
 	ad.POST("/customers/:id/contact", s.adminCustomerContact)
+	ad.GET("/deliveries", s.adminDeliveries)
+	ad.POST("/deliveries/start", s.adminStartRun)
+	ad.GET("/availability", s.adminAvailability)
+	ad.PUT("/availability/:date", s.adminSetAvailability)
+	ad.GET("/rewards", s.adminRewards)
+	ad.POST("/rewards", s.adminCreateReward)
+	ad.PUT("/rewards/:id", s.adminUpdateReward)
+	ad.GET("/loyalty/:loyaltyId", s.adminLoyaltyLookup)
+	ad.POST("/loyalty/:userId/adjust", s.adminLoyaltyAdjust)
 	ad.GET("/analytics", s.adminAnalytics)
 	ad.GET("/customers", s.adminCustomers)
 	ad.GET("/reviews", s.adminReviews)
@@ -155,6 +172,13 @@ func (s *Server) fail(c *gin.Context, err error) {
 	case errors.Is(err, orders.ErrNotFound), errors.Is(err, menu.ErrNotFound), errors.Is(err, customers.ErrNotFound),
 		errors.Is(err, kitchen.ErrNotFound), errors.Is(err, secrets.ErrNotFound), errors.Is(err, media.ErrNotFound):
 		status, msg = http.StatusNotFound, "not found"
+	case errors.Is(err, availability.ErrPaused), errors.Is(err, availability.ErrClosedDay), errors.Is(err, availability.ErrCutoff),
+		errors.Is(err, availability.ErrSoldOut), errors.Is(err, loyalty.ErrInsufficient):
+		status, msg = http.StatusConflict, err.Error()
+	case errors.Is(err, loyalty.ErrNotFound):
+		status, msg = http.StatusNotFound, "not found"
+	case errors.Is(err, loyalty.ErrInvalid), errors.Is(err, loyalty.ErrUnknownReward):
+		status, msg = http.StatusBadRequest, err.Error()
 	case errors.Is(err, orders.ErrLocked), errors.Is(err, orders.ErrNotCancellable), errors.Is(err, billing.ErrTooLate),
 		errors.Is(err, kitchen.ErrBadTransition), errors.Is(err, orders.ErrNotDelivered):
 		status, msg = http.StatusConflict, err.Error()
