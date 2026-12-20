@@ -21,6 +21,7 @@ body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; lette
 h1, h2, h3 { font-weight: 600; letter-spacing: -0.01em; }
 body { font-size: 15px; }
 :focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+[cmdk-input]:focus-visible { outline: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

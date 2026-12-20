@@ -168,3 +168,33 @@ func (s *Server) adminLoyaltyAdjust(c *gin.Context) {
 	}
 	c.Status(http.StatusNoContent)
 }
+
+func (s *Server) adminFinance(c *gin.Context) {
+	to, ok := s.dayParam(c, "to")
+	if !ok {
+		return
+	}
+	from := c.Query("from")
+	if from == "" {
+		n := 30
+		if v := c.Query("days"); v != "" {
+			var err error
+			if n, err = strconv.Atoi(v); err != nil || n < 1 || n > 366 {
+				s.fail(c, errors.Join(errBadRequest, errors.New("days must be 1-366")))
+				return
+			}
+		}
+		from, _ = settings.AddDays(to, -(n - 1))
+	}
+	cfg, err := s.Settings.Get(c.Request.Context())
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	f, err := s.Analytics.Finance(c.Request.Context(), from, to, cfg.Loyalty.PointValueCents)
+	if err != nil {
+		s.fail(c, errors.Join(errBadRequest, err))
+		return
+	}
+	c.JSON(http.StatusOK, f)
+}

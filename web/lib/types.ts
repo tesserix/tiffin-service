@@ -1,6 +1,6 @@
 export type Item = {
   id: string; name: string; description: string; kind: "item" | "thali";
-  price_cents: number; photo_key: string; active: boolean;
+  price_cents: number; photo_key: string; photos: string[]; active: boolean;
 };
 export type MenuDay = {
   date: string; items: Item[]; open: boolean; reason?: "paused" | "closed_day" | "cutoff" | "sold_out";
@@ -76,3 +76,10 @@ export type Settings = {
 export type Member = { user_id: string; loyalty_id: string; name: string; balance: number; lifetime: number; tier: string; recent: LedgerEntry[] };
 export type DayContact = { name: string; phone: string; address: string; instructions: string };
 export type CustomerContact = { name: string; email: string; phone: string; address: string };
+export type Finance = {
+  from: string; to: string; delivered_days: number; food_cents: number; delivery_fee_cents: number; sales_cents: number;
+  cash_to_collect_cents: number; cancel_fees_cents: number; fees_owed_cents: number;
+  points_issued: number; points_redeemed: number; points_refunded: number; points_adjusted: number;
+  points_outstanding: number; points_liability_cents: number;
+  per_day: { date: string; delivered: number; sales_cents: number }[];
+};

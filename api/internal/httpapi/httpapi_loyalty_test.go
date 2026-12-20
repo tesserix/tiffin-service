@@ -8,7 +8,7 @@ import (
 
 func (a *app) menuDay(owner string, date string) string {
 	a.t.Helper()
-	item := a.must("POST", "/api/v1/admin/items", owner, map[string]any{"name": "Dal thali", "kind": "thali", "price_cents": 2000, "active": true}, 201)
+	item := a.liveItem(owner, map[string]any{"name": "Dal thali", "kind": "thali", "price_cents": 2000, "active": true})
 	id := item["id"].(string)
 	a.must("PUT", "/api/v1/admin/menu/"+date, owner, map[string]any{"item_ids": []string{id}}, 204)
 	return id
@@ -167,4 +167,20 @@ func TestAvailabilityOverviewShowsBookedMealsAgainstTheCap(t *testing.T) {
 	}
 	a.must("PUT", "/api/v1/admin/availability/2026-12-22", owner, map[string]any{"max_meals": -3}, 400)
 	a.must("PUT", "/api/v1/admin/availability/not-a-day", owner, map[string]any{}, 400)
+}
+
+func TestFinanceIsOwnerOnlyAndValidatesTheRange(t *testing.T) {
+	a := newApp(t, true)
+	owner := a.login("samyak.rout@gmail.com")
+	a.placeOrderAs(owner, "asha.kapoor@example.com")
+	f := a.must("GET", "/api/v1/admin/finance?from=2026-12-01&to=2026-12-31", owner, nil, 200)
+	if f["cash_to_collect_cents"].(float64) != 1400 || f["sales_cents"].(float64) != 0 {
+		t.Fatalf("finance = %v, want 1400 cash still to collect and nothing delivered", f)
+	}
+	a.must("GET", "/api/v1/admin/finance?from=2026-12-31&to=2026-12-01", owner, nil, 400)
+	a.must("GET", "/api/v1/admin/finance?days=0", owner, nil, 400)
+	a.must("GET", "/api/v1/admin/finance?days=7", owner, nil, 200)
+	if code, _, _ := a.do("GET", "/api/v1/admin/finance?to=2026-12-31", a.login("someone@gmail.com"), nil); code != 403 {
+		t.Fatalf("customer finance = %d, want 403", code)
+	}
 }

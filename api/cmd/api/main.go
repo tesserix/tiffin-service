@@ -84,6 +84,11 @@ func run(log *slog.Logger) error {
 		if err != nil {
 			return err
 		}
+		if os.Getenv("S3_ENDPOINT") != "" {
+			if err := s3.EnsureBucket(ctx); err != nil {
+				return err
+			}
+		}
 		photos = s3
 	}
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -19,16 +20,19 @@ var (
 	ErrNotFound       = errors.New("not found")
 	ErrOutsideHorizon = errors.New("day is outside the publishing window")
 	ErrUnknownItem    = errors.New("unknown item")
+	ErrTooManyImages  = errors.New("an item can have at most 5 images")
+	ErrNeedsImage     = errors.New("an item for sale needs at least 1 image")
 )
 
 type Item struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Kind        string `json:"kind"`
-	PriceCents  int    `json:"price_cents"`
-	PhotoKey    string `json:"photo_key"`
-	Active      bool   `json:"active"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Kind        string   `json:"kind"`
+	PriceCents  int      `json:"price_cents"`
+	PhotoKey    string   `json:"photo_key"`
+	Photos      []string `json:"photos"`
+	Active      bool     `json:"active"`
 }
 
 type ItemInput struct {
@@ -60,11 +64,34 @@ type Store struct{ pool *pgxpool.Pool }
 
 func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
-const itemCols = `id, name, description, kind, price_cents, photo_key, active`
+const (
+	MaxImages = 5
+
+	imgCover  = `coalesce((select key from item_images where item_id = %[1]s.id order by position limit 1), '')`
+	imgPhotos = `array(select key from item_images where item_id = %[1]s.id order by position)`
+)
+
+var itemCols = fmt.Sprintf(`id, name, description, kind, price_cents, `+imgCover+`, active, `+imgPhotos, "items")
+
+var imageKey = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$`)
+
+// CheckImageCount is the one rule for how many images an item may have: at most 5, and at least 1 while it is for sale.
+func CheckImageCount(n int, active bool) error {
+	switch {
+	case n > MaxImages:
+		return ErrTooManyImages
+	case n == 0 && active:
+		return ErrNeedsImage
+	}
+	return nil
+}
 
 func scanItem(row pgx.Row) (Item, error) {
 	var it Item
-	err := row.Scan(&it.ID, &it.Name, &it.Description, &it.Kind, &it.PriceCents, &it.PhotoKey, &it.Active)
+	err := row.Scan(&it.ID, &it.Name, &it.Description, &it.Kind, &it.PriceCents, &it.PhotoKey, &it.Active, &it.Photos)
+	if it.Photos == nil {
+		it.Photos = []string{}
+	}
 	return it, err
 }
 
@@ -89,15 +116,84 @@ func (s *Store) update(ctx context.Context, id string, in ItemInput) (Item, erro
 	return it, nil
 }
 
-func (s *Store) SetPhoto(ctx context.Context, id, key string) error {
-	tag, err := s.pool.Exec(ctx, `update items set photo_key=$2 where id=$1`, id, key)
-	if err != nil {
-		return fmt.Errorf("set photo %s: %w", id, err)
+func (s *Store) requireImages(ctx context.Context, id string) error {
+	var n int
+	if err := s.pool.QueryRow(ctx, `select count(*)::int from item_images where item_id::text = $1`, id).Scan(&n); err != nil {
+		return fmt.Errorf("count images %s: %w", id, err)
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return CheckImageCount(n, true)
+}
+
+// addImage appends an image; the row lock makes the five-image cap hold under concurrent uploads.
+func (s *Store) addImage(ctx context.Context, id, key string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var n int
+		err := tx.QueryRow(ctx, `select (select count(*) from item_images where item_id = i.id)::int from items i where i.id::text = $1 for update of i`, id).Scan(&n)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("lock item %s: %w", id, err)
+		}
+		if n >= MaxImages {
+			return ErrTooManyImages
+		}
+		_, err = tx.Exec(ctx, `insert into item_images (item_id, key, position)
+			select $1::uuid, $2, coalesce(max(position) + 1, 0) from item_images where item_id = $1::uuid`, id, key)
+		if err != nil {
+			return fmt.Errorf("add image: %w", err)
+		}
+		return nil
+	})
+}
+
+// removeImage drops one image; an item for sale keeps at least one.
+func (s *Store) removeImage(ctx context.Context, id, key string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var active bool
+		var n int
+		err := tx.QueryRow(ctx, `select i.active, (select count(*) from item_images where item_id = i.id)::int from items i where i.id::text = $1 for update of i`, id).Scan(&active, &n)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("lock item %s: %w", id, err)
+		}
+		tag, err := tx.Exec(ctx, `delete from item_images where item_id::text = $1 and key = $2`, id, key)
+		if err != nil {
+			return fmt.Errorf("remove image: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return CheckImageCount(n-1, active)
+	})
+}
+
+// setImages replaces an item's images; the row lock keeps two edits from interleaving.
+func (s *Store) setImages(ctx context.Context, id string, keys []string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var active bool
+		err := tx.QueryRow(ctx, `select active from items where id::text = $1 for update`, id).Scan(&active)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("lock item %s: %w", id, err)
+		}
+		if err := CheckImageCount(len(keys), active); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `delete from item_images where item_id::text = $1`, id); err != nil {
+			return fmt.Errorf("clear images: %w", err)
+		}
+		for i, k := range keys {
+			if _, err := tx.Exec(ctx, `insert into item_images (item_id, key, position) values ($1::uuid, $2, $3)`, id, k, i); err != nil {
+				return fmt.Errorf("add image: %w", err)
+			}
+		}
+		return nil
+	})
 }
 
 func (s *Store) Items(ctx context.Context) ([]Item, error) {
@@ -133,7 +229,7 @@ func (s *Store) setDay(ctx context.Context, day string, itemIDs []string) error 
 
 // window lists published days in [from, to]; activeOnly hides retired items from customers.
 func (s *Store) window(ctx context.Context, from, to string, activeOnly bool) ([]Day, error) {
-	rows, err := s.pool.Query(ctx, `select m.day::text, i.id, i.name, i.description, i.kind, i.price_cents, i.photo_key, i.active
+	rows, err := s.pool.Query(ctx, `select m.day::text, i.id, i.name, i.description, i.kind, i.price_cents, `+fmt.Sprintf(imgCover, "i")+`, i.active, `+fmt.Sprintf(imgPhotos, "i")+`
 		from menu_days m join items i on i.id = m.item_id
 		where m.day between $1::date and $2::date and (i.active or not $3)
 		order by m.day, i.kind desc, i.name`, from, to, activeOnly)
@@ -145,7 +241,7 @@ func (s *Store) window(ctx context.Context, from, to string, activeOnly bool) ([
 	for rows.Next() {
 		var date string
 		var it Item
-		if err := rows.Scan(&date, &it.ID, &it.Name, &it.Description, &it.Kind, &it.PriceCents, &it.PhotoKey, &it.Active); err != nil {
+		if err := rows.Scan(&date, &it.ID, &it.Name, &it.Description, &it.Kind, &it.PriceCents, &it.PhotoKey, &it.Active, &it.Photos); err != nil {
 			return nil, fmt.Errorf("scan menu: %w", err)
 		}
 		if len(days) == 0 || days[len(days)-1].Date != date {
@@ -185,11 +281,38 @@ func (s *Service) UpdateItem(ctx context.Context, id string, in ItemInput) (Item
 	if err := in.validate(); err != nil {
 		return Item{}, err
 	}
+	if in.Active {
+		if err := s.store.requireImages(ctx, id); err != nil {
+			return Item{}, err
+		}
+	}
 	return s.store.update(ctx, id, in)
 }
 
-func (s *Service) SetPhoto(ctx context.Context, id, key string) error {
-	return s.store.SetPhoto(ctx, id, key)
+func (s *Service) AddImage(ctx context.Context, id, key string) error {
+	if !imageKey.MatchString(key) {
+		return fmt.Errorf("%w: bad image key", ErrInvalid)
+	}
+	return s.store.addImage(ctx, id, key)
+}
+
+func (s *Service) RemoveImage(ctx context.Context, id, key string) error {
+	return s.store.removeImage(ctx, id, key)
+}
+
+// SetImages replaces an item's images in order; the first is the cover.
+func (s *Service) SetImages(ctx context.Context, id string, keys []string) error {
+	seen := map[string]bool{}
+	for _, k := range keys {
+		if !imageKey.MatchString(k) || seen[k] {
+			return fmt.Errorf("%w: bad or repeated image key", ErrInvalid)
+		}
+		seen[k] = true
+	}
+	if err := CheckImageCount(len(keys), false); err != nil {
+		return err
+	}
+	return s.store.setImages(ctx, id, keys)
 }
 
 func (s *Service) Items(ctx context.Context) ([]Item, error) { return s.store.Items(ctx) }

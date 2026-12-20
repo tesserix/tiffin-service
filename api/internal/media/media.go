@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
@@ -61,4 +62,25 @@ func (s *S3) Get(ctx context.Context, key string) (io.ReadCloser, string, error)
 		return nil, "", fmt.Errorf("get photo %s: %w", key, err)
 	}
 	return out.Body, aws.ToString(out.ContentType), nil
+}
+
+// EnsureBucket creates the bucket when it is missing, retrying while a local store starts up. Only used with a custom endpoint.
+func (s *S3) EnsureBucket(ctx context.Context) error {
+	var last error
+	for range 15 {
+		if _, last = s.client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: &s.bucket}); last == nil {
+			return nil
+		}
+		if _, err := s.client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: &s.bucket}); err == nil {
+			return nil
+		} else {
+			last = err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+	return fmt.Errorf("ensure bucket %s: %w", s.bucket, last)
 }

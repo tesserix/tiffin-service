@@ -9,8 +9,6 @@ const safeNext = (n: string | null) => (n && /^\/(?![/\\])[A-Za-z0-9\-._~/?=&%]*
 
 const demos = [
   { label: "Customer: Asha", email: "asha@example.com", name: "Asha Kapoor", hint: "A regular customer" },
-  { label: "Owner: Samyak", email: "samyak.rout@gmail.com", name: "Samyak Rout", hint: "Sees the owner site" },
-  { label: "Other Google account", email: "someone.else@gmail.com", name: "Someone Else", hint: "Must be refused on the owner site" },
 ];
 
 function LoginForm() {

@@ -75,6 +75,7 @@ func TestInactiveItemsHiddenFromCustomersAndPriceChangeShows(t *testing.T) {
 	if err := svc.SetDay(ctx, "2026-12-21", []string{id, other.ID}); err != nil {
 		t.Fatal(err)
 	}
+	_ = svc.SetImages(ctx, id, []string{"dal.png"})
 	if _, err := svc.UpdateItem(ctx, id, menu.ItemInput{Name: "Dal thali", Kind: "thali", PriceCents: 1550, Active: true}); err != nil {
 		t.Fatal(err)
 	}

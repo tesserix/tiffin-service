@@ -4,6 +4,7 @@ import { api } from "@/lib/api";
 import { useLoad } from "@/lib/useLoad";
 import { WEEKDAYS } from "@/lib/format";
 import type { DayRule, LoyaltyTier, Settings } from "@/lib/types";
+import { Select } from "@/components/Select";
 import { Button, Card, Chip, ErrorNote, Field, Loading, inputCls } from "@/components/ui";
 
 const known = [
@@ -116,10 +117,8 @@ export default function SettingsPage() {
                   <td className="py-2 pr-3"><input type="time" className={`${inputCls} w-32 py-1.5`} aria-label={`${WEEKDAYS[i]} delivery from`} value={r.delivery_start} onChange={(e) => upd({ delivery_start: e.target.value })} /></td>
                   <td className="py-2 pr-3"><input type="time" className={`${inputCls} w-32 py-1.5`} aria-label={`${WEEKDAYS[i]} delivery until`} value={r.delivery_end} onChange={(e) => upd({ delivery_end: e.target.value })} /></td>
                   <td className="py-2 pr-3">
-                    <select className={`${inputCls} w-44 py-1.5`} aria-label={`${WEEKDAYS[i]} cut-off day`} value={r.cutoff_days_before} onChange={(e) => upd({ cutoff_days_before: Number(e.target.value) })}>
-                      <option value={0}>Same day</option>
-                      {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n} day{n > 1 ? "s" : ""} before</option>)}
-                    </select>
+                    <Select className="w-44" label={`${WEEKDAYS[i]} cut-off day`} value={String(r.cutoff_days_before)} onChange={(v) => upd({ cutoff_days_before: Number(v) })}
+                      options={[{ value: "0", label: "Same day" }, ...[1, 2, 3, 4, 5, 6].map((n) => ({ value: String(n), label: `${n} day${n > 1 ? "s" : ""} before` }))]} />
                   </td>
                   <td className="py-2"><input type="time" className={`${inputCls} w-32 py-1.5`} aria-label={`${WEEKDAYS[i]} cut-off time`} value={r.cutoff_time} onChange={(e) => upd({ cutoff_time: e.target.value })} /></td>
                 </tr>

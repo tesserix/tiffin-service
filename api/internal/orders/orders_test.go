@@ -170,6 +170,7 @@ func TestPriceChangeAfterOrderDoesNotChangeOrder(t *testing.T) {
 	e := setup(t, "3121")
 	ctx := context.Background()
 	o, _ := e.orders.Create(ctx, e.userID, e.req("2026-12-21"))
+	_ = e.menu.SetImages(ctx, e.thali.ID, []string{"thali.png"})
 	if _, err := e.menu.UpdateItem(ctx, e.thali.ID, menu.ItemInput{Name: "Dal thali", Kind: "thali", PriceCents: 2500, Active: true}); err != nil {
 		t.Fatal(err)
 	}

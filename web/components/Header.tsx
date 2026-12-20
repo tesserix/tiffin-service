@@ -21,13 +21,12 @@ export function Header() {
         <nav className="ml-auto flex items-center gap-1 text-sm font-medium">
           {user && <Link href="/rewards" className={`rounded-md px-3 py-1.5 hover:bg-cream ${path === "/rewards" ? "bg-cream" : ""}`}>Rewards</Link>}
           {user && <Link href="/orders" className={`rounded-md px-3 py-1.5 hover:bg-cream ${path === "/orders" ? "bg-cream" : ""}`}>Orders</Link>}
-          {user?.is_admin && <Link href="/admin" className="rounded-md px-3 py-1.5 hover:bg-cream">Owner</Link>}
           {ready && (user ? (
             <button onClick={logout} className="rounded-md px-3 py-1.5 hover:bg-cream">Sign out</button>
           ) : (
             <Link href="/login" className="rounded-md px-3 py-1.5 hover:bg-cream">Sign in</Link>
           ))}
-          <Link href="/checkout" aria-label={`Cart, ${meals} meals`} className="ml-1 rounded-md bg-ink px-3.5 py-1.5 text-white hover:bg-black">Cart · <span className="tabular-nums">{meals}</span></Link>
+          <Link href="/checkout" aria-label={`Cart, ${meals} meals`} className="ml-1 inline-flex items-center rounded-md bg-ink px-3.5 py-1.5 text-white hover:bg-black"><svg viewBox="0 0 24 24" aria-hidden className="mr-1.5 inline h-4 w-4 -translate-y-px" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 4h2l2.2 10.2a1 1 0 0 0 1 .8h8.6a1 1 0 0 0 1-.8L19 8H6.2" /><circle cx="9.5" cy="19" r="1.3" /><circle cx="16.5" cy="19" r="1.3" /></svg><span className="tabular-nums">{meals}</span></Link>
         </nav>
       </div>
     </header>

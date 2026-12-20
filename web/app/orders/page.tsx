@@ -5,6 +5,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { longDay, money, policyText, statusLabel } from "@/lib/format";
 import type { MenuDay, Order, OrderDay } from "@/lib/types";
+import { Select } from "@/components/Select";
 import { Button, Card, Chip, ErrorNote, Loading, Modal, Stars, Stepper, inputCls, statusTone } from "@/components/ui";
 import { useSession } from "@/components/session";
 
@@ -86,9 +87,7 @@ function ReviewDay({ day, onDone, onClose }: { day: OrderDay; onDone: () => void
   };
   return (
     <Modal open onClose={onClose} title="How was it?">
-      <select value={itemId} onChange={(e) => setItemId(e.target.value)} className={inputCls}>
-        {todo.map((l) => <option key={l.item_id} value={l.item_id}>{l.name}</option>)}
-      </select>
+      <Select label="Meal" value={itemId} onChange={setItemId} options={todo.map((l) => ({ value: l.item_id, label: l.name }))} />
       <div className="my-3"><Stars value={rating} onChange={setRating} /></div>
       <textarea className={inputCls} rows={3} maxLength={1000} placeholder="Tell us what you liked (optional)" value={comment} onChange={(e) => setComment(e.target.value)} />
       <div className="mt-3"><ErrorNote message={error} /></div>

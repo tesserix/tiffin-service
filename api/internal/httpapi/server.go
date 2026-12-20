@@ -90,7 +90,9 @@ func New(d Deps) *gin.Engine {
 	ad.GET("/items", s.adminItems)
 	ad.POST("/items", s.adminCreateItem)
 	ad.PUT("/items/:id", s.adminUpdateItem)
-	ad.POST("/items/:id/photo", s.adminPhoto)
+	ad.POST("/items/:id/photos", s.adminPhoto)
+	ad.PUT("/items/:id/photos", s.adminReorderPhotos)
+	ad.DELETE("/items/:id/photos/:key", s.adminRemovePhoto)
 	ad.GET("/menu", s.adminMenu)
 	ad.PUT("/menu/:date", s.adminSetDay)
 	ad.GET("/queue", s.adminQueue)
@@ -107,6 +109,7 @@ func New(d Deps) *gin.Engine {
 	ad.PUT("/rewards/:id", s.adminUpdateReward)
 	ad.GET("/loyalty/:loyaltyId", s.adminLoyaltyLookup)
 	ad.POST("/loyalty/:userId/adjust", s.adminLoyaltyAdjust)
+	ad.GET("/finance", s.adminFinance)
 	ad.GET("/analytics", s.adminAnalytics)
 	ad.GET("/customers", s.adminCustomers)
 	ad.GET("/reviews", s.adminReviews)
@@ -184,7 +187,7 @@ func (s *Server) fail(c *gin.Context, err error) {
 		status, msg = http.StatusConflict, err.Error()
 	case errors.Is(err, orders.ErrInvalid), errors.Is(err, orders.ErrOutsideWindow), errors.Is(err, orders.ErrNotOnMenu),
 		errors.Is(err, orders.ErrCutoff), errors.Is(err, orders.ErrProfileIncomplete), errors.Is(err, orders.ErrPaymentUnavailable),
-		errors.Is(err, menu.ErrInvalid), errors.Is(err, menu.ErrOutsideHorizon), errors.Is(err, menu.ErrUnknownItem),
+		errors.Is(err, menu.ErrInvalid), errors.Is(err, menu.ErrTooManyImages), errors.Is(err, menu.ErrNeedsImage), errors.Is(err, menu.ErrOutsideHorizon), errors.Is(err, menu.ErrUnknownItem),
 		errors.Is(err, customers.ErrInvalid), errors.Is(err, customers.ErrUnserviceable), errors.Is(err, secrets.ErrInvalid),
 		errors.Is(err, errBadRequest):
 		status, msg = http.StatusBadRequest, err.Error()

@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { addBulk, pruneCart, setQty, useCart } from "@/lib/cart";
 import { addDays, cutoffPhrase, dayParts, longDay, money, windowLabel } from "@/lib/format";
 import type { Item, MenuDay } from "@/lib/types";
+import { Select } from "@/components/Select";
 import { Button, Card, Chip, ErrorNote, Loading, Photo, Stepper } from "@/components/ui";
 import { useSession } from "@/components/session";
 
@@ -49,14 +50,11 @@ function BulkPanel({ days: allDays }: { days: MenuDay[] }) {
       <h2 className="text-2xl font-semibold tracking-tight">Plan your week</h2>
       <p className="mt-1 text-muted">Pick one meal, choose the days, and we add it to your cart in one go.</p>
       <div className="mt-4 flex flex-wrap items-end gap-3">
-        <label className="min-w-48 flex-1">
+        <div className="min-w-48 flex-1">
           <span className="mb-1 block text-sm font-medium">Meal</span>
-          <select value={current.item.id} onChange={(e) => { setItemId(e.target.value); setPicked([]); }} className="w-full rounded-md border border-line bg-white px-3 py-3">
-            {items.map(({ item, dates: ds }) => (
-              <option key={item.id} value={item.id}>{item.name} — {money(item.price_cents)} ({ds.length} days)</option>
-            ))}
-          </select>
-        </label>
+          <Select label="Meal" value={current.item.id} onChange={(v) => { setItemId(v); setPicked([]); }}
+            options={items.map(({ item, dates: ds }) => ({ value: item.id, label: item.name, hint: `${money(item.price_cents)} · ${ds.length} days` }))} />
+        </div>
         <div>
           <span className="mb-1 block text-sm font-medium">Per day</span>
           <Stepper qty={qty} label="meals per day" onChange={(n) => setQ(Math.max(1, n))} />

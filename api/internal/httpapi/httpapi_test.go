@@ -157,7 +157,7 @@ func TestOrderJourneyFromMenuToKitchenToCancellation(t *testing.T) {
 	owner := a.login("samyak.rout@gmail.com")
 	cust := a.login("asha@example.com")
 
-	item := a.must("POST", "/api/v1/admin/items", owner, map[string]any{"name": "Dal thali", "kind": "thali", "price_cents": 1400, "active": true}, 201)
+	item := a.liveItem(owner, map[string]any{"name": "Dal thali", "kind": "thali", "price_cents": 1400, "active": true})
 	id := item["id"].(string)
 	a.must("PUT", "/api/v1/admin/menu/2026-12-22", owner, map[string]any{"item_ids": []string{id}}, 204)
 	a.must("PUT", "/api/v1/admin/menu/2027-02-01", owner, map[string]any{"item_ids": []string{id}}, 400)
@@ -215,10 +215,13 @@ func TestPhotoUploadValidatesTypeAndServesPublicly(t *testing.T) {
 	owner := a.login("samyak.rout@gmail.com")
 	item := a.must("POST", "/api/v1/admin/items", owner, map[string]any{"name": "Paneer", "kind": "item", "price_cents": 900, "active": true}, 201)
 	id := item["id"].(string)
+	if item["active"] != false {
+		t.Fatalf("a new item must start as a draft: %v", item)
+	}
 
 	upload := func(token, name string, data []byte) *httptest.ResponseRecorder {
 		body, ct := multipartFile(name, data)
-		req := httptest.NewRequest("POST", "/api/v1/admin/items/"+id+"/photo", body)
+		req := httptest.NewRequest("POST", "/api/v1/admin/items/"+id+"/photos", body)
 		req.Header.Set("Content-Type", ct)
 		req.Header.Set("Authorization", "Bearer "+token)
 		w := httptest.NewRecorder()
@@ -232,7 +235,7 @@ func TestPhotoUploadValidatesTypeAndServesPublicly(t *testing.T) {
 		t.Fatalf("customer upload = %d, want 403", w.Code)
 	}
 	w := upload(owner, "x.png", pngBytes)
-	if w.Code != 200 {
+	if w.Code != 201 {
 		t.Fatalf("upload = %d %s", w.Code, w.Body.String())
 	}
 	var out map[string]string
@@ -274,7 +277,7 @@ func TestSettingsRejectBrokenPolicy(t *testing.T) {
 func TestMenuMarksDaysPastTheOrderCutoffAsClosed(t *testing.T) {
 	a := newAppAt(t, true, time.Date(2026, 12, 20, 10, 0, 0, 0, time.FixedZone("AEDT", 11*3600)))
 	owner := a.login("samyak.rout@gmail.com")
-	item := a.must("POST", "/api/v1/admin/items", owner, map[string]any{"name": "Dal", "kind": "item", "price_cents": 1000, "active": true}, 201)
+	item := a.liveItem(owner, map[string]any{"name": "Dal", "kind": "item", "price_cents": 1000, "active": true})
 	for _, d := range []string{"2026-12-20", "2026-12-21"} {
 		a.must("PUT", "/api/v1/admin/menu/"+d, owner, map[string]any{"item_ids": []string{item["id"].(string)}}, 204)
 	}
@@ -287,7 +290,7 @@ func TestMenuMarksDaysPastTheOrderCutoffAsClosed(t *testing.T) {
 func (a *app) placeOrderAs(owner, email string) (dayID, custID string) {
 	a.t.Helper()
 	cust := a.login(email)
-	item := a.must("POST", "/api/v1/admin/items", owner, map[string]any{"name": "Dal thali", "kind": "thali", "price_cents": 1400, "active": true}, 201)
+	item := a.liveItem(owner, map[string]any{"name": "Dal thali", "kind": "thali", "price_cents": 1400, "active": true})
 	id := item["id"].(string)
 	a.must("PUT", "/api/v1/admin/menu/2026-12-22", owner, map[string]any{"item_ids": []string{id}}, 204)
 	a.must("PUT", "/api/v1/me", cust, map[string]any{"name": "Asha Kapoor", "phone": "0400111222"}, 200)
@@ -348,4 +351,66 @@ func TestLogsNeverContainPersonalData(t *testing.T) {
 			t.Fatalf("log contains %q:\n%s", leak, out)
 		}
 	}
+}
+
+func TestItemImagesStayBetweenOneAndFive(t *testing.T) {
+	a := newApp(t, true)
+	owner := a.login("samyak.rout@gmail.com")
+	id := a.must("POST", "/api/v1/admin/items", owner, map[string]any{"name": "Paneer", "kind": "item", "price_cents": 900}, 201)["id"].(string)
+	put := func() (int, string) {
+		body, ct := multipartFile("x.png", pngBytes)
+		req := httptest.NewRequest("POST", "/api/v1/admin/items/"+id+"/photos", body)
+		req.Header.Set("Content-Type", ct)
+		req.Header.Set("Authorization", "Bearer "+owner)
+		w := httptest.NewRecorder()
+		a.h.ServeHTTP(w, req)
+		var out map[string]string
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out["photo_key"]
+	}
+	item := map[string]any{"name": "Paneer", "kind": "item", "price_cents": 900, "active": true}
+	a.must("PUT", "/api/v1/admin/items/"+id, owner, item, 400)
+
+	var keys []string
+	for i := 0; i < 5; i++ {
+		code, key := put()
+		if code != 201 {
+			t.Fatalf("image %d = %d", i+1, code)
+		}
+		keys = append(keys, key)
+	}
+	if code, _ := put(); code != 400 {
+		t.Fatalf("sixth image = %d, want 400", code)
+	}
+	a.must("PUT", "/api/v1/admin/items/"+id, owner, item, 200)
+
+	a.must("PUT", "/api/v1/admin/items/"+id+"/photos", owner, map[string]any{"keys": []string{keys[2], keys[0]}}, 204)
+	listed := a.must("GET", "/api/v1/admin/items", owner, nil, 200)["items"].([]any)
+	got := listed[0].(map[string]any)
+	if got["photo_key"] != keys[2] || len(got["photos"].([]any)) != 2 {
+		t.Fatalf("reorder/trim not applied: %v", got)
+	}
+	a.must("DELETE", "/api/v1/admin/items/"+id+"/photos/"+keys[2], owner, nil, 204)
+	a.must("DELETE", "/api/v1/admin/items/"+id+"/photos/"+keys[0], owner, nil, 400)
+	a.must("DELETE", "/api/v1/admin/items/"+id+"/photos/nope.png", owner, nil, 404)
+	if code, _, _ := a.do("DELETE", "/api/v1/admin/items/"+id+"/photos/"+keys[0], a.login("c@example.com"), nil); code != 403 {
+		t.Fatalf("customer delete = %d, want 403", code)
+	}
+}
+
+// liveItem creates an item, gives it an image and puts it on sale, as the owner must.
+func (a *app) liveItem(owner string, body map[string]any) map[string]any {
+	a.t.Helper()
+	item := a.must("POST", "/api/v1/admin/items", owner, body, 201)
+	id := item["id"].(string)
+	form, ct := multipartFile("x.png", pngBytes)
+	req := httptest.NewRequest("POST", "/api/v1/admin/items/"+id+"/photos", form)
+	req.Header.Set("Content-Type", ct)
+	req.Header.Set("Authorization", "Bearer "+owner)
+	w := httptest.NewRecorder()
+	a.h.ServeHTTP(w, req)
+	if w.Code != 201 {
+		a.t.Fatalf("photo upload = %d %s", w.Code, w.Body.String())
+	}
+	return a.must("PUT", "/api/v1/admin/items/"+id, owner, body, 200)
 }

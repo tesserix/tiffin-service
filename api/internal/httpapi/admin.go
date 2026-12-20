@@ -48,6 +48,7 @@ func (s *Server) adminCreateItem(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
+	in.Active = false // goes on sale only after its first image
 	it, err := s.Menu.CreateItem(c.Request.Context(), in)
 	if err != nil {
 		s.fail(c, err)
@@ -108,11 +109,33 @@ func (s *Server) adminPhoto(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	if err := s.Menu.SetPhoto(c.Request.Context(), c.Param("id"), key); err != nil {
+	if err := s.Menu.AddImage(c.Request.Context(), c.Param("id"), key); err != nil {
 		s.fail(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"photo_key": key})
+	c.JSON(http.StatusCreated, gin.H{"photo_key": key})
+}
+
+func (s *Server) adminRemovePhoto(c *gin.Context) {
+	if err := s.Menu.RemoveImage(c.Request.Context(), c.Param("id"), c.Param("key")); err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) adminReorderPhotos(c *gin.Context) {
+	var in struct {
+		Keys []string `json:"keys"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.Menu.SetImages(c.Request.Context(), c.Param("id"), in.Keys); err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 func (s *Server) adminMenu(c *gin.Context) {

@@ -15,9 +15,9 @@ services:
       retries: 20
 
   s3:
-    image: adobe/s3mock:latest
-    environment:
-      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: tiffin-photos
+    image: chrislusf/seaweedfs:latest
+    command: server -dir=/data -s3 -s3.port=9090 -master.volumeSizeLimitMB=64
+    volumes: ["s3data:/data"]
     ports: ["9090:9090"]
 
   api:
@@ -50,3 +50,4 @@ services:
 
 volumes:
   pgdata:
+  s3data:

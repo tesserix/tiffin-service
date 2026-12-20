@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { Button, Card, Loading } from "@/components/ui";
+import { Button, Loading } from "@/components/ui";
 import { useSession } from "@/components/session";
 import { Logo } from "@/components/Logo";
 
@@ -14,6 +14,7 @@ const nav = [
   { href: "/admin/items", label: "Items & thalis" },
   { href: "/admin/capacity", label: "Capacity" },
   { href: "/admin/customers", label: "Customers" },
+  { href: "/admin/finance", label: "Finance" },
   { href: "/admin/loyalty", label: "Rewards & points" },
   { href: "/admin/reviews", label: "Reviews" },
   { href: "/admin/settings", label: "Settings" },
@@ -24,15 +25,13 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const path = usePathname();
   if (!ready) return <Loading />;
   if (!user)
-    return <main className="mx-auto max-w-md px-4 py-16 text-center"><h1 className="text-2xl font-semibold">Owner site</h1><p className="mt-2 text-muted">Sign in with the owner account.</p><Link href="/login"><Button className="mt-6">Sign in</Button></Link></main>;
+    return <main className="mx-auto max-w-md px-6 py-16 text-center"><h1 className="text-xl font-semibold">Sign in</h1><p className="mt-2 text-sm text-muted">Sign in to continue.</p><Link href="/login?next=/admin"><Button className="mt-6">Sign in</Button></Link></main>;
   if (!user.is_admin)
     return (
-      <main className="mx-auto max-w-md px-4 py-16">
-        <Card>
-          <h1 className="text-2xl font-semibold">This account can&apos;t use the owner site</h1>
-          <p className="mt-2 text-muted">{user.email} is signed in as a customer. The owner site is limited to the shop owner&apos;s account.</p>
-          <div className="mt-5 flex gap-2"><Link href="/"><Button>Back to the menu</Button></Link><Button variant="ghost" onClick={logout}>Sign out</Button></div>
-        </Card>
+      <main className="mx-auto max-w-md px-6 py-24 text-center">
+        <p className="text-sm font-medium text-muted">404</p>
+        <h1 className="mt-1 text-xl font-semibold">This page could not be found</h1>
+        <Link href="/"><Button className="mt-6">Back to the menu</Button></Link>
       </main>
     );
   return (
