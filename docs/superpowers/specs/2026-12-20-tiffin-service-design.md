@@ -56,6 +56,21 @@ Fee percentages and thresholds are owner-configurable settings, defaults above.
 The fee is computed in one function, `billing.CancellationFee(now, deliveryAt, total)`,
 covered by table tests at every boundary.
 
+**Delivery fee.** Charged per delivery day, in AUD, by distance from the kitchen:
+
+| Distance | Fee |
+|---|---|
+| up to 7 km | free |
+| over 7 km, up to 12 km | AUD 3.50 |
+| over 12 km, up to 20 km | AUD 7.00 |
+| over 20 km | AUD 12.00 |
+
+Computed in one function, `billing.DeliveryFee(distanceKm)`, with boundary tests
+at 7, 12 and 20 km. Bands and amounts are owner-editable settings. The distance
+is fixed when the customer saves an address and the fee is shown before checkout.
+The delivery fee is part of the day's total, so the cancellation percentages
+apply to items plus delivery.
+
 **Payment.** Cash on delivery or Stripe. Stripe cancellations refund the total
 minus the fee. For cash on delivery the fee is recorded as owed on the customer
 account and added to their next order.
@@ -117,6 +132,10 @@ Shared RDS cost is split by an agreed share, noted in the stack README.
 - Migrations live in this repo for the AWS-hosted app. Confirm against the
   `tesserix-k8s` SQL rule, which was written for GKE.
 - Fee gap: the brief leaves 6h to 3h unstated. I treat it as 50%.
+- Distance is straight-line (haversine) from the kitchen to the geocoded
+  address, not road distance. Cheap and predictable; road distance later if needed.
+- Band edges are inclusive at the lower band (exactly 7 km is free).
+- Currency is AUD throughout; amounts stored as integer cents.
 - Small fee default is 10%; the brief only says "small".
 - Local auth is email and password with seeded roles. AWS identity provider is
   open; see below.
@@ -124,5 +143,5 @@ Shared RDS cost is split by an agreed share, noted in the stack README.
 ## Open for you
 
 - Which identity provider do AWS products use for customer login?
-- Delivery: one flat fee, zones, or free? Defaults to a flat owner-set fee.
+- Geocoding provider for addresses (default: AWS Location Service, tagged like the rest)?
 - Is a Stripe test account available for development?
