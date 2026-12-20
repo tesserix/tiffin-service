@@ -136,6 +136,7 @@ function Orders() {
           <section key={o.id} aria-label={`Order placed ${new Date(o.created_at).toLocaleDateString("en-AU")}`}>
             <p className="mb-2 text-sm text-muted">Placed {new Date(o.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · Cash on delivery</p>
             <div className="space-y-3">
+              {o.dietary&&<p className="mb-2 break-words text-sm">Allergies &amp; dietary requirements · {o.dietary}</p>}
               {o.days.map((d) => (
                 <Card key={d.id} className={d.status === "cancelled" ? "opacity-70" : ""}>
                   <div className="flex flex-wrap items-center justify-between gap-2">

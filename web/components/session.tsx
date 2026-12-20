@@ -42,9 +42,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    // A login in another tab changes the bearer token for every tab.
+    const syncSession = (event: StorageEvent) => {
+      if (event.key === null || event.key === "tiffin.token") window.location.reload();
+    };
+    window.addEventListener("storage", syncSession);
     api<PublicConfig>("/config").then(setConfig).catch(() => undefined);
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh();
+    return () => window.removeEventListener("storage", syncSession);
   }, [refresh]);
 
   const login = useCallback(async (email: string, name: string) => {

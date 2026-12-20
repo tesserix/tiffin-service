@@ -8,7 +8,7 @@ export type MenuDay = {
 };
 export type User = {
   id: string; email: string; name: string; phone: string; owed_cents: number;
-  is_admin: boolean; has_address: boolean;
+  is_admin: boolean; is_chef: boolean; has_address: boolean;
 };
 export type Address = { line1: string; suburb: string; postcode: string; instructions: string; distance_km: number };
 export type Line = { item_id: string; name: string; unit_price_cents: number; qty: number; reviewed: boolean };
@@ -19,7 +19,7 @@ export type OrderDay = {
   rewards: RewardLine[]; points_spent: number;
   can_modify: boolean; can_cancel: boolean; cancel_fee_now_cents: number;
 };
-export type Order = { id: string; payment_method: string; owed_applied_cents: number; created_at: string; days: OrderDay[] };
+export type Order = { dietary: string; id: string; payment_method: string; owed_applied_cents: number; created_at: string; days: OrderDay[] };
 export type Quote = {
   days: { date: string; items_cents: number; delivery_fee_cents: number; total_cents: number }[];
   owed_cents: number; total_cents: number; distance_km: number;
@@ -41,7 +41,7 @@ export type LoyaltySummary = {
   user_id: string; loyalty_id: string; balance: number; lifetime: number; tier: string; next_tier: string;
   points_to_next: number; point_value_cents: number; recent: LedgerEntry[];
 };
-export type Card = {
+export type Card = { dietary?: string;
   id: string; date: string; deliver_at: string; status: string; customer_name: string;
   phone_masked: string; area: string; has_notes: boolean; distance_km: number; payment_method: string;
   total_cents: number; collect_cents: number; cancel_fee_cents: number; lines: { name: string; qty: number }[] | null;

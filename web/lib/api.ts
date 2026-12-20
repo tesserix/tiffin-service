@@ -12,7 +12,7 @@ export const setToken = (t: string | null) => {
   else window.localStorage.removeItem(TOKEN_KEY);
 };
 
-export async function api<T>(path: string, init: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> {
+export async function api<T>(path: string, init: { method?: string; body?: unknown; form?: FormData; signal?: AbortSignal } = {}): Promise<T> {
   const headers: Record<string, string> = {};
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -20,6 +20,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   const res = await fetch(`/api/v1${path}`, {
     method: init.method ?? (init.body !== undefined || init.form ? "POST" : "GET"),
     headers,
+    signal: init.signal,
     body: init.form ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined),
   });
   if (res.status === 204) return undefined as T;

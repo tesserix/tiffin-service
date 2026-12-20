@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { Notifications } from "@/components/Notifications";
 import { SessionProvider } from "@/components/session";
 import { Header } from "@/components/Header";
 
@@ -14,8 +15,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en-AU">
       <body className="min-h-screen">
         <SessionProvider>
-          <Header />
-          {children}
+          <Notifications>
+            <Header />
+            {children}
+          </Notifications>
         </SessionProvider>
       </body>
     </html>

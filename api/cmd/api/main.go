@@ -17,6 +17,7 @@ import (
 	"github.com/tesserix/tiffin-service/api/internal/analytics"
 	"github.com/tesserix/tiffin-service/api/internal/auth"
 	"github.com/tesserix/tiffin-service/api/internal/availability"
+	"github.com/tesserix/tiffin-service/api/internal/chat"
 	"github.com/tesserix/tiffin-service/api/internal/customers"
 	"github.com/tesserix/tiffin-service/api/internal/db"
 	"github.com/tesserix/tiffin-service/api/internal/delivery"
@@ -111,7 +112,7 @@ func run(log *slog.Logger) error {
 	}
 	handler := httpapi.New(httpapi.Deps{
 		Menu: menuSvc, Customers: cust, Orders: orders.NewService(pool, st, time.Now), Kitchen: kit, Availability: availability.NewService(pool, time.Now), Loyalty: loy,
-		Delivery:  delivery.NewService(pool, st, kit, time.Now),
+		Delivery: delivery.NewService(pool, st, kit, time.Now), Chat: chat.NewService(pool),
 		Analytics: analytics.NewService(pool), Secrets: secrets.NewStore(pool, box), Settings: st, Photos: photos,
 		Signer: signer, DevAuth: true, Now: time.Now, Log: log,
 	})

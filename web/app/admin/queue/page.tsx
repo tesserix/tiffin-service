@@ -1,5 +1,7 @@
 "use client";
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { addDays, longDay, money, statusLabel } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
@@ -11,9 +13,19 @@ const next: Record<string, string> = { placed: "accepted", accepted: "preparing"
 const verb: Record<string, string> = { accepted: "Accept", preparing: "Start cooking", ready: "Mark ready", out_for_delivery: "Out for delivery", delivered: "Delivered" };
 
 export default function Queue() {
+  return <Suspense><KitchenRoute /></Suspense>;
+}
+
+function KitchenRoute() {
+  const date = useSearchParams().get("date");
+  const initial = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
+  return <Kitchen key={initial} initial={initial} />;
+}
+
+function Kitchen({ initial }: { initial: string | null }) {
   const { config } = useSession();
   const [date, setDate] = useState<string | null>(null);
-  const day = date ?? config?.today ?? "";
+  const day = date ?? initial ?? config?.today ?? "";
   const [actionError, setActionError] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<Record<string, DayContact>>({});
   const queue = useLoad(() => api<{ cards: KCard[] }>(`/admin/queue?date=${day}`), day);
@@ -53,6 +65,7 @@ export default function Queue() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Kitchen</h1>
+        <Link className="font-semibold underline" href="/admin/manual">Add order manually</Link>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="ghost" aria-label="Previous day" onClick={() => setDate(addDays(day, -1))}>←</Button>
           <input type="date" value={day} onChange={(e) => e.target.value && setDate(e.target.value)} className="rounded-md border border-line bg-white px-3 py-1.5" aria-label="Day" />
@@ -84,6 +97,7 @@ export default function Queue() {
                 </div>
                 <Chip tone={statusTone(c.status)}>{statusLabel[c.status]}</Chip>
               </div>
+              {c.dietary&&<p className="mt-2 break-words rounded-md bg-amber-100 p-3 font-semibold text-amber-950">Allergies &amp; dietary requirements · {c.dietary}</p>}
               <ul className="mt-2 text-[15px]">{c.lines?.map((l) => <li key={l.name}><strong className="tabular-nums">{l.qty}×</strong> {l.name}</li>)}</ul>
               {revealed[c.id] ? (
                 <div className="mt-2 text-sm">

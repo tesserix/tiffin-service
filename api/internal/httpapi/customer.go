@@ -226,3 +226,17 @@ func (s *Server) review(c *gin.Context) {
 	}
 	c.Status(http.StatusNoContent)
 }
+
+func (s *Server) manualOrder(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
+	var req orders.CreateReq
+	if !bind(c, &req) {
+		return
+	}
+	o, err := s.Orders.Manual(c.Request.Context(), c.Param("id"), claims(c).Sub, req)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(201, o)
+}

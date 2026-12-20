@@ -1,0 +1,141 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import type { Row } from "@/lib/chat";
+import { Button } from "@/components/ui";
+
+const MAX = 2000;
+
+const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" });
+const dayHeading = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
+
+type Props = {
+  draft?: string;
+  readOnly?: boolean;
+  me: "customer" | "owner";
+  theirName: string;
+  rows: Row[];
+  error: string | null;
+  loaded: boolean;
+  onSend: (body: string) => void;
+  onRetry: (clientId: string) => void;
+  onSeen: (upTo: number) => void;
+  empty: string;
+};
+
+export function ChatPanel({
+  draft = "",
+  readOnly = false,
+  me,
+  theirName,
+  rows,
+  error,
+  loaded,
+  onSend,
+  onRetry,
+  onSeen,
+  empty,
+}: Props) {
+  const [text, setText] = useState(draft);
+  const end = useRef<HTMLDivElement>(null);
+  const lastSeq = rows.filter((r) => r.local === undefined).at(-1)?.seq ?? 0;
+
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [rows.length]);
+  useEffect(() => {
+    if (lastSeq && document.visibilityState === "visible") onSeen(lastSeq);
+    const h = () => document.visibilityState === "visible" && lastSeq && onSeen(lastSeq);
+    document.addEventListener("visibilitychange", h);
+    return () => document.removeEventListener("visibilitychange", h);
+  }, [lastSeq, onSeen]);
+
+  const send = () => {
+    const body = text.trim();
+    if (!body || body.length > MAX) return;
+    onSend(body);
+    setText("");
+  };
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div
+        className="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-4"
+        role="log"
+        aria-live="polite"
+        aria-label="Messages"
+      >
+        {!loaded && <p className="text-sm text-muted">Loading…</p>}
+        {loaded && rows.length === 0 && (
+          <p className="mx-auto max-w-sm py-10 text-center text-sm text-muted">{empty}</p>
+        )}
+        {rows.map((r, n) => {
+          const mine = r.from === me;
+          const newDay = n === 0 || dayHeading(rows[n - 1].created_at) !== dayHeading(r.created_at);
+          return (
+            <div key={r.clientId ?? r.id}>
+              {newDay && <p className="my-3 text-center text-xs text-muted">{dayHeading(r.created_at)}</p>}
+              <div className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                <div
+                  className={`max-w-[80%] rounded-lg px-3 py-2 text-[15px] ${mine ? "bg-brand text-white" : "bg-cream text-ink"} ${r.local === "failed" ? "opacity-70" : ""}`}
+                >
+                  {!mine && <p className="mb-0.5 text-xs font-semibold text-muted">{theirName}</p>}
+                  <p className="whitespace-pre-wrap break-words">{r.body}</p>
+                  <p className={`mt-1 text-right text-[11px] ${mine ? "text-white/70" : "text-muted"}`}>
+                    {r.local === "sending" ? (
+                      "Sending…"
+                    ) : r.local === "failed" ? (
+                      <button
+                        type="button"
+                        className="underline"
+                        onClick={() => r.clientId && onRetry(r.clientId)}
+                      >
+                        Not sent. Retry
+                      </button>
+                    ) : (
+                      clock(r.created_at)
+                    )}
+                  </p>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+        <div ref={end} />
+      </div>
+      {error && (
+        <p role="status" className="border-t border-line px-4 py-1.5 text-xs text-muted">
+          {error}
+        </p>
+      )}
+      {!readOnly && (
+        <form
+          className="flex items-end gap-2 border-t border-line p-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send();
+          }}
+        >
+          <textarea
+            aria-label="Message"
+            rows={1}
+            value={text}
+            maxLength={MAX}
+            placeholder="Write a message"
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                send();
+              }
+            }}
+            className="max-h-32 min-h-10 min-w-0 flex-1 resize-none rounded-md border border-line bg-cream px-3 py-2 text-[15px]"
+          />
+          <Button type="submit" disabled={!text.trim()}>
+            Send
+          </Button>
+        </form>
+      )}
+    </div>
+  );
+}

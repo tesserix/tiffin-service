@@ -77,6 +77,7 @@ func (s *Service) Run(ctx context.Context, day string) (Run, error) {
 	byID := map[string]kitchen.Card{}
 	var inputs []StopInput
 	for _, c := range cards {
+		c.Dietary = "" // Kitchen notes stay off the delivery manifest.
 		switch c.Status {
 		case "cancelled":
 		case "delivered":

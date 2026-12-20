@@ -18,6 +18,7 @@ export default function Checkout() {
   const [days, setDays] = useState<MenuDay[] | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [dietary, setDietary] = useState("");
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ name: "", phone: "", line1: "", suburb: "", postcode: "", instructions: "" });
   const [seeded, setSeeded] = useState(false);
@@ -58,7 +59,7 @@ export default function Checkout() {
     setBusy(true);
     setError(null);
     try {
-      await api("/orders", { body });
+      await api("/orders", { body: { ...body, dietary } });
       clearCart();
       router.push("/orders?placed=1");
     } catch (e) {
@@ -132,6 +133,7 @@ export default function Checkout() {
               <Button variant="ghost" className="w-full" disabled={busy} onClick={saveProfile}>{profileReady ? "Update details" : "Save details"}</Button>
             </Card>
 
+            <Card><Field label="Allergies or dietary requirements" hint="Applies to all meals in this order. For severe allergies, confirm with the kitchen before ordering."><textarea className={inputCls} maxLength={500} value={dietary} onChange={e=>setDietary(e.target.value)} /></Field></Card>
             {quote && (
               <Card>
                 <h2 className="mb-2 text-lg font-semibold">Summary</h2>

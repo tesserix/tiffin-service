@@ -197,7 +197,7 @@ export default function Home() {
                 </p>
               </div>
               {activeDay.note && <p className="mb-3 text-sm"><Chip>Note</Chip> {activeDay.note}</p>}
-              {!activeDay.open && <p role="status" className="mb-4 rounded-md border border-line bg-cream px-4 py-2.5 text-sm">{closedText[activeDay.reason ?? "cutoff"]} Pick another day to order.</p>}
+              {!activeDay.open && <p role="status" className="mb-4 rounded-md border border-line bg-cream px-4 py-2.5 text-sm">{closedText[activeDay.reason ?? "cutoff"]} <Link className="font-semibold underline" href={`/chat?date=${activeDay.date}`}>Ask the kitchen</Link> or pick another day.</p>}
               {thalis.length > 0 && <><h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Thalis</h3>{grid(thalis, activeDay)}</>}
               {singles.length > 0 && <><h3 className="mb-2 mt-6 text-sm font-semibold uppercase tracking-wide text-muted">À la carte</h3>{grid(singles, activeDay)}</>}
             </section>

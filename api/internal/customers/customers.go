@@ -26,6 +26,7 @@ type User struct {
 	Name       string `json:"name"`
 	Phone      string `json:"phone"`
 	OwedCents  int    `json:"owed_cents"`
+	IsChef     bool   `json:"is_chef"`
 	IsAdmin    bool   `json:"is_admin"`
 	HasAddress bool   `json:"has_address"`
 }
@@ -80,8 +81,8 @@ func (s *Service) Get(ctx context.Context, id string) (User, error) {
 	var u User
 	err := s.pool.QueryRow(ctx, `select u.id, u.email, u.name, u.phone, u.owed_cents,
 		exists(select 1 from admin_emails a where a.email = u.email),
-		exists(select 1 from addresses d where d.user_id = u.id)
-		from users u where u.id = $1`, id).Scan(&u.ID, &u.Email, &u.Name, &u.Phone, &u.OwedCents, &u.IsAdmin, &u.HasAddress)
+		exists(select 1 from chef_emails c where c.email=u.email),exists(select 1 from addresses d where d.user_id = u.id)
+		from users u where u.id = $1`, id).Scan(&u.ID, &u.Email, &u.Name, &u.Phone, &u.OwedCents, &u.IsAdmin, &u.IsChef, &u.HasAddress)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
@@ -206,4 +207,10 @@ func (s *Service) Reveal(ctx context.Context, adminID, userID string) (Contact, 
 		return nil
 	})
 	return c, err
+}
+
+func (s *Service) CanChat(ctx context.Context, email string) (bool, error) {
+	var ok bool
+	err := s.pool.QueryRow(ctx, `select exists(select from admin_emails where email=$1 union all select from chef_emails where email=$1)`, strings.ToLower(email)).Scan(&ok)
+	return ok, err
 }

@@ -22,7 +22,7 @@ function LoginForm() {
     setError(null);
     try {
       const u = await login(e, n);
-      router.push(safeNext(next) ?? (u.is_admin ? "/admin" : "/"));
+      router.push(safeNext(next) ?? (u.is_admin ? "/admin" : u.is_chef ? "/admin/messages" : "/"));
     } catch (err) {
       setError((err as Error).message);
     }

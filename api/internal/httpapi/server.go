@@ -17,6 +17,7 @@ import (
 	"github.com/tesserix/tiffin-service/api/internal/auth"
 	"github.com/tesserix/tiffin-service/api/internal/availability"
 	"github.com/tesserix/tiffin-service/api/internal/billing"
+	"github.com/tesserix/tiffin-service/api/internal/chat"
 	"github.com/tesserix/tiffin-service/api/internal/customers"
 	"github.com/tesserix/tiffin-service/api/internal/delivery"
 	"github.com/tesserix/tiffin-service/api/internal/kitchen"
@@ -41,6 +42,7 @@ type Deps struct {
 	Availability *availability.Service
 	Loyalty      *loyalty.Service
 	Delivery     *delivery.Service
+	Chat         *chat.Service
 	Analytics    *analytics.Service
 	Secrets      *secrets.Store
 	Settings     *settings.Store
@@ -81,6 +83,9 @@ func New(d Deps) *gin.Engine {
 	me.POST("/orders/quote", s.quote)
 	me.POST("/orders", s.createOrder)
 	me.GET("/me/loyalty", s.myLoyalty)
+	me.GET("/chat", s.chatPoll)
+	me.POST("/chat/messages", s.chatSend)
+	me.POST("/chat/read", s.chatRead)
 	me.GET("/orders", s.listOrders)
 	me.PUT("/order-days/:id", s.modifyDay)
 	me.POST("/order-days/:id/cancel", s.cancelDay)
@@ -110,6 +115,23 @@ func New(d Deps) *gin.Engine {
 	ad.PUT("/rewards/:id", s.adminUpdateReward)
 	ad.GET("/loyalty/:loyaltyId", s.adminLoyaltyLookup)
 	ad.POST("/loyalty/:userId/adjust", s.adminLoyaltyAdjust)
+	me.GET("/notifications", s.feed(false))
+	me.POST("/notifications/read", s.seen(false))
+	team := v1.Group("/admin", s.authn(), func(c *gin.Context) {
+		ok, err := s.Customers.CanChat(c.Request.Context(), claims(c).Email)
+		if err != nil || !ok {
+			c.AbortWithStatus(http.StatusForbidden)
+		}
+	})
+	team.GET("/notifications", s.feed(true))
+	team.POST("/notifications/read", s.seen(true))
+	team.POST("/chat/threads/:id/accept", s.transition(true))
+	team.POST("/chat/threads/:id/end", s.transition(false))
+	ad.POST("/customers/:id/orders", s.manualOrder)
+	team.GET("/chat/threads", s.adminChatInbox)
+	team.GET("/chat/threads/:id", s.adminChatThread)
+	team.POST("/chat/threads/:id/messages", s.adminChatSend)
+	team.POST("/chat/threads/:id/read", s.adminChatRead)
 	ad.GET("/finance", s.adminFinance)
 	ad.GET("/analytics", s.adminAnalytics)
 	ad.GET("/customers", s.adminCustomers)
@@ -179,8 +201,14 @@ func (s *Server) fail(c *gin.Context, err error) {
 	case errors.Is(err, availability.ErrPaused), errors.Is(err, availability.ErrClosedDay), errors.Is(err, availability.ErrCutoff),
 		errors.Is(err, availability.ErrSoldOut), errors.Is(err, loyalty.ErrInsufficient):
 		status, msg = http.StatusConflict, err.Error()
-	case errors.Is(err, loyalty.ErrNotFound):
+	case errors.Is(err, loyalty.ErrNotFound), errors.Is(err, chat.ErrNotFound):
 		status, msg = http.StatusNotFound, "not found"
+	case errors.Is(err, chat.ErrConflict), errors.Is(err, chat.ErrQueue):
+		status, msg = http.StatusConflict, err.Error()
+	case errors.Is(err, chat.ErrRateLimited):
+		status, msg = http.StatusTooManyRequests, err.Error()
+	case errors.Is(err, chat.ErrInvalid):
+		status, msg = http.StatusBadRequest, err.Error()
 	case errors.Is(err, loyalty.ErrInvalid), errors.Is(err, loyalty.ErrUnknownReward):
 		status, msg = http.StatusBadRequest, err.Error()
 	case errors.Is(err, orders.ErrLocked), errors.Is(err, orders.ErrNotCancellable), errors.Is(err, billing.ErrTooLate),

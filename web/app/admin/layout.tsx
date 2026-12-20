@@ -6,9 +6,11 @@ import { Button, Loading } from "@/components/ui";
 import { useSession } from "@/components/session";
 import { Logo } from "@/components/Logo";
 
+import { NotificationBell } from "@/components/Notifications";
 const nav = [
   { href: "/admin", label: "Dashboard" },
   { href: "/admin/queue", label: "Kitchen" },
+  { href: "/admin/messages", label: "Messages" },
   { href: "/admin/deliveries", label: "Deliveries" },
   { href: "/admin/menu", label: "Menu planner" },
   { href: "/admin/items", label: "Items & thalis" },
@@ -26,7 +28,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   if (!ready) return <Loading />;
   if (!user)
     return <main className="mx-auto max-w-md px-6 py-16 text-center"><h1 className="text-xl font-semibold">Sign in</h1><p className="mt-2 text-sm text-muted">Sign in to continue.</p><Link href="/login?next=/admin"><Button className="mt-6">Sign in</Button></Link></main>;
-  if (!user.is_admin)
+  if (!user.is_admin && !(user.is_chef && path === "/admin/messages"))
     return (
       <main className="mx-auto max-w-md px-6 py-24 text-center">
         <p className="text-sm font-medium text-muted">404</p>
@@ -37,9 +39,10 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 lg:flex-row">
       <aside className="lg:w-52 lg:shrink-0">
-        <Link href="/admin" className="mb-5 hidden lg:block"><Logo sub={false} /><span className="mt-1 block text-xs text-muted">Owner site</span></Link>
+        <Link href="/admin" className="mb-5 hidden lg:block"><Logo sub={false} /><span className="mt-1 block text-xs text-muted">Kitchen team</span></Link>
+        <NotificationBell staff />
         <nav className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4 lg:mx-0 lg:flex-col lg:px-0" aria-label="Owner">
-          {nav.map((n) => {
+          {nav.filter((n) => user.is_admin || n.href === "/admin/messages").map((n) => {
             const on = n.href === "/admin" ? path === "/admin" : path.startsWith(n.href);
             return <Link key={n.href} href={n.href} className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${on ? "bg-ink text-white" : "text-muted hover:bg-cream hover:text-ink"}`}>{n.label}</Link>;
           })}

@@ -19,6 +19,7 @@ import (
 	"github.com/tesserix/tiffin-service/api/internal/analytics"
 	"github.com/tesserix/tiffin-service/api/internal/auth"
 	"github.com/tesserix/tiffin-service/api/internal/availability"
+	"github.com/tesserix/tiffin-service/api/internal/chat"
 	"github.com/tesserix/tiffin-service/api/internal/customers"
 	"github.com/tesserix/tiffin-service/api/internal/delivery"
 	"github.com/tesserix/tiffin-service/api/internal/httpapi"
@@ -82,7 +83,7 @@ func newAppAt(t *testing.T, devAuth bool, at time.Time) *app {
 		Menu: menu.NewService(menu.NewStore(pool), st, now), Customers: cust, Orders: orders.NewService(pool, st, now),
 		Availability: availability.NewService(pool, now), Loyalty: loyalty.NewService(pool, st), Delivery: delivery.NewService(pool, st, kit, now),
 		Kitchen: kit, Analytics: analytics.NewService(pool), Secrets: secrets.NewStore(pool, box),
-		Settings: st, Photos: photos, Signer: signer, DevAuth: devAuth, Now: now, Log: slog.New(pii.NewHandler(slog.NewTextHandler(logs, nil))),
+		Settings: st, Chat: chat.NewService(pool), Photos: photos, Signer: signer, DevAuth: devAuth, Now: now, Log: slog.New(pii.NewHandler(slog.NewTextHandler(logs, nil))),
 	})
 	return &app{t: t, h: h, photos: photos, logs: logs}
 }
@@ -413,4 +414,69 @@ func (a *app) liveItem(owner string, body map[string]any) map[string]any {
 		a.t.Fatalf("photo upload = %d %s", w.Code, w.Body.String())
 	}
 	return a.must("PUT", "/api/v1/admin/items/"+id, owner, body, 200)
+}
+
+func TestManualOrderAfterCutoff(t *testing.T) {
+	a := newAppAt(t, true, time.Date(2026, 12, 20, 10, 0, 0, 0, time.FixedZone("AEDT", 11*3600)))
+	owner := a.login("samyak.rout@gmail.com")
+	_, id := a.placeOrderAs(owner, "late@example.com")
+	u := a.login("late@example.com")
+	item := a.liveItem(owner, map[string]any{"name": "Rice", "kind": "item", "price_cents": 600, "active": true})
+	a.must("PUT", "/api/v1/admin/menu/2026-12-20", owner, map[string]any{"item_ids": []any{item["id"]}}, 204)
+	body := map[string]any{"payment_method": "cod", "dietary": "Peanut allergy", "days": []any{map[string]any{"date": "2026-12-20", "lines": []any{map[string]any{"item_id": item["id"], "qty": 2}}}}}
+	path := "/api/v1/admin/customers/" + id + "/orders"
+	a.must("POST", "/api/v1/orders", u, body, 409)
+	a.must("POST", path, u, body, 403)
+	a.must("POST", path, owner, body, 201)
+	if c := a.must("GET", "/api/v1/admin/queue?date=2026-12-20", owner, nil, 200)["cards"].([]any)[0].(map[string]any); c["dietary"] != "Peanut allergy" || c["total_cents"] != float64(1200) {
+		t.Fatal(c)
+	}
+	code, _, raw := a.do("GET", "/api/v1/admin/deliveries?date=2026-12-20", owner, nil)
+	if code != 200 || !strings.Contains(raw, "stops") {
+		t.Fatal("missing manifest")
+	}
+	if strings.Contains(raw, "Peanut allergy") {
+		t.Fatal("kitchen note leaked into delivery manifest")
+	}
+	body["dietary"] = strings.Repeat("x", 501)
+	a.must("POST", path, owner, body, 400)
+}
+
+func TestManualCapExceptionAndPrivateOrderEvents(t *testing.T) {
+	a := newApp(t, true)
+	owner := a.login("samyak.rout@gmail.com")
+	_, id := a.placeOrderAs(owner, "full@example.test")
+	u := a.login("full@example.test")
+	other := a.login("another@example.test")
+	item := a.liveItem(owner, map[string]any{"name": "Rice", "kind": "item", "price_cents": 500, "active": true})
+	a.must("PUT", "/api/v1/admin/menu/2026-12-22", owner, map[string]any{"item_ids": []any{item["id"]}}, 204)
+	path := "/api/v1/admin/customers/" + id + "/orders"
+	capPath := "/api/v1/admin/availability/2026-12-22"
+	a.must("PUT", capPath, owner, map[string]any{"max_meals": 1}, 204)
+	body := map[string]any{"payment_method": "cod", "dietary": "Gluten free", "days": []any{map[string]any{"date": "2026-12-22", "lines": []any{map[string]any{"item_id": item["id"], "qty": 2}}}}}
+	a.must("POST", "/api/v1/orders", u, body, 409)
+	placed := a.must("POST", path, owner, body, 201)
+	day := placed["days"].([]any)[0].(map[string]any)["id"].(string)
+	a.must("POST", "/api/v1/admin/queue/"+day+"/status", owner, map[string]any{"status": "accepted"}, 204)
+	a.must("PUT", capPath, owner, map[string]any{"closed": true}, 204)
+	a.must("POST", path, owner, body, 409)
+	events := func(user string) []any {
+		return a.must("GET", "/api/v1/notifications", user, nil, 200)["events"].([]any)
+	}
+	if len(events(other)) != 0 {
+		t.Fatal("foreign order disclosed")
+	}
+	ev := events(u)[0].(map[string]any)
+	if ev["kind"] != "order.accepted" {
+		t.Fatal(ev)
+	}
+	ack := map[string]any{"ids": []any{ev["id"]}}
+	a.must("POST", "/api/v1/notifications/read", other, ack, 204)
+	if events(u)[0].(map[string]any)["seen"] != false {
+		t.Fatal("foreign receipt changed")
+	}
+	a.must("POST", "/api/v1/notifications/read", u, ack, 204)
+	if events(u)[0].(map[string]any)["seen"] != true {
+		t.Fatal("receipt not saved")
+	}
 }

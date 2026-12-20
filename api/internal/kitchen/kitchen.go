@@ -35,6 +35,7 @@ type Line struct {
 }
 
 type Card struct {
+	Dietary        string    `json:"dietary,omitempty"`
 	ID             string    `json:"id"`
 	Date           string    `json:"date"`
 	DeliverAt      time.Time `json:"deliver_at"`
@@ -72,7 +73,7 @@ func (s *Service) Queue(ctx context.Context, day string) ([]Card, error) {
 		case when o.payment_method = 'cod' and d.status <> 'cancelled' then d.total_cents +
 			case when d.day = (select min(x.day) from order_days x where x.order_id = d.order_id and x.status <> 'cancelled')
 			then o.owed_applied_cents else 0 end else 0 end,
-		d.cancel_fee_cents
+		d.cancel_fee_cents,o.dietary
 		from order_days d join orders o on o.id = d.order_id join users u on u.id = o.user_id
 		where d.day = $1::date
 		order by array_position(array['placed','accepted','preparing','ready','out_for_delivery','delivered','cancelled'], d.status), d.created_at`, day)
@@ -83,7 +84,7 @@ func (s *Service) Queue(ctx context.Context, day string) ([]Card, error) {
 		var c Card
 		var phone, address string
 		err := r.Scan(&c.ID, &c.Date, &c.DeliverAt, &c.Status, &c.CustomerName, &phone, &address,
-			&c.HasNotes, &c.DistanceKm, &c.PaymentMethod, &c.TotalCents, &c.CollectCents, &c.CancelFeeCents)
+			&c.HasNotes, &c.DistanceKm, &c.PaymentMethod, &c.TotalCents, &c.CollectCents, &c.CancelFeeCents, &c.Dietary)
 		c.CustomerName, c.PhoneMasked, c.Area = pii.ShortName(c.CustomerName), pii.MaskPhone(phone), areaOf(address)
 		return c, err
 	})
