@@ -71,7 +71,9 @@ is fixed when the customer saves an address and the fee is shown before checkout
 The delivery fee is part of the day's total, so the cancellation percentages
 apply to items plus delivery.
 
-**Payment.** Cash on delivery or Stripe. Stripe cancellations refund the total
+**Payment.** Cash on delivery now; Stripe later. There is no Stripe account yet,
+so v1 ships COD only. Stripe sits behind a `payments.Provider` interface and a
+feature flag, off until the account exists. Stripe cancellations refund the total
 minus the fee. For cash on delivery the fee is recorded as owed on the customer
 account and added to their next order.
 
@@ -97,6 +99,39 @@ mechanical.
 Analytics (owner): orders per day, active customers, new vs returning, most
 reordered items, revenue, cancellation rate and fees, review ratings.
 Customer audit: order history, cancellations, owed fees, contact details.
+
+## Auth
+
+Amazon Cognito with Google as the identity provider. One user pool for the
+product, one app client for the customer site and one for the owner site, both
+tagged.
+
+- Customers: sign in with Google, role `customer`.
+- Owner site: same pool, same Google sign-in, but access is limited to
+  `samyak.rout@gmail.com`. Enforced in two places: a Cognito pre-token trigger
+  and the API, which checks the verified email against an `admin_emails`
+  allowlist table seeded with that one address. Any other Google account signs
+  in as a customer and gets 403 on `/admin`.
+- Chefs and cooks cannot sign in to `/admin` until the owner adds them to the
+  allowlist. Not needed for v1.
+- Locally, `AUTH_MODE=dev` uses a seeded login stub. It is refused at startup
+  when the environment is not local.
+
+## Secrets
+
+No AWS Secrets Manager, to avoid per-secret cost. Product secrets (Stripe keys
+later, Google client secret, webhook signing keys, geocoding config) live in a
+`secrets` table in the product's own database on the shared RDS.
+
+- Values are envelope-encrypted before insert. One KMS key (about USD 1 per
+  month, tagged) wraps a data key; the table never holds plaintext.
+- Write-only through the owner API: values are never returned, only a
+  "set / not set" flag and last-updated time.
+- The API role has no access to other products' databases, and no other role
+  can read this table.
+- Locally the data key comes from an env var, never committed.
+- Trade-off accepted: no automatic rotation and no per-secret audit trail from
+  AWS. Rotation is a manual owner action that writes a new row version.
 
 ## Local development
 
@@ -137,11 +172,14 @@ Shared RDS cost is split by an agreed share, noted in the stack README.
 - Band edges are inclusive at the lower band (exactly 7 km is free).
 - Currency is AUD throughout; amounts stored as integer cents.
 - Small fee default is 10%; the brief only says "small".
-- Local auth is email and password with seeded roles. AWS identity provider is
-  open; see below.
+- Auth is Cognito with Google (your call). Local uses a dev-only stub.
+- Secrets are KMS-envelope-encrypted in the product database. One KMS key is
+  a small fixed cost; the alternative, a key in Lambda environment variables,
+  is weaker and I would not choose it.
+- Cognito is a new pool for this product rather than a shared one, so its
+  cost and users are tagged and separable.
 
 ## Open for you
 
-- Which identity provider do AWS products use for customer login?
+- Should this reuse an existing Cognito pool instead of a new one?
 - Geocoding provider for addresses (default: AWS Location Service, tagged like the rest)?
-- Is a Stripe test account available for development?
