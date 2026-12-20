@@ -127,11 +127,11 @@ function Orders() {
   return (
     <main className="mx-auto max-w-3xl px-4 py-8">
       <h1 className="text-3xl font-semibold">My orders</h1>
-      {params.get("placed") && <p role="status" className="mt-4 rounded-xl border border-[#cfe3ca] bg-leaf-soft px-4 py-3 text-leaf">Thank you — your order is in and scheduled. We will start cooking on the day.</p>}
-      {user.owed_cents > 0 && <p className="mt-4 rounded-xl border border-[#f1d3a6] bg-saffron-soft px-4 py-3 text-saffron-dark">You have {money(user.owed_cents)} in earlier cancellation fees. It is added to your next order.</p>}
+      {params.get("placed") && <p role="status" className="mt-4 rounded-xl border border-[#bfe9d2] bg-leaf-soft px-4 py-3 text-leaf">Thank you — your order is in and scheduled. We will start cooking on the day.</p>}
+      {user.owed_cents > 0 && <p className="mt-4 rounded-xl border border-[#ffd2c9] bg-brand-soft px-4 py-3 text-brand-dark">You have {money(user.owed_cents)} in earlier cancellation fees. It is added to your next order.</p>}
       <div className="mt-4"><ErrorNote message={error} /></div>
       {!orders && !error && <Loading />}
-      {orders?.length === 0 && <Card className="mt-6">No orders yet. <Link className="text-saffron-dark underline" href="/">Browse the menu</Link>.</Card>}
+      {orders?.length === 0 && <Card className="mt-6">No orders yet. <Link className="text-brand-dark underline" href="/">Browse the menu</Link>.</Card>}
       <div className="mt-6 space-y-6">
         {orders?.map((o) => (
           <section key={o.id} aria-label={`Order placed ${new Date(o.created_at).toLocaleDateString("en-AU")}`}>

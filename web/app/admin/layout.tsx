@@ -34,7 +34,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 lg:flex-row">
       <aside className="lg:w-56 lg:shrink-0">
-        <Link href="/admin" className="mb-4 hidden font-display text-xl font-semibold lg:block">Home <span className="text-saffron">Tiffin</span><span className="block text-xs font-sans font-normal text-muted">Owner site</span></Link>
+        <Link href="/admin" className="mb-4 hidden font-extrabold tracking-tight text-xl font-semibold lg:block">Home <span className="text-brand">Tiffin</span><span className="block text-xs font-sans font-normal text-muted">Owner site</span></Link>
         <nav className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4 lg:mx-0 lg:flex-col lg:px-0" aria-label="Owner">
           {nav.map((n) => {
             const on = n.href === "/admin" ? path === "/admin" : path.startsWith(n.href);

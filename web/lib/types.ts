@@ -26,8 +26,8 @@ export type PublicConfig = {
   free_lead_minutes: number; order_cutoff_minutes: number;
 };
 export type Card = {
-  id: string; date: string; deliver_at: string; status: string; customer_name: string; customer_email: string;
-  phone: string; address: string; instructions: string; distance_km: number; payment_method: string;
+  id: string; date: string; deliver_at: string; status: string; customer_name: string;
+  phone_masked: string; area: string; has_notes: boolean; distance_km: number; payment_method: string;
   total_cents: number; collect_cents: number; cancel_fee_cents: number; lines: { name: string; qty: number }[] | null;
 };
 export type Overview = {
@@ -37,7 +37,7 @@ export type Overview = {
   top_items: { name: string; orders: number; customers: number; reorders: number; qty: number; reviews: number; avg_rating: number }[];
 };
 export type CustomerRow = {
-  id: string; email: string; name: string; phone: string; orders: number; cancelled: number;
+  id: string; email_masked: string; name: string; phone_masked: string; orders: number; cancelled: number;
   spent_cents: number; owed_cents: number; last_order: string | null; joined_at: string;
 };
 export type ReviewRow = { customer_name: string; item_name: string; rating: number; comment: string; created_at: string };
@@ -47,3 +47,5 @@ export type Settings = {
   cancellation_tiers: { lead_minutes: number; percent: number }[];
   delivery_bands: { max_km: number; cents: number }[];
 };
+export type DayContact = { name: string; phone: string; address: string; instructions: string };
+export type CustomerContact = { name: string; email: string; phone: string; address: string };

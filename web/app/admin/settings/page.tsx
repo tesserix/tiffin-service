@@ -75,7 +75,7 @@ export default function SettingsPage() {
     <div className="space-y-6">
       <h1 className="text-3xl font-semibold">Settings</h1>
       <ErrorNote message={err ?? error} />
-      {msg && <p role="status" className="rounded-xl border border-[#cfe3ca] bg-leaf-soft px-4 py-2.5 text-leaf">{msg}</p>}
+      {msg && <p role="status" className="rounded-xl border border-[#bfe9d2] bg-leaf-soft px-4 py-2.5 text-leaf">{msg}</p>}
       <Card className="space-y-4">
         <h2 className="text-xl font-semibold">Delivery fee by distance</h2>
         {cfg.delivery_bands.map((b, i) => (

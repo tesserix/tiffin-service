@@ -1,6 +1,6 @@
 "use client";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import { Button, Card, ErrorNote, Field, inputCls } from "@/components/ui";
 import { useSession } from "@/components/session";
 
@@ -10,9 +10,10 @@ const demos = [
   { label: "Other Google account", email: "someone.else@gmail.com", name: "Someone Else", hint: "Must be refused on the owner site" },
 ];
 
-export default function Login() {
+function LoginForm() {
   const { login } = useSession();
   const router = useRouter();
+  const next = useSearchParams().get("next");
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -20,19 +21,19 @@ export default function Login() {
     setError(null);
     try {
       const u = await login(e, n);
-      router.push(u.is_admin ? "/admin" : "/");
+      router.push(next?.startsWith("/") ? next : u.is_admin ? "/admin" : "/");
     } catch (err) {
       setError((err as Error).message);
     }
   };
   return (
     <main className="mx-auto max-w-md px-4 py-12">
-      <h1 className="text-3xl font-semibold">Sign in</h1>
-      <p className="mt-2 text-muted">Google sign-in arrives with the AWS deployment. For now this is a local test login: any email works.</p>
+      <h1 className="text-3xl font-extrabold tracking-tight">{next === "/checkout" ? "Sign in to place your order" : "Sign in"}</h1>
+      <p className="mt-2 text-muted">{next === "/checkout" ? "We need an account to deliver your meals and keep you updated on every order. " : ""}Google sign-in arrives with the AWS deployment. For now this is a local test login: any email works.</p>
       <Card className="mt-6 space-y-3">
         <p className="text-sm font-medium">Quick picks</p>
         {demos.map((d) => (
-          <button key={d.email} onClick={() => go(d.email, d.name)} className="flex w-full items-center justify-between rounded-xl border border-line px-4 py-3 text-left transition-colors hover:border-saffron hover:bg-saffron-soft/40">
+          <button key={d.email} onClick={() => go(d.email, d.name)} className="flex w-full items-center justify-between rounded-xl border border-line px-4 py-3 text-left transition-colors hover:border-brand hover:bg-brand-soft/40">
             <span><span className="block font-medium">{d.label}</span><span className="text-xs text-muted">{d.hint}</span></span>
             <span className="text-xs text-muted">{d.email}</span>
           </button>
@@ -46,4 +47,8 @@ export default function Login() {
       </form>
     </main>
   );
+}
+
+export default function Login() {
+  return <Suspense><LoginForm /></Suspense>;
 }

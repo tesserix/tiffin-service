@@ -8,7 +8,7 @@ import { useSession } from "@/components/session";
 import { Button, Card, ErrorNote, Loading, Stars } from "@/components/ui";
 
 const Kpi = ({ label, value, sub }: { label: string; value: string; sub?: string }) => (
-  <Card className="p-4"><p className="text-sm text-muted">{label}</p><p className="mt-1 font-display text-3xl font-semibold">{value}</p>{sub && <p className="mt-0.5 text-xs text-muted">{sub}</p>}</Card>
+  <Card className="p-4"><p className="text-sm text-muted">{label}</p><p className="mt-1 font-extrabold tracking-tight text-3xl font-semibold">{value}</p>{sub && <p className="mt-0.5 text-xs text-muted">{sub}</p>}</Card>
 );
 
 export default function Dashboard() {
@@ -43,7 +43,7 @@ export default function Dashboard() {
                 {data.per_day.map((d) => (
                   <div key={d.date} className="group relative flex h-full min-w-6 flex-1 flex-col items-center justify-end" title={`${dayLabel(d.date)}: ${d.orders} orders, ${money(d.revenue_cents)}`}>
                     <span className="mb-1 text-xs text-muted">{d.orders}</span>
-                    <div className="w-full rounded-t-md bg-saffron" style={{ height: `${(d.orders / max) * 100}%`, minHeight: 4 }} />
+                    <div className="w-full rounded-t-md bg-brand" style={{ height: `${(d.orders / max) * 100}%`, minHeight: 4 }} />
                     <span className="absolute -bottom-5 whitespace-nowrap text-[10px] text-muted">{dayLabel(d.date).split(" ").slice(1).join(" ")}</span>
                   </div>
                 ))}

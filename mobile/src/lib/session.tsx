@@ -1,0 +1,57 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { api, getToken, setToken } from "./api";
+import type { Address, PublicConfig, User } from "./types";
+
+type Session = {
+  user: User | null; address: Address | null; config: PublicConfig | null; ready: boolean;
+  refresh: () => Promise<void>; login: (email: string, name: string) => Promise<void>; logout: () => Promise<void>;
+};
+
+const Ctx = createContext<Session | null>(null);
+export const useSession = () => {
+  const v = useContext(Ctx);
+  if (!v) throw new Error("useSession outside provider");
+  return v;
+};
+
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<User | null>(null);
+  const [address, setAddress] = useState<Address | null>(null);
+  const [config, setConfig] = useState<PublicConfig | null>(null);
+  const [ready, setReady] = useState(false);
+
+  const refresh = useCallback(async () => {
+    if (await getToken()) {
+      try {
+        const me = await api<{ user: User; address?: Address }>("/me");
+        setUser(me.user);
+        setAddress(me.address ?? null);
+      } catch {
+        await setToken(null);
+        setUser(null);
+        setAddress(null);
+      }
+    }
+    setReady(true);
+  }, []);
+
+  useEffect(() => {
+    api<PublicConfig>("/config").then(setConfig).catch(() => undefined);
+    void refresh();
+  }, [refresh]);
+
+  const login = useCallback(async (email: string, name: string) => {
+    const res = await api<{ token: string }>("/auth/dev", { body: { email, name } });
+    await setToken(res.token);
+    await refresh();
+  }, [refresh]);
+
+  const logout = useCallback(async () => {
+    await setToken(null);
+    setUser(null);
+    setAddress(null);
+  }, []);
+
+  const value = useMemo(() => ({ user, address, config, ready, refresh, login, logout }), [user, address, config, ready, refresh, login, logout]);
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}

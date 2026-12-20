@@ -100,7 +100,7 @@ export default function Checkout() {
 
       <aside className="space-y-4">
         {!user ? (
-          <Card><p className="mb-3">Sign in to place your order.</p><Link href="/login"><Button className="w-full">Sign in</Button></Link></Card>
+          <Card><h2 className="text-lg font-bold">Sign in to place your order</h2><p className="mb-4 mt-1 text-sm text-muted">Browsing is open to everyone, but ordering needs an account with your phone and delivery address, so we can deliver and keep you updated.</p><Link href="/login?next=/checkout"><Button className="w-full">Sign in to continue</Button></Link></Card>
         ) : (
           <>
             <Card className="space-y-3">

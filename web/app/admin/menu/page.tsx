@@ -41,7 +41,7 @@ export default function MenuPlanner() {
         <p className="mt-1 text-muted">Publish up to 30 days ahead. Customers only see the next 14 days, and the window moves forward each morning.</p>
       </div>
       <ErrorNote message={error ?? menu.error ?? items.error} />
-      {saved && <p role="status" className="rounded-xl border border-[#cfe3ca] bg-leaf-soft px-4 py-2.5 text-leaf">{saved}</p>}
+      {saved && <p role="status" className="rounded-xl border border-[#bfe9d2] bg-leaf-soft px-4 py-2.5 text-leaf">{saved}</p>}
       <div className="grid gap-4 xl:grid-cols-[1fr_22rem]">
         <Card className="p-0">
           <ul className="divide-y divide-line">
@@ -52,12 +52,12 @@ export default function MenuPlanner() {
               return (
                 <li key={d}>
                   <label className="flex cursor-pointer items-center gap-3 px-4 py-3 hover:bg-cream/60">
-                    <input type="checkbox" className="h-4 w-4 accent-[#c8731a]" checked={days.includes(d)} onChange={() => toggleDay(d)} aria-label={`Select ${longDay(d)}`} />
+                    <input type="checkbox" className="h-4 w-4 accent-[#ff3008]" checked={days.includes(d)} onChange={() => toggleDay(d)} aria-label={`Select ${longDay(d)}`} />
                     <span className="w-24 shrink-0"><span className="block font-medium">{p.dow} {p.dom} {p.mon}</span>{visible ? <span className="text-xs text-leaf">Visible to customers</span> : <span className="text-xs text-muted">Not visible yet</span>}</span>
                     <span className="flex min-w-0 flex-1 flex-wrap gap-1.5">
                       {m ? m.items.map((i) => <Chip key={i.id} tone={i.active ? "neutral" : "bad"}>{i.name}</Chip>) : <span className="text-sm text-muted">Nothing published</span>}
                     </span>
-                    {m && <button type="button" className="shrink-0 text-xs text-saffron-dark underline" onClick={(e) => { e.preventDefault(); loadFrom(d); }}>Use this set</button>}
+                    {m && <button type="button" className="shrink-0 text-xs text-brand-dark underline" onClick={(e) => { e.preventDefault(); loadFrom(d); }}>Use this set</button>}
                   </label>
                 </li>
               );
@@ -71,7 +71,7 @@ export default function MenuPlanner() {
             {items.data.items.filter((i) => i.active).map((i) => (
               <li key={i.id}>
                 <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-cream">
-                  <input type="checkbox" className="h-4 w-4 accent-[#c8731a]" checked={chosen.has(i.id)} onChange={() => { const n = new Set(chosen); if (n.has(i.id)) n.delete(i.id); else n.add(i.id); setChosen(n); }} />
+                  <input type="checkbox" className="h-4 w-4 accent-[#ff3008]" checked={chosen.has(i.id)} onChange={() => { const n = new Set(chosen); if (n.has(i.id)) n.delete(i.id); else n.add(i.id); setChosen(n); }} />
                   <span className="flex-1">{i.name}</span>{i.kind === "thali" && <Chip tone="brand">Thali</Chip>}
                 </label>
               </li>

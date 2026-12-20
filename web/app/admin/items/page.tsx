@@ -59,7 +59,7 @@ export default function Items() {
           <Card key={i.id} className={`flex flex-col overflow-hidden p-0 ${i.active ? "" : "opacity-60"}`}>
             <Photo itemKey={i.photo_key} name={i.name} kind={i.kind} className="h-40 w-full" />
             <div className="flex flex-1 flex-col p-4">
-              <div className="flex items-start justify-between gap-2"><h2 className="text-lg font-semibold">{i.name}</h2><span className="font-display text-lg">{money(i.price_cents)}</span></div>
+              <div className="flex items-start justify-between gap-2"><h2 className="text-lg font-semibold">{i.name}</h2><span className="font-extrabold tracking-tight text-lg">{money(i.price_cents)}</span></div>
               <p className="mt-1 line-clamp-2 flex-1 text-sm text-muted">{i.description || "No description"}</p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 {i.kind === "thali" && <Chip tone="brand">Thali</Chip>}{!i.active && <Chip tone="bad">Hidden</Chip>}
@@ -84,7 +84,7 @@ export default function Items() {
               <Field label="Type"><select className={inputCls} value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as "item" | "thali" })}><option value="item">Single item</option><option value="thali">Thali</option></select></Field>
               <Field label="Price (AUD)"><input className={inputCls} inputMode="decimal" placeholder="14.50" value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} /></Field>
             </div>
-            <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-[#c8731a]" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> Available to customers</label>
+            <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-[#ff3008]" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> Available to customers</label>
             <ErrorNote message={formError} />
             <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setDraft(null)}>Cancel</Button><Button onClick={save}>Save</Button></div>
           </div>

@@ -133,6 +133,27 @@ later, Google client secret, webhook signing keys, geocoding config) live in a
 - Trade-off accepted: no automatic rotation and no per-secret audit trail from
   AWS. Rotation is a manual owner action that writes a new row version.
 
+## Privacy and sign-in (added after approval)
+
+- Browsing is public. Placing an order needs a signed-in account with a phone
+  and delivery address, enforced by the API, not only the UI.
+- Owner list views (kitchen queue, customers, reviews) return masked data:
+  first name and last initial, masked email and phone, suburb and postcode
+  only. Full contact details come from an explicit "show contact" call that
+  writes a `pii_access` audit row.
+- Logs go through a redacting handler: emails and phone numbers are scrubbed
+  from messages, errors and values, and sensitive attribute names are dropped.
+  Request paths are logged as route templates, never with ids or bodies.
+- Customers see only their own full details.
+
+## Clients
+
+- Web: Next.js, customer site at `/`, owner site at `/admin`.
+- Native: Expo app in `mobile/` for customers (menu, cart, checkout, orders,
+  account). Owner functions stay on the web for now.
+- One visual system across all three: white surfaces, near-black text, a single
+  red brand colour, image-first cards, large touch targets.
+
 ## Local development
 
 `docker compose up` runs: Postgres, the API, the web app, MinIO (photos),

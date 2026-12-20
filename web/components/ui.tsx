@@ -6,16 +6,16 @@ const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ")
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "ghost" | "danger" | "soft"; size?: "sm" | "md" };
 export function Button({ variant = "primary", size = "md", className, ...p }: BtnProps) {
   const styles = {
-    primary: "bg-saffron text-white hover:bg-saffron-dark shadow-sm",
-    soft: "bg-saffron-soft text-saffron-dark hover:bg-[#f6dcb8]",
+    primary: "bg-brand text-white hover:bg-brand-dark",
+    soft: "bg-cream text-ink hover:bg-line",
     ghost: "border border-line bg-paper text-ink hover:bg-cream",
-    danger: "bg-chili text-white hover:bg-[#9a2a18]",
+    danger: "bg-chili text-white hover:bg-[#b82000]",
   }[variant];
   return (
     <button
       {...p}
       className={cx(
-        "inline-flex items-center justify-center gap-2 rounded-full font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50",
         size === "sm" ? "px-3.5 py-1.5 text-sm" : "px-5 py-2.5 text-[15px]",
         styles,
         className,
@@ -25,7 +25,7 @@ export function Button({ variant = "primary", size = "md", className, ...p }: Bt
 }
 
 export const Card = ({ children, className }: { children: ReactNode; className?: string }) => (
-  <div className={cx("rounded-2xl border border-line bg-paper p-5 shadow-[0_1px_0_rgba(43,33,24,0.03)]", className)}>{children}</div>
+  <div className={cx("rounded-2xl border border-line bg-paper p-5", className)}>{children}</div>
 );
 
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
@@ -39,14 +39,14 @@ export function Field({ label, children, hint }: { label: string; children: Reac
 }
 
 export const inputCls =
-  "w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-[15px] text-ink placeholder:text-muted/70 focus:border-saffron focus:outline-none";
+  "w-full rounded-xl border border-line bg-cream px-3.5 py-3 text-[15px] text-ink placeholder:text-muted/70 focus:border-ink focus:bg-white focus:outline-none";
 
 export function Chip({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "good" | "warn" | "bad" | "brand" }) {
   const t = {
     neutral: "bg-cream text-muted border-line",
-    good: "bg-leaf-soft text-leaf border-[#cfe3ca]",
-    warn: "bg-saffron-soft text-saffron-dark border-[#f1d3a6]",
-    bad: "bg-[#fbe4df] text-chili border-[#f1c5bc]",
+    good: "bg-leaf-soft text-leaf border-[#bfe9d2]",
+    warn: "bg-brand-soft text-brand-dark border-[#ffd2c9]",
+    bad: "bg-[#fdeceb] text-chili border-[#f6c7c3]",
     brand: "bg-ink text-cream border-ink",
   }[tone];
   return <span className={cx("inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium", t)}>{children}</span>;
@@ -65,7 +65,7 @@ export function Stars({ value, onChange }: { value: number; onChange?: (n: numbe
           disabled={!onChange}
           onClick={() => onChange?.(n)}
           aria-label={`${n} star${n > 1 ? "s" : ""}`}
-          className={cx("text-xl leading-none", n <= Math.round(value) ? "text-saffron" : "text-line", onChange ? "cursor-pointer" : "cursor-default")}
+          className={cx("text-xl leading-none", n <= Math.round(value) ? "text-[#f5a623]" : "text-line", onChange ? "cursor-pointer" : "cursor-default")}
         >
           ★
         </button>
@@ -99,23 +99,28 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
 }
 
 export const ErrorNote = ({ message }: { message: string | null }) =>
-  message ? <p role="alert" className="rounded-xl border border-[#f1c5bc] bg-[#fbe4df] px-3.5 py-2.5 text-sm text-chili">{message}</p> : null;
+  message ? <p role="alert" className="rounded-xl border border-[#f6c7c3] bg-[#fdeceb] px-3.5 py-2.5 text-sm text-chili">{message}</p> : null;
 
 export const Loading = ({ label = "Loading" }: { label?: string }) => (
   <p role="status" className="py-16 text-center text-muted">{label}…</p>
 );
+
+const emojiFor = (name: string, kind: string) => {
+  const n = name.toLowerCase();
+  const rules: [string, string][] = [["gulab", "🍮"], ["roti", "🫓"], ["chole", "🫘"], ["rajma", "🫘"], ["chicken", "🍗"], ["paneer", "🧀"], ["dal", "🥣"], ["rice", "🍚"], ["biryani", "🍛"]];
+  return rules.find(([k]) => n.includes(k))?.[1] ?? (kind === "thali" ? "🍛" : "🍽️");
+};
+const tiles = ["from-[#ffe2b8] to-[#ffb86b]", "from-[#ffd6cf] to-[#ff9d8a]", "from-[#d9f2c2] to-[#9ed67a]", "from-[#fff0a8] to-[#ffd154]"];
 
 export function Photo({ itemKey, name, kind, className }: { itemKey: string; name: string; kind: string; className?: string }) {
   if (itemKey) {
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={`/media/${itemKey}`} alt={name} loading="lazy" className={cx("object-cover", className)} />;
   }
+  const tone = tiles[(name.length + kind.length) % tiles.length];
   return (
-    <div
-      aria-hidden
-      className={cx("flex items-center justify-center bg-gradient-to-br font-display text-3xl text-white/90", kind === "thali" ? "from-saffron to-chili" : "from-leaf to-[#a8b96a]", className)}
-    >
-      {name.slice(0, 1)}
+    <div aria-hidden className={cx("flex items-center justify-center bg-gradient-to-br text-[5rem] leading-none", tone, className)}>
+      <span className="drop-shadow-sm">{emojiFor(name, kind)}</span>
     </div>
   );
 }
@@ -124,10 +129,10 @@ export const VegDot = ({ kind }: { kind: string }) => <span className="sr-only">
 
 export function Stepper({ qty, onChange, label }: { qty: number; onChange: (n: number) => void; label: string }) {
   return (
-    <div className="inline-flex items-center rounded-full border border-line bg-white" role="group" aria-label={label}>
-      <button type="button" aria-label={`Fewer ${label}`} onClick={() => onChange(qty - 1)} disabled={qty === 0} className="h-9 w-9 rounded-full text-lg text-saffron-dark hover:bg-saffron-soft disabled:text-line">−</button>
-      <span className="w-7 text-center text-[15px] font-medium tabular-nums" aria-live="polite">{qty}</span>
-      <button type="button" aria-label={`More ${label}`} onClick={() => onChange(qty + 1)} className="h-9 w-9 rounded-full text-lg text-saffron-dark hover:bg-saffron-soft">+</button>
+    <div className="inline-flex items-center rounded-full bg-cream" role="group" aria-label={label}>
+      <button type="button" aria-label={`Fewer ${label}`} onClick={() => onChange(qty - 1)} disabled={qty === 0} className="h-9 w-9 rounded-full text-lg font-semibold hover:bg-line disabled:text-muted/40">−</button>
+      <span className="w-6 text-center text-[15px] font-bold tabular-nums" aria-live="polite">{qty}</span>
+      <button type="button" aria-label={`More ${label}`} onClick={() => onChange(qty + 1)} className="h-9 w-9 rounded-full text-lg font-semibold hover:bg-line">+</button>
     </div>
   );
 }

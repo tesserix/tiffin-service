@@ -1,0 +1,106 @@
+import { router } from "expo-router";
+import { useEffect, useMemo, useState } from "react";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { Button, Empty, Loading, Stepper } from "@/components/ui";
+import { api } from "@/lib/api";
+import { useCart } from "@/lib/cart";
+import { longDay, money, policyText } from "@/lib/format";
+import { useSession } from "@/lib/session";
+import { color, font, radius } from "@/lib/theme";
+import type { MenuDay, Quote } from "@/lib/types";
+
+export default function Checkout() {
+  const { user, address, config, ready } = useSession();
+  const { cart, setQty, clear } = useCart();
+  const [days, setDays] = useState<MenuDay[] | null>(null);
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const lines = useMemo(() => Object.entries(cart).sort(([a], [b]) => a.localeCompare(b)).map(([date, items]) => ({ date, lines: Object.entries(items).map(([item_id, qty]) => ({ item_id, qty })) })), [cart]);
+  const body = useMemo(() => ({ payment_method: "cod", days: lines }), [lines]);
+  const profileReady = !!user && user.phone !== "" && user.has_address;
+
+  useEffect(() => { api<{ days: MenuDay[] }>("/menu").then((r) => setDays(r.days)).catch((e: Error) => setError(e.message)); }, []);
+  useEffect(() => {
+    if (!profileReady || lines.length === 0) return;
+    api<Quote>("/orders/quote", { body }).then((q) => { setQuote(q); setError(null); }).catch((e: Error) => { setQuote(null); setError(e.message); });
+  }, [body, profileReady, lines.length]);
+
+  const place = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api("/orders", { body });
+      clear();
+      router.replace("/orders");
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  if (!ready || !days) return <SafeAreaView style={{ flex: 1 }}><Loading /></SafeAreaView>;
+  if (lines.length === 0) return <SafeAreaView style={{ flex: 1 }}><Empty title="Your cart is empty" body="Choose a few days from the menu." action={<Button label="Browse the menu" onPress={() => router.back()} />} /></SafeAreaView>;
+  const itemOf = (date: string, id: string) => days.find((d) => d.date === date)?.items.find((i) => i.id === id);
+
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: color.white }}>
+      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
+        <View style={s.head}><Text style={s.title}>Checkout</Text><Button label="Close" variant="ghost" onPress={() => router.back()} /></View>
+        {lines.map(({ date, lines: ls }) => (
+          <View key={date} style={s.card}>
+            <Text style={s.day}>{longDay(date)}</Text>
+            {ls.map((l) => {
+              const it = itemOf(date, l.item_id);
+              return (
+                <View key={l.item_id} style={s.row}>
+                  <View style={{ flex: 1 }}><Text style={{ fontSize: 16 }}>{it?.name ?? "Unavailable item"}</Text><Text style={{ color: color.muted }}>{it ? money(it.price_cents) : "No longer on the menu"}</Text></View>
+                  <Stepper qty={l.qty} label={it?.name ?? "item"} onChange={(n) => setQty(date, l.item_id, n)} />
+                </View>
+              );
+            })}
+          </View>
+        ))}
+
+        {!user ? (
+          <View style={s.card}>
+            <Text style={s.day}>Sign in to place your order</Text>
+            <Text style={{ color: color.muted, marginVertical: 8 }}>Ordering needs an account with your phone and delivery address, so we can deliver and keep you updated.</Text>
+            <Button label="Sign in to continue" onPress={() => router.replace("/account")} />
+          </View>
+        ) : !profileReady ? (
+          <View style={s.card}>
+            <Text style={s.day}>Add your delivery details</Text>
+            <Text style={{ color: color.muted, marginVertical: 8 }}>We need your mobile and address before you can order.</Text>
+            <Button label="Add details" onPress={() => router.replace("/account")} />
+          </View>
+        ) : quote && (
+          <View style={s.card}>
+            <Text style={s.day}>Summary</Text>
+            {quote.days.map((d) => <View key={d.date} style={s.row}><Text style={{ color: color.muted }}>{longDay(d.date)}</Text><Text>{money(d.items_cents)}</Text></View>)}
+            <View style={s.row}><Text style={{ color: color.muted }}>Delivery ({quote.distance_km.toFixed(1)} km × {quote.days.length})</Text><Text>{money(quote.days.reduce((t, d) => t + d.delivery_fee_cents, 0))}</Text></View>
+            {quote.owed_cents > 0 && <View style={s.row}><Text style={{ color: color.muted }}>Earlier cancellation fees</Text><Text>{money(quote.owed_cents)}</Text></View>}
+            <View style={[s.row, { borderTopWidth: 1, borderTopColor: color.line, paddingTop: 10, marginTop: 6 }]}><Text style={{ fontSize: 18, fontWeight: font.bold }}>Total</Text><Text style={{ fontSize: 18, fontWeight: font.bold }}>{money(quote.total_cents)}</Text></View>
+            <Text style={s.note}>Pay cash on delivery. Card payments are coming soon.</Text>
+            <Button label={busy ? "Placing order…" : `Place order · ${money(quote.total_cents)}`} disabled={busy} onPress={place} />
+          </View>
+        )}
+        {error && <Text style={s.error} accessibilityRole="alert">{error}</Text>}
+        {config && <Text style={s.policy}>{policyText(config)}</Text>}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const s = StyleSheet.create({
+  head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 },
+  title: { fontSize: 28, fontWeight: font.heavy },
+  card: { borderWidth: 1, borderColor: color.line, borderRadius: radius.md, padding: 16, marginBottom: 14, gap: 6 },
+  day: { fontSize: 17, fontWeight: font.bold },
+  row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingVertical: 4 },
+  note: { backgroundColor: color.surface, padding: 10, borderRadius: radius.sm, color: color.muted, marginVertical: 8 },
+  error: { color: color.danger, backgroundColor: "#fdeceb", padding: 12, borderRadius: radius.sm, marginBottom: 12 },
+  policy: { color: color.muted, fontSize: 12, lineHeight: 17 },
+});
