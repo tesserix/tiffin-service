@@ -14,26 +14,11 @@ services:
       interval: 3s
       retries: 20
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
+  s3:
+    image: adobe/s3mock:latest
     environment:
-      MINIO_ROOT_USER: tiffin
-      MINIO_ROOT_PASSWORD: tiffin-local-secret
-    ports: ["9000:9000", "9001:9001"]
-    volumes: [miniodata:/data]
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 3s
-      retries: 20
-
-  minio-init:
-    image: minio/mc:latest
-    depends_on:
-      minio: { condition: service_healthy }
-    entrypoint: >
-      /bin/sh -c "mc alias set l http://minio:9000 tiffin tiffin-local-secret &&
-      mc mb -p l/tiffin-photos"
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: tiffin-photos
+    ports: ["9090:9090"]
 
   api:
     build: ./api
@@ -44,24 +29,24 @@ services:
       DATABASE_URL: postgres://tiffin:tiffin@postgres:5432/tiffin?sslmode=disable
       SECRETS_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
       ADMIN_EMAILS: samyak.rout@gmail.com
-      S3_ENDPOINT: http://minio:9000
+      S3_ENDPOINT: http://s3:9090
       S3_BUCKET: tiffin-photos
-      S3_ACCESS_KEY: tiffin
-      S3_SECRET_KEY: tiffin-local-secret
+      S3_ACCESS_KEY: local
+      S3_SECRET_KEY: local
       SEED: "true"
       PORT: "8080"
     ports: ["8080:8080"]
     depends_on:
       postgres: { condition: service_healthy }
-      minio-init: { condition: service_completed_successfully }
+      s3: { condition: service_started }
 
   web:
-    build: ./web
-    environment:
-      API_URL: http://api:8080
+    build:
+      context: ./web
+      args:
+        API_URL: http://api:8080
     ports: ["3000:3000"]
     depends_on: [api]
 
 volumes:
   pgdata:
-  miniodata:

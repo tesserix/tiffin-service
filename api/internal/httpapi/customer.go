@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/tesserix/tiffin-service/api/internal/customers"
+	"github.com/tesserix/tiffin-service/api/internal/menu"
 	"github.com/tesserix/tiffin-service/api/internal/orders"
 )
 
@@ -52,7 +53,22 @@ func (s *Server) customerMenu(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"days": orEmpty(days)})
+	cfg, err := s.Settings.Get(c.Request.Context())
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	type openDay struct {
+		menu.Day
+		Open bool `json:"open"`
+	}
+	out := make([]openDay, 0, len(days))
+	cutoff := time.Duration(cfg.OrderCutoffMinutes) * time.Minute
+	for _, d := range days {
+		at, err := cfg.DeliveryAt(d.Date)
+		out = append(out, openDay{Day: d, Open: err == nil && at.Sub(s.Now()) >= cutoff})
+	}
+	c.JSON(http.StatusOK, gin.H{"days": out})
 }
 
 func orEmpty[T any](v []T) []T {

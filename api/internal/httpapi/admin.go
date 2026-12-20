@@ -283,3 +283,23 @@ func (s *Server) adminPutSecret(c *gin.Context) {
 	}
 	c.Status(http.StatusNoContent)
 }
+
+func (s *Server) adminDayContact(c *gin.Context) {
+	out, err := s.Kitchen.Contact(c.Request.Context(), claims(c).Sub, c.Param("id"))
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, out)
+}
+
+func (s *Server) adminCustomerContact(c *gin.Context) {
+	out, err := s.Customers.Reveal(c.Request.Context(), claims(c).Sub, c.Param("id"))
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, out)
+}

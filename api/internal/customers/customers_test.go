@@ -77,3 +77,25 @@ func TestAdminAllowlist(t *testing.T) {
 		t.Fatal("other email must not be admin")
 	}
 }
+
+func TestRevealReturnsFullContactAndIsAudited(t *testing.T) {
+	pool := testdb.New(t)
+	svc := customers.NewService(pool, settings.NewStore(pool), customers.DevGeocoder{})
+	ctx := context.Background()
+	admin, _ := svc.Upsert(ctx, "owner@example.com", "Owner")
+	u, _ := svc.Upsert(ctx, "asha@example.com", "Asha Kapoor")
+	_, _ = svc.UpdateProfile(ctx, u.ID, "Asha Kapoor", "0400111222")
+	_, _ = svc.SetAddress(ctx, u.ID, customers.AddressInput{Line1: "1 Swan St", Suburb: "Richmond", Postcode: "3121"})
+	got, err := svc.Reveal(ctx, admin.ID, u.ID)
+	if err != nil || got.Email != "asha@example.com" || got.Phone != "0400111222" || got.Address != "1 Swan St, Richmond 3121" {
+		t.Fatalf("reveal = %+v, %v", got, err)
+	}
+	var n int
+	_ = pool.QueryRow(ctx, `select count(*) from pii_access where subject_kind = 'customer' and subject_id::text = $1`, u.ID).Scan(&n)
+	if n != 1 {
+		t.Fatalf("audit rows = %d, want 1", n)
+	}
+	if _, err := svc.Reveal(ctx, admin.ID, "00000000-0000-0000-0000-000000000000"); !errors.Is(err, customers.ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}

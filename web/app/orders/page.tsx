@@ -1,0 +1,175 @@
+"use client";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { api } from "@/lib/api";
+import { longDay, money, policyText, statusLabel } from "@/lib/format";
+import type { MenuDay, Order, OrderDay } from "@/lib/types";
+import { Button, Card, Chip, ErrorNote, Loading, Modal, Stars, Stepper, inputCls, statusTone } from "@/components/ui";
+import { useSession } from "@/components/session";
+
+function EditDay({ day, menu, onDone, onClose }: { day: OrderDay; menu: MenuDay | undefined; onDone: () => void; onClose: () => void }) {
+  const [qty, setQty] = useState<Record<string, number>>(() => Object.fromEntries(day.lines.map((l) => [l.item_id, l.qty])));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const lines = Object.entries(qty).filter(([, q]) => q > 0).map(([item_id, q]) => ({ item_id, qty: q }));
+      await api(`/order-days/${day.id}`, { method: "PUT", body: { lines } });
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal open onClose={onClose} title={`Change ${longDay(day.date)}`}>
+      <ul className="divide-y divide-line">
+        {(menu?.items ?? []).map((it) => (
+          <li key={it.id} className="flex items-center justify-between py-2.5">
+            <span>{it.name}<span className="block text-sm text-muted">{money(it.price_cents)}</span></span>
+            <Stepper qty={qty[it.id] ?? 0} label={it.name} onChange={(n) => setQty({ ...qty, [it.id]: n })} />
+          </li>
+        ))}
+      </ul>
+      <div className="mt-3"><ErrorNote message={error} /></div>
+      <div className="mt-4 flex justify-end gap-2">
+        <Button variant="ghost" onClick={onClose}>Keep as is</Button>
+        <Button disabled={busy || !Object.values(qty).some((q) => q > 0)} onClick={save}>Save changes</Button>
+      </div>
+    </Modal>
+  );
+}
+
+function CancelDay({ day, onDone, onClose }: { day: OrderDay; onDone: () => void; onClose: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try {
+      await api(`/order-days/${day.id}/cancel`, { body: {} });
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+  const fee = day.cancel_fee_now_cents;
+  return (
+    <Modal open onClose={onClose} title={`Cancel ${longDay(day.date)}?`}>
+      <p className="text-[15px]">
+        {fee === 0 ? "This is free to cancel." : <>Cancelling now costs <strong>{money(fee)}</strong> ({Math.round((fee / day.total_cents) * 100)}% of {money(day.total_cents)}), because the food is already being arranged.</>}
+      </p>
+      <div className="mt-3"><ErrorNote message={error} /></div>
+      <div className="mt-4 flex justify-end gap-2">
+        <Button variant="ghost" onClick={onClose}>Keep this day</Button>
+        <Button variant="danger" disabled={busy} onClick={go}>{fee === 0 ? "Cancel day" : `Cancel and pay ${money(fee)}`}</Button>
+      </div>
+    </Modal>
+  );
+}
+
+function ReviewDay({ day, onDone, onClose }: { day: OrderDay; onDone: () => void; onClose: () => void }) {
+  const todo = day.lines.filter((l) => !l.reviewed);
+  const [itemId, setItemId] = useState(todo[0]?.item_id ?? "");
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const send = async () => {
+    try {
+      await api(`/order-days/${day.id}/review`, { body: { item_id: itemId, rating, comment } });
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  return (
+    <Modal open onClose={onClose} title="How was it?">
+      <select value={itemId} onChange={(e) => setItemId(e.target.value)} className={inputCls}>
+        {todo.map((l) => <option key={l.item_id} value={l.item_id}>{l.name}</option>)}
+      </select>
+      <div className="my-3"><Stars value={rating} onChange={setRating} /></div>
+      <textarea className={inputCls} rows={3} maxLength={1000} placeholder="Tell us what you liked (optional)" value={comment} onChange={(e) => setComment(e.target.value)} />
+      <div className="mt-3"><ErrorNote message={error} /></div>
+      <div className="mt-4 flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Not now</Button><Button onClick={send}>Send review</Button></div>
+    </Modal>
+  );
+}
+
+function Orders() {
+  const { user, config, ready } = useSession();
+  const params = useSearchParams();
+  const [orders, setOrders] = useState<Order[] | null>(null);
+  const [menu, setMenu] = useState<MenuDay[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "edit" | "cancel" | "review"; day: OrderDay } | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [o, m] = await Promise.all([api<{ orders: Order[] }>("/orders"), api<{ days: MenuDay[] }>("/menu")]);
+      setOrders(o.orders);
+      setMenu(m.days);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (user) void load();
+  }, [user, load]);
+
+  if (!ready) return <Loading />;
+  if (!user)
+    return <main className="mx-auto max-w-md px-4 py-16 text-center"><h1 className="text-3xl font-semibold">Your orders</h1><p className="mt-2 text-muted">Sign in to see your orders.</p><Link href="/login"><Button className="mt-6">Sign in</Button></Link></main>;
+
+  const done = () => { setDialog(null); void load(); };
+  return (
+    <main className="mx-auto max-w-3xl px-4 py-8">
+      <h1 className="text-3xl font-semibold">My orders</h1>
+      {params.get("placed") && <p role="status" className="mt-4 rounded-xl border border-[#cfe3ca] bg-leaf-soft px-4 py-3 text-leaf">Thank you — your order is in and scheduled. We will start cooking on the day.</p>}
+      {user.owed_cents > 0 && <p className="mt-4 rounded-xl border border-[#f1d3a6] bg-saffron-soft px-4 py-3 text-saffron-dark">You have {money(user.owed_cents)} in earlier cancellation fees. It is added to your next order.</p>}
+      <div className="mt-4"><ErrorNote message={error} /></div>
+      {!orders && !error && <Loading />}
+      {orders?.length === 0 && <Card className="mt-6">No orders yet. <Link className="text-saffron-dark underline" href="/">Browse the menu</Link>.</Card>}
+      <div className="mt-6 space-y-6">
+        {orders?.map((o) => (
+          <section key={o.id} aria-label={`Order placed ${new Date(o.created_at).toLocaleDateString("en-AU")}`}>
+            <p className="mb-2 text-sm text-muted">Placed {new Date(o.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · Cash on delivery</p>
+            <div className="space-y-3">
+              {o.days.map((d) => (
+                <Card key={d.id} className={d.status === "cancelled" ? "opacity-70" : ""}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-lg font-semibold">{longDay(d.date)}</h2>
+                    <Chip tone={statusTone(d.status)}>{statusLabel[d.status] ?? d.status}</Chip>
+                  </div>
+                  <ul className="mt-2 text-[15px]">
+                    {d.lines.map((l) => <li key={l.item_id} className="flex justify-between py-0.5"><span>{l.qty} × {l.name}</span><span className="text-muted">{money(l.qty * l.unit_price_cents)}</span></li>)}
+                    <li className="flex justify-between py-0.5 text-muted"><span>Delivery</span><span>{money(d.delivery_fee_cents)}</span></li>
+                  </ul>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
+                    <span className="font-semibold">{money(d.total_cents)}{d.cancel_fee_cents > 0 && <span className="ml-2 text-sm font-normal text-chili">cancellation fee {money(d.cancel_fee_cents)}</span>}</span>
+                    <span className="flex gap-2">
+                      {d.can_modify && <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "edit", day: d })}>Change</Button>}
+                      {d.can_cancel && <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "cancel", day: d })}>Cancel</Button>}
+                      {d.status === "delivered" && d.lines.some((l) => !l.reviewed) && <Button size="sm" variant="soft" onClick={() => setDialog({ kind: "review", day: d })}>Rate meal</Button>}
+                    </span>
+                  </div>
+                  {d.can_cancel && !d.can_modify && d.status !== "cancelled" && <p className="mt-2 text-xs text-muted">Changes are locked inside {config ? Math.round(config.free_lead_minutes / 60) : 24} hours. You can still cancel{d.cancel_fee_now_cents > 0 ? ` for ${money(d.cancel_fee_now_cents)}` : ""}.</p>}
+                </Card>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+      {config && <p className="mt-8 text-xs leading-relaxed text-muted">{policyText(config)}</p>}
+      {dialog?.kind === "edit" && <EditDay day={dialog.day} menu={menu.find((m) => m.date === dialog.day.date)} onDone={done} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "cancel" && <CancelDay day={dialog.day} onDone={done} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "review" && <ReviewDay day={dialog.day} onDone={done} onClose={() => setDialog(null)} />}
+    </main>
+  );
+}
+
+export default function OrdersPage() {
+  return <Suspense fallback={<Loading />}><Orders /></Suspense>;
+}

@@ -1,0 +1,23 @@
+import type { Metadata, Viewport } from "next";
+import "./globals.css";
+import { SessionProvider } from "@/components/session";
+import { Header } from "@/components/Header";
+
+export const metadata: Metadata = {
+  title: "Home Tiffin — fresh home-cooked meals",
+  description: "Home-cooked tiffins delivered to your door. Order a day, a week or a fortnight ahead.",
+};
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#fbf6ec" };
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en-AU">
+      <body className="min-h-screen">
+        <SessionProvider>
+          <Header />
+          {children}
+        </SessionProvider>
+      </body>
+    </html>
+  );
+}

@@ -4,6 +4,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -54,7 +55,7 @@ const (
 func New(d Deps) *gin.Engine {
 	s := &Server{d}
 	r := gin.New()
-	r.Use(gin.Recovery(), s.accessLog())
+	r.Use(gin.CustomRecoveryWithWriter(io.Discard, s.onPanic), s.accessLog())
 
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) })
 	r.GET("/media/:key", s.getPhoto)
@@ -87,6 +88,8 @@ func New(d Deps) *gin.Engine {
 	ad.GET("/queue", s.adminQueue)
 	ad.GET("/prep", s.adminPrep)
 	ad.POST("/queue/:id/status", s.adminAdvance)
+	ad.POST("/queue/:id/contact", s.adminDayContact)
+	ad.POST("/customers/:id/contact", s.adminCustomerContact)
 	ad.GET("/analytics", s.adminAnalytics)
 	ad.GET("/customers", s.adminCustomers)
 	ad.GET("/reviews", s.adminReviews)
@@ -95,6 +98,11 @@ func New(d Deps) *gin.Engine {
 	ad.GET("/secrets", s.adminListSecrets)
 	ad.PUT("/secrets/:name", s.adminPutSecret)
 	return r
+}
+
+func (s *Server) onPanic(c *gin.Context, err any) {
+	s.Log.Error("panic", "path", c.FullPath(), "err", fmt.Sprint(err))
+	c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "something went wrong"})
 }
 
 func (s *Server) accessLog() gin.HandlerFunc {

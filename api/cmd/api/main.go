@@ -23,13 +23,14 @@ import (
 	"github.com/tesserix/tiffin-service/api/internal/media"
 	"github.com/tesserix/tiffin-service/api/internal/menu"
 	"github.com/tesserix/tiffin-service/api/internal/orders"
+	"github.com/tesserix/tiffin-service/api/internal/pii"
 	"github.com/tesserix/tiffin-service/api/internal/secrets"
 	"github.com/tesserix/tiffin-service/api/internal/seed"
 	"github.com/tesserix/tiffin-service/api/internal/settings"
 )
 
 func main() {
-	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	log := slog.New(pii.NewHandler(slog.NewJSONHandler(os.Stdout, nil)))
 	if err := run(log); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)

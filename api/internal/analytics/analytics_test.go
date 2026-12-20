@@ -2,6 +2,8 @@ package analytics_test
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,11 +90,17 @@ func TestOverviewCustomerAuditAndReviews(t *testing.T) {
 		t.Fatalf("audit = %d, %v", len(audit), err)
 	}
 	for _, row := range audit {
-		if row.Email == "ben@x.com" && (row.Cancelled != 1 || row.OwedCents != 500) {
+		if row.EmailMasked == "b***@x***.com" && (row.Cancelled != 1 || row.OwedCents != 500) {
 			t.Fatalf("ben audit = %+v", row)
 		}
-		if row.Email == "asha@x.com" && (row.Orders != 3 || row.SpentCents != 3000) {
+		if row.EmailMasked == "a***@x***.com" && (row.Orders != 3 || row.SpentCents != 3000) {
 			t.Fatalf("asha audit = %+v", row)
+		}
+	}
+	raw, _ := json.Marshal(audit)
+	for _, leak := range []string{"asha@x.com", "ben@x.com", "cy@x.com", "0400"} {
+		if strings.Contains(string(raw), leak) {
+			t.Fatalf("customer audit leaks %q: %s", leak, raw)
 		}
 	}
 	revs, err := a.Reviews(ctx)

@@ -1,0 +1,49 @@
+"use client";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Button, Card, ErrorNote, Field, inputCls } from "@/components/ui";
+import { useSession } from "@/components/session";
+
+const demos = [
+  { label: "Customer: Asha", email: "asha@example.com", name: "Asha Kapoor", hint: "A regular customer" },
+  { label: "Owner: Samyak", email: "samyak.rout@gmail.com", name: "Samyak Rout", hint: "Sees the owner site" },
+  { label: "Other Google account", email: "someone.else@gmail.com", name: "Someone Else", hint: "Must be refused on the owner site" },
+];
+
+export default function Login() {
+  const { login } = useSession();
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const go = async (e: string, n: string) => {
+    setError(null);
+    try {
+      const u = await login(e, n);
+      router.push(u.is_admin ? "/admin" : "/");
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+  return (
+    <main className="mx-auto max-w-md px-4 py-12">
+      <h1 className="text-3xl font-semibold">Sign in</h1>
+      <p className="mt-2 text-muted">Google sign-in arrives with the AWS deployment. For now this is a local test login: any email works.</p>
+      <Card className="mt-6 space-y-3">
+        <p className="text-sm font-medium">Quick picks</p>
+        {demos.map((d) => (
+          <button key={d.email} onClick={() => go(d.email, d.name)} className="flex w-full items-center justify-between rounded-xl border border-line px-4 py-3 text-left transition-colors hover:border-saffron hover:bg-saffron-soft/40">
+            <span><span className="block font-medium">{d.label}</span><span className="text-xs text-muted">{d.hint}</span></span>
+            <span className="text-xs text-muted">{d.email}</span>
+          </button>
+        ))}
+      </Card>
+      <form className="mt-4 space-y-3" onSubmit={(e) => { e.preventDefault(); void go(email, name); }}>
+        <Field label="Or any email"><input className={inputCls} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></Field>
+        <Field label="Name"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" /></Field>
+        <ErrorNote message={error} />
+        <Button type="submit" className="w-full">Continue</Button>
+      </form>
+    </main>
+  );
+}

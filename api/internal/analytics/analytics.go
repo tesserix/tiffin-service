@@ -8,6 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/tesserix/tiffin-service/api/internal/pii"
 )
 
 type DayStat struct {
@@ -43,16 +45,16 @@ type Overview struct {
 }
 
 type CustomerRow struct {
-	ID         string     `json:"id"`
-	Email      string     `json:"email"`
-	Name       string     `json:"name"`
-	Phone      string     `json:"phone"`
-	Orders     int        `json:"orders"`
-	Cancelled  int        `json:"cancelled"`
-	SpentCents int        `json:"spent_cents"`
-	OwedCents  int        `json:"owed_cents"`
-	LastOrder  *time.Time `json:"last_order"`
-	JoinedAt   time.Time  `json:"joined_at"`
+	ID          string     `json:"id"`
+	EmailMasked string     `json:"email_masked"`
+	Name        string     `json:"name"`
+	PhoneMasked string     `json:"phone_masked"`
+	Orders      int        `json:"orders"`
+	Cancelled   int        `json:"cancelled"`
+	SpentCents  int        `json:"spent_cents"`
+	OwedCents   int        `json:"owed_cents"`
+	LastOrder   *time.Time `json:"last_order"`
+	JoinedAt    time.Time  `json:"joined_at"`
 }
 
 type ReviewRow struct {
@@ -135,7 +137,11 @@ func (s *Service) Customers(ctx context.Context) ([]CustomerRow, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list customers: %w", err)
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[CustomerRow])
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[CustomerRow])
+	for i := range out {
+		out[i].EmailMasked, out[i].Name, out[i].PhoneMasked = pii.MaskEmail(out[i].EmailMasked), pii.ShortName(out[i].Name), pii.MaskPhone(out[i].PhoneMasked)
+	}
+	return out, err
 }
 
 func (s *Service) Reviews(ctx context.Context) ([]ReviewRow, error) {
@@ -144,5 +150,9 @@ func (s *Service) Reviews(ctx context.Context) ([]ReviewRow, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list reviews: %w", err)
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[ReviewRow])
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[ReviewRow])
+	for i := range out {
+		out[i].CustomerName = pii.ShortName(out[i].CustomerName)
+	}
+	return out, err
 }

@@ -24,6 +24,7 @@ import (
 	"github.com/tesserix/tiffin-service/api/internal/media"
 	"github.com/tesserix/tiffin-service/api/internal/menu"
 	"github.com/tesserix/tiffin-service/api/internal/orders"
+	"github.com/tesserix/tiffin-service/api/internal/pii"
 	"github.com/tesserix/tiffin-service/api/internal/secrets"
 	"github.com/tesserix/tiffin-service/api/internal/settings"
 	"github.com/tesserix/tiffin-service/api/internal/testdb"
@@ -49,15 +50,21 @@ type app struct {
 	t      *testing.T
 	h      http.Handler
 	photos *memPhotos
+	logs   *bytes.Buffer
 }
 
 var pngBytes, _ = base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
 
 func newApp(t *testing.T, devAuth bool) *app {
 	t.Helper()
+	return newAppAt(t, devAuth, time.Date(2026, 12, 20, 8, 0, 0, 0, time.FixedZone("AEDT", 11*3600)))
+}
+
+func newAppAt(t *testing.T, devAuth bool, at time.Time) *app {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	pool := testdb.New(t)
-	now := func() time.Time { return time.Date(2026, 12, 20, 8, 0, 0, 0, time.FixedZone("AEDT", 11*3600)) }
+	now := func() time.Time { return at }
 	st := settings.NewStore(pool)
 	box, _ := secrets.NewBox(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
 	signer, _ := auth.NewSigner("0123456789abcdef0123456789abcdef", now)
@@ -66,12 +73,13 @@ func newApp(t *testing.T, devAuth bool) *app {
 		t.Fatal(err)
 	}
 	photos := &memPhotos{m: map[string][]byte{}}
+	logs := &bytes.Buffer{}
 	h := httpapi.New(httpapi.Deps{
 		Menu: menu.NewService(menu.NewStore(pool), st, now), Customers: cust, Orders: orders.NewService(pool, st, now),
 		Kitchen: kitchen.NewService(pool), Analytics: analytics.NewService(pool), Secrets: secrets.NewStore(pool, box),
-		Settings: st, Photos: photos, Signer: signer, DevAuth: devAuth, Now: now, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Settings: st, Photos: photos, Signer: signer, DevAuth: devAuth, Now: now, Log: slog.New(pii.NewHandler(slog.NewTextHandler(logs, nil))),
 	})
-	return &app{t: t, h: h, photos: photos}
+	return &app{t: t, h: h, photos: photos, logs: logs}
 }
 
 func (a *app) do(method, path, token string, body any) (int, map[string]any, string) {
@@ -169,7 +177,7 @@ func TestOrderJourneyFromMenuToKitchenToCancellation(t *testing.T) {
 
 	queue := a.must("GET", "/api/v1/admin/queue?date=2026-12-22", owner, nil, 200)
 	cards := queue["cards"].([]any)
-	if len(cards) != 1 || cards[0].(map[string]any)["phone"] != "0400111222" {
+	if len(cards) != 1 || cards[0].(map[string]any)["phone_masked"] != "•••••••222" {
 		t.Fatalf("queue = %v", queue)
 	}
 	a.must("POST", "/api/v1/admin/queue/"+dayID+"/status", owner, map[string]any{"status": "preparing"}, 409)
@@ -256,4 +264,83 @@ func TestSettingsRejectBrokenPolicy(t *testing.T) {
 	cfg := a.must("GET", "/api/v1/admin/settings", owner, nil, 200)
 	cfg["delivery_bands"] = []any{map[string]any{"max_km": 7, "cents": 0}}
 	a.must("PUT", "/api/v1/admin/settings", owner, cfg, 400)
+}
+
+func TestMenuMarksDaysPastTheOrderCutoffAsClosed(t *testing.T) {
+	a := newAppAt(t, true, time.Date(2026, 12, 20, 10, 0, 0, 0, time.FixedZone("AEDT", 11*3600)))
+	owner := a.login("samyak.rout@gmail.com")
+	item := a.must("POST", "/api/v1/admin/items", owner, map[string]any{"name": "Dal", "kind": "item", "price_cents": 1000, "active": true}, 201)
+	for _, d := range []string{"2026-12-20", "2026-12-21"} {
+		a.must("PUT", "/api/v1/admin/menu/"+d, owner, map[string]any{"item_ids": []string{item["id"].(string)}}, 204)
+	}
+	days := a.must("GET", "/api/v1/menu", "", nil, 200)["days"].([]any)
+	if len(days) != 2 || days[0].(map[string]any)["open"] != false || days[1].(map[string]any)["open"] != true {
+		t.Fatalf("days = %v, want today closed (2h before delivery) and tomorrow open", days)
+	}
+}
+
+func (a *app) placeOrderAs(owner, email string) (dayID, custID string) {
+	a.t.Helper()
+	cust := a.login(email)
+	item := a.must("POST", "/api/v1/admin/items", owner, map[string]any{"name": "Dal thali", "kind": "thali", "price_cents": 1400, "active": true}, 201)
+	id := item["id"].(string)
+	a.must("PUT", "/api/v1/admin/menu/2026-12-22", owner, map[string]any{"item_ids": []string{id}}, 204)
+	a.must("PUT", "/api/v1/me", cust, map[string]any{"name": "Asha Kapoor", "phone": "0400111222"}, 200)
+	a.must("PUT", "/api/v1/me/address", cust, map[string]any{"line1": "1 Swan St", "suburb": "Richmond", "postcode": "3121", "instructions": "gate code 4321"}, 200)
+	placed := a.must("POST", "/api/v1/orders", cust, map[string]any{"payment_method": "cod", "days": []any{map[string]any{"date": "2026-12-22", "lines": []any{map[string]any{"item_id": id, "qty": 1}}}}}, 201)
+	me := a.must("GET", "/api/v1/me", cust, nil, 200)
+	return placed["days"].([]any)[0].(map[string]any)["id"].(string), me["user"].(map[string]any)["id"].(string)
+}
+
+func TestOwnerListViewsNeverExposeRawContactDetails(t *testing.T) {
+	a := newApp(t, true)
+	owner := a.login("samyak.rout@gmail.com")
+	a.placeOrderAs(owner, "asha.kapoor@example.com")
+	for _, p := range []string{"/api/v1/admin/queue?date=2026-12-22", "/api/v1/admin/customers", "/api/v1/admin/reviews", "/api/v1/admin/analytics?to=2026-12-31"} {
+		code, _, raw := a.do("GET", p, owner, nil)
+		if code != 200 {
+			t.Fatalf("%s = %d", p, code)
+		}
+		for _, leak := range []string{"asha.kapoor@example.com", "0400111222", "1 Swan St", "gate code 4321", "Kapoor"} {
+			if strings.Contains(raw, leak) {
+				t.Fatalf("%s leaks %q: %s", p, leak, raw)
+			}
+		}
+	}
+}
+
+func TestContactRevealIsOwnerOnlyAndReturnsFullDetails(t *testing.T) {
+	a := newApp(t, true)
+	owner := a.login("samyak.rout@gmail.com")
+	dayID, custID := a.placeOrderAs(owner, "asha.kapoor@example.com")
+	stranger := a.login("mallory@example.com")
+	a.must("POST", "/api/v1/admin/queue/"+dayID+"/contact", stranger, nil, 403)
+	a.must("POST", "/api/v1/admin/customers/"+custID+"/contact", stranger, nil, 403)
+	d := a.must("POST", "/api/v1/admin/queue/"+dayID+"/contact", owner, nil, 200)
+	if d["phone"] != "0400111222" || d["address"] != "1 Swan St, Richmond 3121" || d["instructions"] != "gate code 4321" {
+		t.Fatalf("day contact = %v", d)
+	}
+	c := a.must("POST", "/api/v1/admin/customers/"+custID+"/contact", owner, nil, 200)
+	if c["email"] != "asha.kapoor@example.com" {
+		t.Fatalf("customer contact = %v", c)
+	}
+}
+
+func TestLogsNeverContainPersonalData(t *testing.T) {
+	a := newApp(t, true)
+	owner := a.login("samyak.rout@gmail.com")
+	dayID, custID := a.placeOrderAs(owner, "asha.kapoor@example.com")
+	a.must("POST", "/api/v1/admin/queue/"+dayID+"/contact", owner, nil, 200)
+	a.must("POST", "/api/v1/admin/customers/"+custID+"/contact", owner, nil, 200)
+	a.do("POST", "/api/v1/auth/dev", "", map[string]string{"email": "not-an-email"})
+	a.do("PUT", "/api/v1/me/address", a.login("zed@example.com"), map[string]any{"line1": "9 Secret Rd", "suburb": "Nowhere", "postcode": "0000"})
+	out := a.logs.String()
+	if !strings.Contains(out, "request") {
+		t.Fatal("expected access logs")
+	}
+	for _, leak := range []string{"asha.kapoor@example.com", "zed@example.com", "samyak.rout@gmail.com", "0400111222", "Swan St", "Secret Rd", "gate code", "Bearer", dayID, custID} {
+		if strings.Contains(out, leak) {
+			t.Fatalf("log contains %q:\n%s", leak, out)
+		}
+	}
 }

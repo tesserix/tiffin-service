@@ -2,9 +2,13 @@ package kitchen_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/tesserix/tiffin-service/api/internal/customers"
 	"github.com/tesserix/tiffin-service/api/internal/kitchen"
@@ -15,6 +19,8 @@ import (
 )
 
 type fixture struct {
+	pool    *pgxpool.Pool
+	c       *customers.Service
 	k       *kitchen.Service
 	o       *orders.Service
 	dayIDs  map[string]string
@@ -33,7 +39,7 @@ func setup(t *testing.T) *fixture {
 	ctx := context.Background()
 	thali, _ := m.CreateItem(ctx, menu.ItemInput{Name: "Dal thali", Kind: "thali", PriceCents: 1400, Active: true})
 	_ = m.SetDay(ctx, "2026-12-22", []string{thali.ID})
-	f := &fixture{k: kitchen.NewService(pool), o: o, dayIDs: map[string]string{}, userIDs: map[string]string{}}
+	f := &fixture{pool: pool, c: c, k: kitchen.NewService(pool), o: o, dayIDs: map[string]string{}, userIDs: map[string]string{}}
 	for _, who := range []struct {
 		email, name string
 		qty         int
@@ -58,8 +64,42 @@ func TestQueueShowsCustomerDeliveryAndCashToCollect(t *testing.T) {
 		t.Fatalf("queue = %d cards, %v", len(cards), err)
 	}
 	c := cards[0]
-	if c.Phone != "0400111222" || c.Instructions != "gate code 42" || c.CollectCents != c.TotalCents || len(c.Lines) != 1 {
+	if c.CollectCents != c.TotalCents || len(c.Lines) != 1 || !c.HasNotes || c.Area != "X 3121" {
 		t.Fatalf("card = %+v", c)
+	}
+}
+
+func TestQueueNeverCarriesRawContactDetails(t *testing.T) {
+	f := setup(t)
+	cards, _ := f.k.Queue(context.Background(), "2026-12-22")
+	raw, _ := json.Marshal(cards)
+	for _, leak := range []string{"0400111222", "a@x.com", "b@x.com", "1 St", "gate code 42"} {
+		if strings.Contains(string(raw), leak) {
+			t.Fatalf("queue payload leaks %q: %s", leak, raw)
+		}
+	}
+	if cards[0].CustomerName != "Asha" && cards[0].CustomerName != "Ben" {
+		t.Fatalf("name = %q", cards[0].CustomerName)
+	}
+}
+
+func TestContactRevealReturnsDetailsAndLeavesAnAuditRow(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	admin, _ := f.c.Upsert(ctx, "owner@x.com", "Owner")
+	got, err := f.k.Contact(ctx, admin.ID, f.dayIDs["Asha"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Phone != "0400111222" || got.Address != "1 St, X 3121" || got.Instructions != "gate code 42" {
+		t.Fatalf("contact = %+v", got)
+	}
+	var n int
+	if err := f.pool.QueryRow(ctx, `select count(*) from pii_access where admin_user_id = $1 and subject_id::text = $2`, admin.ID, f.dayIDs["Asha"]).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("audit rows = %d, %v", n, err)
+	}
+	if _, err := f.k.Contact(ctx, admin.ID, "00000000-0000-0000-0000-000000000000"); !errors.Is(err, kitchen.ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
 }
 

@@ -5,10 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/tesserix/tiffin-service/api/internal/pii"
 )
 
 var (
@@ -35,10 +38,9 @@ type Card struct {
 	DeliverAt      time.Time `json:"deliver_at"`
 	Status         string    `json:"status"`
 	CustomerName   string    `json:"customer_name"`
-	CustomerEmail  string    `json:"customer_email"`
-	Phone          string    `json:"phone"`
-	Address        string    `json:"address"`
-	Instructions   string    `json:"instructions"`
+	PhoneMasked    string    `json:"phone_masked"`
+	Area           string    `json:"area"`
+	HasNotes       bool      `json:"has_notes"`
 	DistanceKm     float64   `json:"distance_km"`
 	PaymentMethod  string    `json:"payment_method"`
 	TotalCents     int       `json:"total_cents"`
@@ -58,8 +60,8 @@ func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
 
 // Queue lists every order for one delivery day. COD cash to collect includes any carried cancellation fees on the order's first live day.
 func (s *Service) Queue(ctx context.Context, day string) ([]Card, error) {
-	rows, err := s.pool.Query(ctx, `select d.id, d.day::text, d.deliver_at, d.status, u.name, u.email, d.phone, d.address_text,
-		d.instructions, d.distance_km, o.payment_method, d.total_cents,
+	rows, err := s.pool.Query(ctx, `select d.id, d.day::text, d.deliver_at, d.status, u.name, d.phone, d.address_text,
+		d.instructions <> '', d.distance_km, o.payment_method, d.total_cents,
 		case when o.payment_method = 'cod' and d.status <> 'cancelled' then d.total_cents +
 			case when d.day = (select min(x.day) from order_days x where x.order_id = d.order_id and x.status <> 'cancelled')
 			then o.owed_applied_cents else 0 end else 0 end,
@@ -72,8 +74,10 @@ func (s *Service) Queue(ctx context.Context, day string) ([]Card, error) {
 	}
 	cards, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Card, error) {
 		var c Card
-		err := r.Scan(&c.ID, &c.Date, &c.DeliverAt, &c.Status, &c.CustomerName, &c.CustomerEmail, &c.Phone, &c.Address,
-			&c.Instructions, &c.DistanceKm, &c.PaymentMethod, &c.TotalCents, &c.CollectCents, &c.CancelFeeCents)
+		var phone, address string
+		err := r.Scan(&c.ID, &c.Date, &c.DeliverAt, &c.Status, &c.CustomerName, &phone, &address,
+			&c.HasNotes, &c.DistanceKm, &c.PaymentMethod, &c.TotalCents, &c.CollectCents, &c.CancelFeeCents)
+		c.CustomerName, c.PhoneMasked, c.Area = pii.ShortName(c.CustomerName), pii.MaskPhone(phone), areaOf(address)
 		return c, err
 	})
 	if err != nil {
@@ -139,4 +143,40 @@ func (s *Service) Advance(ctx context.Context, dayID, to string) error {
 		}
 		return nil
 	})
+}
+
+// areaOf keeps only "suburb postcode" from "street, suburb postcode".
+func areaOf(address string) string {
+	if _, area, ok := strings.Cut(address, ", "); ok {
+		return area
+	}
+	return ""
+}
+
+type Contact struct {
+	Name         string `json:"name"`
+	Phone        string `json:"phone"`
+	Address      string `json:"address"`
+	Instructions string `json:"instructions"`
+}
+
+// Contact returns a delivery's full contact details and records who looked.
+func (s *Service) Contact(ctx context.Context, adminID, dayID string) (Contact, error) {
+	var c Contact
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `select u.name, d.phone, d.address_text, d.instructions from order_days d
+			join orders o on o.id = d.order_id join users u on u.id = o.user_id where d.id::text = $1`, dayID).
+			Scan(&c.Name, &c.Phone, &c.Address, &c.Instructions)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("load contact: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `insert into pii_access (admin_user_id, subject_kind, subject_id) values ($1, 'order_day', $2::uuid)`, adminID, dayID); err != nil {
+			return fmt.Errorf("record contact access: %w", err)
+		}
+		return nil
+	})
+	return c, err
 }

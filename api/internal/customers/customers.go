@@ -180,3 +180,30 @@ func (DevGeocoder) Locate(_ context.Context, _, _, postcode string) (billing.Poi
 	}
 	return billing.Point{}, ErrUnserviceable
 }
+
+type Contact struct {
+	Name    string `json:"name"`
+	Email   string `json:"email"`
+	Phone   string `json:"phone"`
+	Address string `json:"address"`
+}
+
+// Reveal returns a customer's full contact details and records who looked.
+func (s *Service) Reveal(ctx context.Context, adminID, userID string) (Contact, error) {
+	var c Contact
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `select u.name, u.email, u.phone, coalesce(a.line1 || ', ' || a.suburb || ' ' || a.postcode, '')
+			from users u left join addresses a on a.user_id = u.id where u.id::text = $1`, userID).Scan(&c.Name, &c.Email, &c.Phone, &c.Address)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("load contact: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `insert into pii_access (admin_user_id, subject_kind, subject_id) values ($1, 'customer', $2::uuid)`, adminID, userID); err != nil {
+			return fmt.Errorf("record contact access: %w", err)
+		}
+		return nil
+	})
+	return c, err
+}

@@ -1,0 +1,141 @@
+"use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { api } from "@/lib/api";
+import { cartLines, clearCart, setQty, useCart } from "@/lib/cart";
+import { longDay, money, policyText } from "@/lib/format";
+import type { MenuDay, Quote } from "@/lib/types";
+import { Button, Card, ErrorNote, Field, Loading, Stepper, inputCls } from "@/components/ui";
+import { useSession } from "@/components/session";
+
+export default function Checkout() {
+  const { user, address, config, ready, refresh } = useSession();
+  const cart = useCart();
+  const router = useRouter();
+  const [days, setDays] = useState<MenuDay[] | null>(null);
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState({ name: "", phone: "", line1: "", suburb: "", postcode: "", instructions: "" });
+  const [seeded, setSeeded] = useState(false);
+
+  useEffect(() => { api<{ days: MenuDay[] }>("/menu").then((r) => setDays(r.days)).catch((e: Error) => setError(e.message)); }, []);
+  if (user && !seeded) {
+    setSeeded(true);
+    setForm({ name: user.name, phone: user.phone, line1: address?.line1 ?? "", suburb: address?.suburb ?? "", postcode: address?.postcode ?? "", instructions: address?.instructions ?? "" });
+  }
+
+  const lines = useMemo(() => cartLines(cart), [cart]);
+  const body = useMemo(() => ({ payment_method: "cod", days: lines.map((d) => ({ date: d.date, lines: d.lines })) }), [lines]);
+  const profileReady = !!user && user.phone !== "" && user.has_address;
+
+  useEffect(() => {
+    if (!profileReady || lines.length === 0) return;
+    api<Quote>("/orders/quote", { body })
+      .then((q) => { setQuote(q); setError(null); })
+      .catch((e: Error) => { setQuote(null); setError(e.message); });
+  }, [body, profileReady, lines.length, address?.distance_km]);
+
+  const saveProfile = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api("/me", { method: "PUT", body: { name: form.name, phone: form.phone } });
+      await api("/me/address", { method: "PUT", body: { line1: form.line1, suburb: form.suburb, postcode: form.postcode, instructions: form.instructions } });
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const place = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api("/orders", { body });
+      clearCart();
+      router.push("/orders?placed=1");
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  if (!ready || !days) return <Loading />;
+  if (lines.length === 0)
+    return (
+      <main className="mx-auto max-w-2xl px-4 py-16 text-center">
+        <h1 className="text-3xl font-semibold">Your cart is empty</h1>
+        <p className="mt-2 text-muted">Choose a few days from the menu to get started.</p>
+        <Link href="/"><Button className="mt-6">Browse the menu</Button></Link>
+      </main>
+    );
+
+  const itemOf = (date: string, id: string) => days.find((d) => d.date === date)?.items.find((i) => i.id === id);
+
+  return (
+    <main className="mx-auto grid max-w-5xl gap-8 px-4 py-8 lg:grid-cols-[1fr_22rem]">
+      <div className="space-y-6">
+        <h1 className="text-3xl font-semibold">Checkout</h1>
+        {lines.map(({ date, lines: ls }) => (
+          <Card key={date}>
+            <h2 className="mb-2 text-lg font-semibold">{longDay(date)}</h2>
+            <ul className="divide-y divide-line">
+              {ls.map((l) => {
+                const it = itemOf(date, l.item_id);
+                return (
+                  <li key={l.item_id} className="flex items-center justify-between gap-3 py-2.5">
+                    <span>{it?.name ?? "Unavailable item"}<span className="block text-sm text-muted">{it ? money(it.price_cents) : "No longer on the menu"}</span></span>
+                    <Stepper qty={l.qty} label={it?.name ?? "item"} onChange={(n) => setQty(date, l.item_id, n)} />
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        ))}
+      </div>
+
+      <aside className="space-y-4">
+        {!user ? (
+          <Card><p className="mb-3">Sign in to place your order.</p><Link href="/login"><Button className="w-full">Sign in</Button></Link></Card>
+        ) : (
+          <>
+            <Card className="space-y-3">
+              <h2 className="text-lg font-semibold">Delivery details</h2>
+              <Field label="Name"><input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
+              <Field label="Mobile"><input className={inputCls} inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
+              <Field label="Street address"><input className={inputCls} value={form.line1} onChange={(e) => setForm({ ...form, line1: e.target.value })} /></Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Suburb"><input className={inputCls} value={form.suburb} onChange={(e) => setForm({ ...form, suburb: e.target.value })} /></Field>
+                <Field label="Postcode"><input className={inputCls} inputMode="numeric" value={form.postcode} onChange={(e) => setForm({ ...form, postcode: e.target.value })} /></Field>
+              </div>
+              <Field label="Delivery notes" hint="Gate code, leave at door…"><input className={inputCls} value={form.instructions} onChange={(e) => setForm({ ...form, instructions: e.target.value })} /></Field>
+              <Button variant="ghost" className="w-full" disabled={busy} onClick={saveProfile}>{profileReady ? "Update details" : "Save details"}</Button>
+            </Card>
+
+            {quote && (
+              <Card>
+                <h2 className="mb-2 text-lg font-semibold">Summary</h2>
+                <dl className="space-y-1.5 text-[15px]">
+                  {quote.days.map((d) => (
+                    <div key={d.date} className="flex justify-between"><dt className="text-muted">{longDay(d.date)}</dt><dd>{money(d.items_cents)}</dd></div>
+                  ))}
+                  <div className="flex justify-between"><dt className="text-muted">Delivery ({quote.distance_km.toFixed(1)} km × {quote.days.length})</dt><dd>{money(quote.days.reduce((s, d) => s + d.delivery_fee_cents, 0))}</dd></div>
+                  {quote.owed_cents > 0 && <div className="flex justify-between"><dt className="text-muted">Earlier cancellation fees</dt><dd>{money(quote.owed_cents)}</dd></div>}
+                  <div className="flex justify-between border-t border-line pt-2 text-lg font-semibold"><dt>Total</dt><dd>{money(quote.total_cents)}</dd></div>
+                </dl>
+                <p className="mt-3 rounded-xl bg-cream px-3 py-2 text-sm text-muted">Pay cash on delivery. Card payments are coming soon.</p>
+                <Button className="mt-4 w-full" disabled={busy} onClick={place}>{busy ? "Placing order…" : `Place order · ${money(quote.total_cents)}`}</Button>
+              </Card>
+            )}
+            <ErrorNote message={error} />
+            {config && <p className="px-1 text-xs leading-relaxed text-muted">{policyText(config)}</p>}
+          </>
+        )}
+      </aside>
+    </main>
+  );
+}
