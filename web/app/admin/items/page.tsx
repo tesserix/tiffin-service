@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { money } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
@@ -9,13 +9,15 @@ import { Gallery } from "@/components/Gallery";
 import { Button, Card, Chip, ErrorNote, Field, Loading, Modal, Photo, inputCls } from "@/components/ui";
 
 type Draft = { id?: string; name: string; description: string; kind: "item" | "thali"; price: string; active: boolean };
-const blank: Draft = { name: "", description: "", kind: "item", price: "", active: false };
+const blank: Draft = { name: "", description: "", kind: "item", price: "", active: true };
 
 export default function Items() {
   const { data, error, reload } = useLoad(() => api<{ items: Item[] }>("/admin/items"), "items");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [gallery, setGallery] = useState<string | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const picker = useRef<HTMLInputElement>(null);
 
   const save = async () => {
     if (!draft) return;
@@ -23,12 +25,25 @@ export default function Items() {
     const price = Math.round(parseFloat(draft.price) * 100);
     if (Number.isNaN(price) || price < 0) return setFormError("Enter a price like 14.50");
     const body = { name: draft.name, description: draft.description, kind: draft.kind, price_cents: price, active: draft.active };
+    let createdId = "";
     try {
       if (draft.id) await api(`/admin/items/${draft.id}`, { method: "PUT", body });
-      else setGallery((await api<Item>("/admin/items", { body })).id);
+      else {
+        if (files.length === 0) return setFormError("Add at least 1 photo");
+        const created = await api<Item>("/admin/items", { body });
+        createdId = created.id;
+        for (const f of files) {
+          const form = new FormData();
+          form.append("file", f);
+          await api(`/admin/items/${created.id}/photos`, { form });
+        }
+        if (draft.active) await api(`/admin/items/${created.id}`, { method: "PUT", body });
+        setFiles([]);
+      }
       setDraft(null);
       reload();
     } catch (e) {
+      if (createdId) { setDraft(null); setGallery(createdId); reload(); }
       setFormError((e as Error).message);
     }
   };
@@ -38,7 +53,7 @@ export default function Items() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h1 className="text-2xl font-semibold">Items &amp; thalis</h1><p className="mt-1 text-muted">Each item needs 1 to 5 photos before it can be available. Changes show on the customer site straight away. Orders already placed keep their price.</p></div>
-        <Button onClick={() => { setFormError(null); setDraft(blank); }}>Add item</Button>
+        <Button onClick={() => { setFormError(null); setFiles([]); setDraft(blank); }}>Add item</Button>
       </div>
       <ErrorNote message={error} />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -69,8 +84,23 @@ export default function Items() {
               <Field label="Type"><Select label="Type" value={draft.kind} onChange={(v) => setDraft({ ...draft, kind: v as "item" | "thali" })} options={[{ value: "item", label: "Single item" }, { value: "thali", label: "Thali" }]} /></Field>
               <Field label="Price (AUD)"><input className={inputCls} inputMode="decimal" placeholder="14.50" value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} /></Field>
             </div>
-            <label className="flex items-center gap-2"><input type="checkbox" disabled={!draft.id} className="h-4 w-4 accent-[#1f4d3a]" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> Available to customers</label>
-            {!draft.id && <p className="-mt-1 text-sm text-muted">Add photos after saving, then switch this on.</p>}
+            <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-[#1f4d3a]" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> Available to customers</label>
+            {!draft.id && (
+              <div>
+                <span className="text-sm font-medium">Photos ({files.length}/5, at least 1)</span>
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  {files.map((f, n) => (
+                    <div key={`${f.name}-${n}`} className="relative">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={URL.createObjectURL(f)} alt={f.name} className="h-16 w-16 rounded-md border border-line object-cover" />
+                      <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, i) => i !== n))} className="absolute -right-1.5 -top-1.5 h-5 w-5 rounded-full bg-ink text-xs leading-5 text-white">×</button>
+                    </div>
+                  ))}
+                  {files.length < 5 && <button type="button" onClick={() => picker.current?.click()} className="h-16 w-16 rounded-md border border-dashed border-line text-xs text-muted hover:bg-cream">+ Add</button>}
+                </div>
+                <input ref={picker} type="file" multiple accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => { setFiles([...files, ...Array.from(e.target.files ?? [])].slice(0, 5)); e.target.value = ""; }} />
+              </div>
+            )}
             <ErrorNote message={formError} />
             <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setDraft(null)}>Cancel</Button><Button onClick={save}>Save</Button></div>
           </div>
