@@ -1,0 +1,597 @@
+// Package orders prices, places, changes and cancels per-day orders and records reviews.
+package orders
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/tesserix/tiffin-service/api/internal/billing"
+	"github.com/tesserix/tiffin-service/api/internal/settings"
+)
+
+var (
+	ErrInvalid            = errors.New("invalid order")
+	ErrNotFound           = errors.New("order not found")
+	ErrOutsideWindow      = errors.New("day is outside the ordering window")
+	ErrCutoff             = errors.New("ordering for that day has closed")
+	ErrNotOnMenu          = errors.New("item is not on the menu for that day")
+	ErrProfileIncomplete  = errors.New("add your phone number and delivery address first")
+	ErrPaymentUnavailable = errors.New("payment method is not available")
+	ErrLocked             = errors.New("this day can no longer be changed")
+	ErrNotCancellable     = errors.New("this day can no longer be cancelled")
+	ErrNotDelivered       = errors.New("only delivered meals can be reviewed")
+)
+
+const maxQty = 20
+
+type LineReq struct {
+	ItemID string `json:"item_id"`
+	Qty    int    `json:"qty"`
+}
+
+type DayReq struct {
+	Date  string    `json:"date"`
+	Lines []LineReq `json:"lines"`
+}
+
+type CreateReq struct {
+	PaymentMethod string   `json:"payment_method"`
+	Days          []DayReq `json:"days"`
+}
+
+type DayQuote struct {
+	Date             string `json:"date"`
+	ItemsCents       int    `json:"items_cents"`
+	DeliveryFeeCents int    `json:"delivery_fee_cents"`
+	TotalCents       int    `json:"total_cents"`
+}
+
+type Quote struct {
+	Days       []DayQuote `json:"days"`
+	OwedCents  int        `json:"owed_cents"`
+	TotalCents int        `json:"total_cents"`
+	DistanceKm float64    `json:"distance_km"`
+}
+
+type Line struct {
+	ItemID         string `json:"item_id"`
+	Name           string `json:"name"`
+	UnitPriceCents int    `json:"unit_price_cents"`
+	Qty            int    `json:"qty"`
+	Reviewed       bool   `json:"reviewed"`
+}
+
+type Day struct {
+	ID                string    `json:"id"`
+	Date              string    `json:"date"`
+	DeliverAt         time.Time `json:"deliver_at"`
+	Status            string    `json:"status"`
+	ItemsCents        int       `json:"items_cents"`
+	DeliveryFeeCents  int       `json:"delivery_fee_cents"`
+	TotalCents        int       `json:"total_cents"`
+	CancelFeeCents    int       `json:"cancel_fee_cents"`
+	Lines             []Line    `json:"lines"`
+	CanModify         bool      `json:"can_modify"`
+	CanCancel         bool      `json:"can_cancel"`
+	CancelFeeNowCents int       `json:"cancel_fee_now_cents"`
+}
+
+type Order struct {
+	ID               string    `json:"id"`
+	PaymentMethod    string    `json:"payment_method"`
+	OwedAppliedCents int       `json:"owed_applied_cents"`
+	CreatedAt        time.Time `json:"created_at"`
+	Days             []Day     `json:"days"`
+}
+
+type CancelResult struct {
+	FeeCents    int `json:"fee_cents"`
+	RefundCents int `json:"refund_cents"`
+}
+
+type Service struct {
+	pool          *pgxpool.Pool
+	settings      *settings.Store
+	now           func() time.Time
+	StripeEnabled bool
+}
+
+func NewService(pool *pgxpool.Pool, st *settings.Store, now func() time.Time) *Service {
+	return &Service{pool: pool, settings: st, now: now}
+}
+
+type queryer interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+type pricedLine struct {
+	itemID, name string
+	unit, qty    int
+}
+
+type pricedDay struct {
+	date      string
+	deliverAt time.Time
+	lines     []pricedLine
+	items     int
+	fee       int
+	total     int
+}
+
+type profile struct {
+	phone, addressText, instructions string
+	distanceKm                       float64
+	owedCents                        int
+}
+
+func (s *Service) loadProfile(ctx context.Context, q queryer, userID string, lock bool) (profile, error) {
+	sql := `select u.phone, a.line1 || ', ' || a.suburb || ' ' || a.postcode, a.instructions, a.distance_km, u.owed_cents
+		from users u join addresses a on a.user_id = u.id where u.id = $1`
+	if lock {
+		sql += ` for update of u`
+	}
+	var p profile
+	err := q.QueryRow(ctx, sql, userID).Scan(&p.phone, &p.addressText, &p.instructions, &p.distanceKm, &p.owedCents)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return profile{}, ErrProfileIncomplete
+	}
+	if err != nil {
+		return profile{}, fmt.Errorf("load profile: %w", err)
+	}
+	if p.phone == "" {
+		return profile{}, ErrProfileIncomplete
+	}
+	return p, nil
+}
+
+func (s *Service) priceLines(ctx context.Context, q queryer, day string, reqs []LineReq) ([]pricedLine, int, error) {
+	if len(reqs) == 0 {
+		return nil, 0, fmt.Errorf("%w: no items for %s", ErrInvalid, day)
+	}
+	ids := make([]string, 0, len(reqs))
+	seen := map[string]bool{}
+	for _, l := range reqs {
+		if l.Qty < 1 || l.Qty > maxQty {
+			return nil, 0, fmt.Errorf("%w: quantity must be 1-%d", ErrInvalid, maxQty)
+		}
+		if seen[l.ItemID] {
+			return nil, 0, fmt.Errorf("%w: item repeated on %s", ErrInvalid, day)
+		}
+		seen[l.ItemID] = true
+		ids = append(ids, l.ItemID)
+	}
+	rows, err := q.Query(ctx, `select i.id::text, i.name, i.price_cents from menu_days m join items i on i.id = m.item_id
+		where m.day = $1::date and i.active and i.id::text = any($2)`, day, ids)
+	if err != nil {
+		return nil, 0, fmt.Errorf("price items: %w", err)
+	}
+	type row struct {
+		name  string
+		price int
+	}
+	found := map[string]row{}
+	for rows.Next() {
+		var id string
+		var r row
+		if err := rows.Scan(&id, &r.name, &r.price); err != nil {
+			rows.Close()
+			return nil, 0, fmt.Errorf("scan item: %w", err)
+		}
+		found[id] = r
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("read items: %w", err)
+	}
+	out := make([]pricedLine, 0, len(reqs))
+	total := 0
+	for _, l := range reqs {
+		r, ok := found[l.ItemID]
+		if !ok {
+			return nil, 0, fmt.Errorf("%w: %s", ErrNotOnMenu, day)
+		}
+		out = append(out, pricedLine{itemID: l.ItemID, name: r.name, unit: r.price, qty: l.Qty})
+		total += r.price * l.Qty
+	}
+	return out, total, nil
+}
+
+func (s *Service) priceOrder(ctx context.Context, q queryer, cfg settings.Config, p profile, req CreateReq) ([]pricedDay, error) {
+	if req.PaymentMethod != "cod" && req.PaymentMethod != "stripe" {
+		return nil, fmt.Errorf("%w: unknown payment method", ErrInvalid)
+	}
+	if req.PaymentMethod == "stripe" && !s.StripeEnabled {
+		return nil, ErrPaymentUnavailable
+	}
+	if len(req.Days) == 0 {
+		return nil, fmt.Errorf("%w: choose at least one day", ErrInvalid)
+	}
+	now := s.now()
+	today, err := cfg.Today(now)
+	if err != nil {
+		return nil, err
+	}
+	last, err := settings.AddDays(today, settings.CustomerWindowDays-1)
+	if err != nil {
+		return nil, err
+	}
+	fee := billing.DeliveryFee(cfg.DeliveryBands(), p.distanceKm)
+	days := make([]pricedDay, 0, len(req.Days))
+	seen := map[string]bool{}
+	for _, d := range req.Days {
+		if _, err := time.Parse("2006-01-02", d.Date); err != nil {
+			return nil, fmt.Errorf("%w: bad date %q", ErrInvalid, d.Date)
+		}
+		if seen[d.Date] {
+			return nil, fmt.Errorf("%w: %s chosen twice", ErrInvalid, d.Date)
+		}
+		seen[d.Date] = true
+		if d.Date < today || d.Date > last {
+			return nil, fmt.Errorf("%w: %s", ErrOutsideWindow, d.Date)
+		}
+		at, err := cfg.DeliveryAt(d.Date)
+		if err != nil {
+			return nil, err
+		}
+		if at.Sub(now) < time.Duration(cfg.OrderCutoffMinutes)*time.Minute {
+			return nil, fmt.Errorf("%w: %s", ErrCutoff, d.Date)
+		}
+		lines, items, err := s.priceLines(ctx, q, d.Date, d.Lines)
+		if err != nil {
+			return nil, err
+		}
+		days = append(days, pricedDay{date: d.Date, deliverAt: at, lines: lines, items: items, fee: fee, total: items + fee})
+	}
+	sort.Slice(days, func(i, j int) bool { return days[i].date < days[j].date })
+	return days, nil
+}
+
+func (s *Service) Quote(ctx context.Context, userID string, req CreateReq) (Quote, error) {
+	cfg, err := s.settings.Get(ctx)
+	if err != nil {
+		return Quote{}, err
+	}
+	p, err := s.loadProfile(ctx, s.pool, userID, false)
+	if err != nil {
+		return Quote{}, err
+	}
+	days, err := s.priceOrder(ctx, s.pool, cfg, p, req)
+	if err != nil {
+		return Quote{}, err
+	}
+	q := Quote{OwedCents: p.owedCents, TotalCents: p.owedCents, DistanceKm: p.distanceKm}
+	for _, d := range days {
+		q.Days = append(q.Days, DayQuote{Date: d.date, ItemsCents: d.items, DeliveryFeeCents: d.fee, TotalCents: d.total})
+		q.TotalCents += d.total
+	}
+	return q, nil
+}
+
+func (s *Service) Create(ctx context.Context, userID string, req CreateReq) (Order, error) {
+	cfg, err := s.settings.Get(ctx)
+	if err != nil {
+		return Order{}, err
+	}
+	var orderID string
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		p, err := s.loadProfile(ctx, tx, userID, true)
+		if err != nil {
+			return err
+		}
+		days, err := s.priceOrder(ctx, tx, cfg, p, req)
+		if err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `insert into orders (user_id, payment_method, owed_applied_cents) values ($1,$2,$3) returning id`,
+			userID, req.PaymentMethod, p.owedCents).Scan(&orderID); err != nil {
+			return fmt.Errorf("insert order: %w", err)
+		}
+		if p.owedCents > 0 {
+			if _, err := tx.Exec(ctx, `update users set owed_cents = 0 where id = $1`, userID); err != nil {
+				return fmt.Errorf("clear owed fees: %w", err)
+			}
+		}
+		for _, d := range days {
+			var dayID string
+			err := tx.QueryRow(ctx, `insert into order_days (order_id, day, deliver_at, items_cents, delivery_fee_cents, total_cents,
+				address_text, distance_km, instructions, phone) values ($1,$2::date,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
+				orderID, d.date, d.deliverAt, d.items, d.fee, d.total, p.addressText, p.distanceKm, p.instructions, p.phone).Scan(&dayID)
+			if err != nil {
+				return fmt.Errorf("insert day %s: %w", d.date, err)
+			}
+			if err := insertLines(ctx, tx, dayID, d.lines); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return Order{}, err
+	}
+	return s.orderByID(ctx, userID, orderID)
+}
+
+func insertLines(ctx context.Context, tx pgx.Tx, dayID string, lines []pricedLine) error {
+	for _, l := range lines {
+		if _, err := tx.Exec(ctx, `insert into order_lines (order_day_id, item_id, name, unit_price_cents, qty) values ($1,$2,$3,$4,$5)`,
+			dayID, l.itemID, l.name, l.unit, l.qty); err != nil {
+			return fmt.Errorf("insert line: %w", err)
+		}
+	}
+	return nil
+}
+
+func (s *Service) orderByID(ctx context.Context, userID, id string) (Order, error) {
+	all, err := s.list(ctx, userID, id)
+	if err != nil {
+		return Order{}, err
+	}
+	if len(all) == 0 {
+		return Order{}, ErrNotFound
+	}
+	return all[0], nil
+}
+
+func (s *Service) List(ctx context.Context, userID string) ([]Order, error) {
+	return s.list(ctx, userID, "")
+}
+
+func (s *Service) list(ctx context.Context, userID, onlyOrder string) ([]Order, error) {
+	cfg, err := s.settings.Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `select id, payment_method, owed_applied_cents, created_at from orders
+		where user_id = $1 and ($2 = '' or id::text = $2) order by created_at desc, id`, userID, onlyOrder)
+	if err != nil {
+		return nil, fmt.Errorf("list orders: %w", err)
+	}
+	var out []Order
+	byID := map[string]*Order{}
+	var ids []string
+	for rows.Next() {
+		var o Order
+		if err := rows.Scan(&o.ID, &o.PaymentMethod, &o.OwedAppliedCents, &o.CreatedAt); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("scan order: %w", err)
+		}
+		out = append(out, o)
+		ids = append(ids, o.ID)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		byID[out[i].ID] = &out[i]
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	drows, err := s.pool.Query(ctx, `select order_id::text, id, day::text, deliver_at, status, items_cents, delivery_fee_cents, total_cents, cancel_fee_cents
+		from order_days where order_id::text = any($1) order by day, created_at`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list days: %w", err)
+	}
+	var dayIDs []string
+	type pending struct {
+		orderID string
+		day     Day
+	}
+	var pend []pending
+	for drows.Next() {
+		var oid string
+		var d Day
+		if err := drows.Scan(&oid, &d.ID, &d.Date, &d.DeliverAt, &d.Status, &d.ItemsCents, &d.DeliveryFeeCents, &d.TotalCents, &d.CancelFeeCents); err != nil {
+			drows.Close()
+			return nil, fmt.Errorf("scan day: %w", err)
+		}
+		pend = append(pend, pending{oid, d})
+		dayIDs = append(dayIDs, d.ID)
+	}
+	drows.Close()
+	if err := drows.Err(); err != nil {
+		return nil, err
+	}
+	lines := map[string][]Line{}
+	if len(dayIDs) > 0 {
+		lrows, err := s.pool.Query(ctx, `select l.order_day_id::text, l.item_id::text, l.name, l.unit_price_cents, l.qty,
+			exists(select 1 from reviews r where r.order_day_id = l.order_day_id and r.item_id = l.item_id)
+			from order_lines l where l.order_day_id::text = any($1) order by l.name`, dayIDs)
+		if err != nil {
+			return nil, fmt.Errorf("list lines: %w", err)
+		}
+		for lrows.Next() {
+			var did string
+			var l Line
+			if err := lrows.Scan(&did, &l.ItemID, &l.Name, &l.UnitPriceCents, &l.Qty, &l.Reviewed); err != nil {
+				lrows.Close()
+				return nil, fmt.Errorf("scan line: %w", err)
+			}
+			lines[did] = append(lines[did], l)
+		}
+		lrows.Close()
+		if err := lrows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	policy := cfg.Policy()
+	now := s.now()
+	for _, p := range pend {
+		d := p.day
+		d.Lines = lines[d.ID]
+		editable := d.Status == "placed" || d.Status == "accepted"
+		d.CanModify = editable && billing.CanModify(policy, now, d.DeliverAt)
+		if cancellableStatus(d.Status) {
+			if fee, err := billing.CancellationFee(policy, now, d.DeliverAt, d.TotalCents); err == nil {
+				d.CanCancel, d.CancelFeeNowCents = true, fee
+			}
+		}
+		o := byID[p.orderID]
+		o.Days = append(o.Days, d)
+	}
+	return out, nil
+}
+
+func cancellableStatus(status string) bool {
+	switch status {
+	case "placed", "accepted", "preparing", "ready":
+		return true
+	}
+	return false
+}
+
+type dayRow struct {
+	orderDayID, status string
+	deliverAt          time.Time
+	itemsCents         int
+	feeCents           int
+	totalCents         int
+	paymentMethod      string
+}
+
+func lockDay(ctx context.Context, tx pgx.Tx, userID, dayID string) (dayRow, error) {
+	var d dayRow
+	err := tx.QueryRow(ctx, `select d.id::text, d.status, d.deliver_at, d.items_cents, d.delivery_fee_cents, d.total_cents, o.payment_method
+		from order_days d join orders o on o.id = d.order_id
+		where d.id::text = $1 and o.user_id = $2 for update of d`, dayID, userID).
+		Scan(&d.orderDayID, &d.status, &d.deliverAt, &d.itemsCents, &d.feeCents, &d.totalCents, &d.paymentMethod)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return dayRow{}, ErrNotFound
+	}
+	if err != nil {
+		return dayRow{}, fmt.Errorf("lock day: %w", err)
+	}
+	return d, nil
+}
+
+func (s *Service) ModifyDay(ctx context.Context, userID, dayID string, reqs []LineReq) (Day, error) {
+	cfg, err := s.settings.Get(ctx)
+	if err != nil {
+		return Day{}, err
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		d, err := lockDay(ctx, tx, userID, dayID)
+		if err != nil {
+			return err
+		}
+		if (d.status != "placed" && d.status != "accepted") || !billing.CanModify(cfg.Policy(), s.now(), d.deliverAt) {
+			return ErrLocked
+		}
+		date := d.deliverAt.In(mustLoc(cfg)).Format("2006-01-02")
+		lines, items, err := s.priceLines(ctx, tx, date, reqs)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `delete from order_lines where order_day_id = $1`, d.orderDayID); err != nil {
+			return fmt.Errorf("clear lines: %w", err)
+		}
+		if err := insertLines(ctx, tx, d.orderDayID, lines); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `update order_days set items_cents = $2, total_cents = $2 + delivery_fee_cents where id = $1`, d.orderDayID, items)
+		if err != nil {
+			return fmt.Errorf("update totals: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return Day{}, err
+	}
+	return s.dayByID(ctx, userID, dayID)
+}
+
+func mustLoc(cfg settings.Config) *time.Location {
+	loc, err := cfg.Location()
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}
+
+func (s *Service) dayByID(ctx context.Context, userID, dayID string) (Day, error) {
+	all, err := s.list(ctx, userID, "")
+	if err != nil {
+		return Day{}, err
+	}
+	for _, o := range all {
+		for _, d := range o.Days {
+			if d.ID == dayID {
+				return d, nil
+			}
+		}
+	}
+	return Day{}, ErrNotFound
+}
+
+func (s *Service) CancelDay(ctx context.Context, userID, dayID string) (CancelResult, error) {
+	cfg, err := s.settings.Get(ctx)
+	if err != nil {
+		return CancelResult{}, err
+	}
+	var res CancelResult
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		d, err := lockDay(ctx, tx, userID, dayID)
+		if err != nil {
+			return err
+		}
+		if !cancellableStatus(d.status) {
+			return ErrNotCancellable
+		}
+		now := s.now()
+		fee, err := billing.CancellationFee(cfg.Policy(), now, d.deliverAt, d.totalCents)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `update order_days set status = 'cancelled', cancel_fee_cents = $2, cancelled_at = $3 where id = $1`,
+			d.orderDayID, fee, now); err != nil {
+			return fmt.Errorf("cancel day: %w", err)
+		}
+		if fee > 0 && d.paymentMethod == "cod" {
+			if _, err := tx.Exec(ctx, `update users set owed_cents = owed_cents + $2 where id = $1`, userID, fee); err != nil {
+				return fmt.Errorf("record owed fee: %w", err)
+			}
+		}
+		res = CancelResult{FeeCents: fee, RefundCents: d.totalCents - fee}
+		return nil
+	})
+	return res, err
+}
+
+func (s *Service) Review(ctx context.Context, userID, dayID, itemID string, rating int, comment string) error {
+	if rating < 1 || rating > 5 {
+		return fmt.Errorf("%w: rating must be 1-5", ErrInvalid)
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		d, err := lockDay(ctx, tx, userID, dayID)
+		if err != nil {
+			return err
+		}
+		if d.status != "delivered" {
+			return ErrNotDelivered
+		}
+		var ordered bool
+		if err := tx.QueryRow(ctx, `select exists(select 1 from order_lines where order_day_id = $1 and item_id::text = $2)`, d.orderDayID, itemID).Scan(&ordered); err != nil {
+			return fmt.Errorf("check ordered item: %w", err)
+		}
+		if !ordered {
+			return fmt.Errorf("%w: item was not part of this day", ErrInvalid)
+		}
+		tag, err := tx.Exec(ctx, `insert into reviews (user_id, item_id, order_day_id, rating, comment)
+			values ($1, $2::uuid, $3, $4, $5) on conflict do nothing`, userID, itemID, d.orderDayID, rating, comment)
+		if err != nil {
+			return fmt.Errorf("save review: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return fmt.Errorf("%w: already reviewed", ErrInvalid)
+		}
+		return nil
+	})
+}
