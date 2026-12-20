@@ -3,6 +3,13 @@ import { useSyncExternalStore } from "react";
 
 export type Cart = Record<string, Record<string, number>>;
 
+// A cart key is the item id, plus "@size" for a sized thali.
+export const cartKey = (id: string, size?: string) => (size ? `${id}@${size}` : id);
+export const parseKey = (key: string) => {
+  const [item_id, size] = key.split("@");
+  return { item_id, size };
+};
+
 function createStore(key: string, maxQty: number) {
   const empty: Cart = {};
   let state: Cart | null = null;
@@ -73,6 +80,6 @@ export const cartLines = (cart: Cart, rewardCart: Cart = {}) =>
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([date, items]) => ({
       date,
-      lines: Object.entries(items).map(([item_id, qty]) => ({ item_id, qty })),
+      lines: Object.entries(items).map(([key, qty]) => ({ ...parseKey(key), qty })),
       rewards: Object.entries(rewardCart[date] ?? {}).map(([reward_id, qty]) => ({ reward_id, qty })),
     }));

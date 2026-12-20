@@ -49,7 +49,7 @@ export default function MenuScreen() {
         <View>
           <Photo photoKey={item.photo_key} name={item.name} kind={item.kind} style={s.photo} />
           {item.kind === "thali" && <View style={s.tag}><Text style={s.tagText}>Thali</Text></View>}
-          {!closed && day && (
+          {!closed && day && !item.sizes?.length && (
             <View style={s.addWrap}>
               {qty === 0 ? (
                 <Pressable accessibilityLabel={`Add ${item.name}`} onPress={() => setQty(day.date, item.id, 1)} style={({ pressed }) => [s.add, shadow, pressed && { opacity: 0.8 }]}>

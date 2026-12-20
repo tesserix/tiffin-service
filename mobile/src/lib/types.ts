@@ -1,6 +1,6 @@
 export type Item = {
   id: string; name: string; description: string; kind: "item" | "thali";
-  price_cents: number; photo_key: string; active: boolean;
+  price_cents: number; photo_key: string; active: boolean; sizes?: { size: string }[];
 };
 export type MenuDay = {
   date: string; items: Item[]; open: boolean; reason?: "paused" | "closed_day" | "cutoff" | "sold_out";

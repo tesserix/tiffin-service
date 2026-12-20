@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -34,6 +35,7 @@ const maxQty = 20
 
 type LineReq struct {
 	ItemID string `json:"item_id"`
+	Size   string `json:"size,omitempty"`
 	Qty    int    `json:"qty"`
 }
 
@@ -175,10 +177,10 @@ func (s *Service) priceLines(ctx context.Context, q queryer, day string, reqs []
 		if l.Qty < 1 || l.Qty > maxQty {
 			return nil, 0, fmt.Errorf("%w: quantity must be 1-%d", ErrInvalid, maxQty)
 		}
-		if seen[l.ItemID] {
+		if seen[l.ItemID+"/"+l.Size] {
 			return nil, 0, fmt.Errorf("%w: item repeated on %s", ErrInvalid, day)
 		}
-		seen[l.ItemID] = true
+		seen[l.ItemID+"/"+l.Size] = true
 		ids = append(ids, l.ItemID)
 	}
 	rows, err := q.Query(ctx, `select i.id::text, i.name, i.price_cents from menu_days m join items i on i.id = m.item_id
@@ -204,12 +206,40 @@ func (s *Service) priceLines(ctx context.Context, q queryer, day string, reqs []
 	if err := rows.Err(); err != nil {
 		return nil, 0, fmt.Errorf("read items: %w", err)
 	}
+	sizes := map[string]int{}
+	hasSizes := map[string]bool{}
+	srows, err := q.Query(ctx, `select item_id::text, size, price_cents from item_sizes where item_id::text = any($1)`, ids)
+	if err != nil {
+		return nil, 0, fmt.Errorf("price sizes: %w", err)
+	}
+	for srows.Next() {
+		var id, size string
+		var price int
+		if err := srows.Scan(&id, &size, &price); err != nil {
+			srows.Close()
+			return nil, 0, fmt.Errorf("scan size: %w", err)
+		}
+		sizes[id+"/"+size], hasSizes[id] = price, true
+	}
+	srows.Close()
+	if err := srows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("read sizes: %w", err)
+	}
 	out := make([]pricedLine, 0, len(reqs))
 	total := 0
 	for _, l := range reqs {
 		r, ok := found[l.ItemID]
 		if !ok {
 			return nil, 0, fmt.Errorf("%w: %s", ErrNotOnMenu, day)
+		}
+		if hasSizes[l.ItemID] {
+			price, ok := sizes[l.ItemID+"/"+l.Size]
+			if !ok {
+				return nil, 0, fmt.Errorf("%w: choose a size for %s", ErrInvalid, r.name)
+			}
+			r.price, r.name = price, r.name+" ("+strings.ToUpper(l.Size[:1])+l.Size[1:]+")"
+		} else if l.Size != "" {
+			return nil, 0, fmt.Errorf("%w: %s has no sizes", ErrInvalid, r.name)
 		}
 		out = append(out, pricedLine{itemID: l.ItemID, name: r.name, unit: r.price, qty: l.Qty})
 		total += r.price * l.Qty

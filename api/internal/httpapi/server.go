@@ -92,6 +92,7 @@ func New(d Deps) *gin.Engine {
 	ad.PUT("/items/:id", s.adminUpdateItem)
 	ad.POST("/items/:id/photos", s.adminPhoto)
 	ad.PUT("/items/:id/photos", s.adminReorderPhotos)
+	ad.PUT("/items/:id/sizes", s.adminSetSizes)
 	ad.DELETE("/items/:id/photos/:key", s.adminRemovePhoto)
 	ad.GET("/menu", s.adminMenu)
 	ad.PUT("/menu/:date", s.adminSetDay)

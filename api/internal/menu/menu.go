@@ -32,6 +32,7 @@ type Item struct {
 	PriceCents  int      `json:"price_cents"`
 	PhotoKey    string   `json:"photo_key"`
 	Photos      []string `json:"photos"`
+	Sizes       []Size   `json:"sizes"`
 	Active      bool     `json:"active"`
 }
 
@@ -205,6 +206,13 @@ func (s *Store) Items(ctx context.Context) ([]Item, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read items: %w", err)
 	}
+	ptrs := make([]*Item, len(items))
+	for i := range items {
+		ptrs[i] = &items[i]
+	}
+	if err := s.attachSizes(ctx, ptrs); err != nil {
+		return nil, err
+	}
 	return items, nil
 }
 
@@ -249,7 +257,16 @@ func (s *Store) window(ctx context.Context, from, to string, activeOnly bool) ([
 		}
 		days[len(days)-1].Items = append(days[len(days)-1].Items, it)
 	}
-	return days, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var all []*Item
+	for i := range days {
+		for j := range days[i].Items {
+			all = append(all, &days[i].Items[j])
+		}
+	}
+	return days, s.attachSizes(ctx, all)
 }
 
 type Service struct {
@@ -286,7 +303,11 @@ func (s *Service) UpdateItem(ctx context.Context, id string, in ItemInput) (Item
 			return Item{}, err
 		}
 	}
-	return s.store.update(ctx, id, in)
+	it, err := s.store.update(ctx, id, in)
+	if err == nil && in.Kind != "thali" {
+		_, err = s.store.pool.Exec(ctx, `delete from item_sizes where item_id = $1::uuid`, id) // sizes only make sense on a thali
+	}
+	return it, err
 }
 
 func (s *Service) AddImage(ctx context.Context, id, key string) error {

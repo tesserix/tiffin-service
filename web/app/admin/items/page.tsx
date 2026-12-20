@@ -5,7 +5,8 @@ import { money } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
 import type { Item } from "@/lib/types";
 import { Select } from "@/components/Select";
-import { Gallery } from "@/components/Gallery";
+import { Gallery, PhotoManager } from "@/components/Gallery";
+import { SizesEditor } from "@/components/SizesEditor";
 import { Button, Card, Chip, ErrorNote, Field, Loading, Modal, Photo, inputCls } from "@/components/ui";
 
 type Draft = { id?: string; name: string; description: string; kind: "item" | "thali"; price: string; active: boolean };
@@ -49,6 +50,7 @@ export default function Items() {
   };
 
   if (!data) return <Loading />;
+  const editing = draft?.id ? data.items.find((i) => i.id === draft.id) : undefined;
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -85,6 +87,18 @@ export default function Items() {
               <Field label="Price (AUD)"><input className={inputCls} inputMode="decimal" placeholder="14.50" value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} /></Field>
             </div>
             <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-[#1f4d3a]" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> Available to customers</label>
+            {editing && (
+              <>
+                <hr className="border-line" />
+                <PhotoManager item={editing} onChanged={reload} />
+                {editing.kind === "thali" && (
+                  <>
+                    <hr className="border-line" />
+                    <SizesEditor key={editing.id} item={editing} singles={data.items.filter((i) => i.kind === "item")} onChanged={reload} />
+                  </>
+                )}
+              </>
+            )}
             {!draft.id && (
               <div>
                 <span className="text-sm font-medium">Photos ({files.length}/5, at least 1)</span>
