@@ -449,20 +449,20 @@ func cancellableStatus(status string) bool {
 }
 
 type dayRow struct {
-	orderDayID, status string
-	deliverAt          time.Time
-	itemsCents         int
-	feeCents           int
-	totalCents         int
-	paymentMethod      string
+	orderDayID, orderID, status string
+	deliverAt                   time.Time
+	itemsCents                  int
+	feeCents                    int
+	totalCents                  int
+	paymentMethod               string
 }
 
 func lockDay(ctx context.Context, tx pgx.Tx, userID, dayID string) (dayRow, error) {
 	var d dayRow
-	err := tx.QueryRow(ctx, `select d.id::text, d.status, d.deliver_at, d.items_cents, d.delivery_fee_cents, d.total_cents, o.payment_method
+	err := tx.QueryRow(ctx, `select d.id::text, d.order_id::text, d.status, d.deliver_at, d.items_cents, d.delivery_fee_cents, d.total_cents, o.payment_method
 		from order_days d join orders o on o.id = d.order_id
 		where d.id::text = $1 and o.user_id = $2 for update of d`, dayID, userID).
-		Scan(&d.orderDayID, &d.status, &d.deliverAt, &d.itemsCents, &d.feeCents, &d.totalCents, &d.paymentMethod)
+		Scan(&d.orderDayID, &d.orderID, &d.status, &d.deliverAt, &d.itemsCents, &d.feeCents, &d.totalCents, &d.paymentMethod)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return dayRow{}, ErrNotFound
 	}
@@ -559,10 +559,34 @@ func (s *Service) CancelDay(ctx context.Context, userID, dayID string) (CancelRe
 				return fmt.Errorf("record owed fee: %w", err)
 			}
 		}
+		if err := restoreCarriedFees(ctx, tx, userID, d.orderID); err != nil {
+			return err
+		}
 		res = CancelResult{FeeCents: fee, RefundCents: d.totalCents - fee}
 		return nil
 	})
 	return res, err
+}
+
+// restoreCarriedFees returns owed fees folded into an order to the customer once no live day remains to collect them on.
+func restoreCarriedFees(ctx context.Context, tx pgx.Tx, userID, orderID string) error {
+	var carried int
+	var live bool
+	err := tx.QueryRow(ctx, `select o.owed_applied_cents, exists(select 1 from order_days d where d.order_id = o.id and d.status <> 'cancelled')
+		from orders o where o.id::text = $1 for update`, orderID).Scan(&carried, &live)
+	if err != nil {
+		return fmt.Errorf("check carried fees: %w", err)
+	}
+	if live || carried == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `update orders set owed_applied_cents = 0 where id::text = $1`, orderID); err != nil {
+		return fmt.Errorf("clear carried fees: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `update users set owed_cents = owed_cents + $2 where id = $1`, userID, carried); err != nil {
+		return fmt.Errorf("restore carried fees: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) Review(ctx context.Context, userID, dayID, itemID string, rating int, comment string) error {

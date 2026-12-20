@@ -336,3 +336,29 @@ func TestReviewOnlyAfterDeliveryOnceAndForOrderedItem(t *testing.T) {
 		t.Fatalf("bad rating: err = %v, want ErrInvalid", err)
 	}
 }
+
+func TestCancellingEveryDayRestoresCarriedOwedFee(t *testing.T) {
+	e := setup(t, "3121")
+	ctx := context.Background()
+	first, _ := e.orders.Create(ctx, e.userID, e.req("2026-12-21"))
+	e.now = time.Date(2026, 12, 21, 7, 0, 0, 0, aedt)
+	if _, err := e.orders.CancelDay(ctx, e.userID, first.Days[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	next, err := e.orders.Create(ctx, e.userID, e.req("2026-12-22", "2026-12-23"))
+	if err != nil || next.OwedAppliedCents != 1850 {
+		t.Fatalf("create = %+v, %v", next, err)
+	}
+	if _, err := e.orders.CancelDay(ctx, e.userID, next.Days[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := e.cust.Get(ctx, e.userID); u.OwedCents != 0 {
+		t.Fatalf("owed = %d while a day of the order is still live, want 0", u.OwedCents)
+	}
+	if _, err := e.orders.CancelDay(ctx, e.userID, next.Days[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := e.cust.Get(ctx, e.userID); u.OwedCents != 1850 {
+		t.Fatalf("owed = %d after the whole order was cancelled, want 1850 restored", u.OwedCents)
+	}
+}

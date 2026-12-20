@@ -1,0 +1,142 @@
+// Package kitchen is the chef's view: the per-day queue, prep totals and status flow.
+package kitchen
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+var (
+	ErrNotFound      = errors.New("order day not found")
+	ErrBadTransition = errors.New("status cannot move that way")
+)
+
+var next = map[string]string{
+	"placed":           "accepted",
+	"accepted":         "preparing",
+	"preparing":        "ready",
+	"ready":            "out_for_delivery",
+	"out_for_delivery": "delivered",
+}
+
+type Line struct {
+	Name string `json:"name"`
+	Qty  int    `json:"qty"`
+}
+
+type Card struct {
+	ID             string    `json:"id"`
+	Date           string    `json:"date"`
+	DeliverAt      time.Time `json:"deliver_at"`
+	Status         string    `json:"status"`
+	CustomerName   string    `json:"customer_name"`
+	CustomerEmail  string    `json:"customer_email"`
+	Phone          string    `json:"phone"`
+	Address        string    `json:"address"`
+	Instructions   string    `json:"instructions"`
+	DistanceKm     float64   `json:"distance_km"`
+	PaymentMethod  string    `json:"payment_method"`
+	TotalCents     int       `json:"total_cents"`
+	CollectCents   int       `json:"collect_cents"`
+	CancelFeeCents int       `json:"cancel_fee_cents"`
+	Lines          []Line    `json:"lines"`
+}
+
+type PrepItem struct {
+	Name string `json:"name"`
+	Qty  int    `json:"qty"`
+}
+
+type Service struct{ pool *pgxpool.Pool }
+
+func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
+
+// Queue lists every order for one delivery day. COD cash to collect includes any carried cancellation fees on the order's first live day.
+func (s *Service) Queue(ctx context.Context, day string) ([]Card, error) {
+	rows, err := s.pool.Query(ctx, `select d.id, d.day::text, d.deliver_at, d.status, u.name, u.email, d.phone, d.address_text,
+		d.instructions, d.distance_km, o.payment_method, d.total_cents,
+		case when o.payment_method = 'cod' and d.status <> 'cancelled' then d.total_cents +
+			case when d.day = (select min(x.day) from order_days x where x.order_id = d.order_id and x.status <> 'cancelled')
+			then o.owed_applied_cents else 0 end else 0 end,
+		d.cancel_fee_cents
+		from order_days d join orders o on o.id = d.order_id join users u on u.id = o.user_id
+		where d.day = $1::date
+		order by array_position(array['placed','accepted','preparing','ready','out_for_delivery','delivered','cancelled'], d.status), d.created_at`, day)
+	if err != nil {
+		return nil, fmt.Errorf("load queue: %w", err)
+	}
+	cards, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Card, error) {
+		var c Card
+		err := r.Scan(&c.ID, &c.Date, &c.DeliverAt, &c.Status, &c.CustomerName, &c.CustomerEmail, &c.Phone, &c.Address,
+			&c.Instructions, &c.DistanceKm, &c.PaymentMethod, &c.TotalCents, &c.CollectCents, &c.CancelFeeCents)
+		return c, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read queue: %w", err)
+	}
+	if len(cards) == 0 {
+		return []Card{}, nil
+	}
+	ids := make([]string, len(cards))
+	idx := map[string]int{}
+	for i, c := range cards {
+		ids[i] = c.ID
+		idx[c.ID] = i
+	}
+	lrows, err := s.pool.Query(ctx, `select order_day_id::text, name, qty from order_lines where order_day_id::text = any($1) order by name`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("load queue lines: %w", err)
+	}
+	defer lrows.Close()
+	for lrows.Next() {
+		var id string
+		var l Line
+		if err := lrows.Scan(&id, &l.Name, &l.Qty); err != nil {
+			return nil, fmt.Errorf("scan queue line: %w", err)
+		}
+		cards[idx[id]].Lines = append(cards[idx[id]].Lines, l)
+	}
+	return cards, lrows.Err()
+}
+
+// Prep totals what to cook for a day, excluding cancelled orders.
+func (s *Service) Prep(ctx context.Context, day string) ([]PrepItem, error) {
+	rows, err := s.pool.Query(ctx, `select l.name, sum(l.qty)::int from order_lines l join order_days d on d.id = l.order_day_id
+		where d.day = $1::date and d.status <> 'cancelled' group by l.name order by 2 desc, l.name`, day)
+	if err != nil {
+		return nil, fmt.Errorf("load prep: %w", err)
+	}
+	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[PrepItem])
+	if err != nil {
+		return nil, fmt.Errorf("read prep: %w", err)
+	}
+	if items == nil {
+		items = []PrepItem{}
+	}
+	return items, nil
+}
+
+func (s *Service) Advance(ctx context.Context, dayID, to string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var status string
+		err := tx.QueryRow(ctx, `select status from order_days where id::text = $1 for update`, dayID).Scan(&status)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("lock day: %w", err)
+		}
+		if next[status] != to {
+			return fmt.Errorf("%w: %s to %s", ErrBadTransition, status, to)
+		}
+		if _, err := tx.Exec(ctx, `update order_days set status = $2 where id::text = $1`, dayID, to); err != nil {
+			return fmt.Errorf("advance day: %w", err)
+		}
+		return nil
+	})
+}
