@@ -79,6 +79,14 @@ export default function SettingsPage() {
       <ErrorNote message={err ?? error} />
       {msg && <p role="status" className="rounded-md border border-[#bfe9d2] bg-leaf-soft px-4 py-2.5 text-leaf">{msg}</p>}
       <Card className="space-y-4">
+        <h2 className="text-lg font-semibold">PayID on delivery</h2>
+        <p className="text-sm text-muted">Customers see these details after ordering. PayID is the default when configured. Clear both fields to offer cash only. Changes apply to new orders.</p>
+        <div className="grid gap-3 md:grid-cols-2">
+          <Field label="PayID" hint="Email, Australian mobile or 11-digit ABN"><input className={inputCls} value={cfg.payid} maxLength={254} onChange={e => set({ payid: e.target.value.trim() })} /></Field>
+          <Field label="Registered account name" hint="Exactly as shown by the bank"><input className={inputCls} value={cfg.payid_name} maxLength={100} onChange={e => set({ payid_name: e.target.value })} /></Field>
+        </div>
+      </Card>
+      <Card className="space-y-4">
         <h2 className="text-lg font-semibold">Delivery fee by distance</h2>
         {cfg.delivery_bands.map((b, i) => (
           <div key={i} className="grid grid-cols-2 gap-3 sm:max-w-md">

@@ -26,6 +26,16 @@ function Conversation({ thread }: { thread: Thread }) {
   const { user } = useSession();
   const mine = thread.agent === user?.id;
   const id = thread.thread_id;
+  const [name, setName] = useState("");
+  useEffect(() => {
+    if (!user?.is_admin) return;
+    const ctl = new AbortController();
+    api<{ name: string }>(`/admin/chat/threads/${id}/identity`, { method: "POST", signal: ctl.signal })
+      .then((r) => setName(r.name))
+      .catch(() => {});
+    return () => ctl.abort();
+  }, [id, user?.is_admin]);
+  const customer = name || thread.name || "Customer";
   const chat = useConversation({
     me: "owner",
     key: id,
@@ -34,16 +44,26 @@ function Conversation({ thread }: { thread: Thread }) {
     read: `/admin/chat/threads/${id}/read`,
   });
   return (
-    <ChatPanel
-      readOnly={!mine}
-      me="owner"
-      theirName={thread.name}
-      {...chat}
-      onSend={chat.submit}
-      onRetry={chat.retry}
-      onSeen={mine ? chat.markRead : () => {}}
-      empty="No messages yet."
-    />
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2 text-sm">
+        <span className="text-muted">Customer</span>
+        <strong className="break-all">{customer}</strong>
+        <span className="font-mono text-xs text-muted">#{thread.user_id.slice(0, 8)}</span>
+      </div>
+      <div className="min-h-0 flex-1">
+        <ChatPanel
+          typingPath={mine ? `/admin/chat/threads/${id}/typing` : undefined}
+          readOnly={!mine}
+          me="owner"
+          theirName={customer}
+          {...chat}
+          onSend={chat.submit}
+          onRetry={chat.retry}
+          onSeen={mine ? chat.markRead : () => {}}
+          empty="No messages yet."
+        />
+      </div>
+    </div>
   );
 }
 

@@ -78,6 +78,8 @@ type Line struct {
 }
 
 type Day struct {
+	PaymentReference  string             `json:"payment_reference"`
+	CollectCents      int                `json:"collect_cents"`
 	ID                string             `json:"id"`
 	Date              string             `json:"date"`
 	DeliverAt         time.Time          `json:"deliver_at"`
@@ -96,6 +98,8 @@ type Day struct {
 }
 
 type Order struct {
+	PayID            string    `json:"payid,omitempty"`
+	PayIDName        string    `json:"payid_name,omitempty"`
 	Dietary          string    `json:"dietary"`
 	ID               string    `json:"id"`
 	PaymentMethod    string    `json:"payment_method"`
@@ -253,10 +257,10 @@ func (s *Service) priceOrder(ctx context.Context, q queryer, cfg settings.Config
 	if len([]rune(req.Dietary)) > 500 {
 		return nil, fmt.Errorf("%w: dietary requirements must fit in 500 characters", ErrInvalid)
 	}
-	if req.PaymentMethod != "cod" && req.PaymentMethod != "stripe" {
+	if req.PaymentMethod != "cod" && req.PaymentMethod != "payid" && req.PaymentMethod != "stripe" {
 		return nil, fmt.Errorf("%w: unknown payment method", ErrInvalid)
 	}
-	if req.PaymentMethod == "stripe" && !s.StripeEnabled {
+	if (req.PaymentMethod == "payid" && cfg.PayID == "") || (req.PaymentMethod == "stripe" && !s.StripeEnabled) {
 		return nil, ErrPaymentUnavailable
 	}
 	if len(req.Days) == 0 {
@@ -367,7 +371,7 @@ func (s *Service) Create(ctx context.Context, userID string, req CreateReq) (Ord
 	return s.create(ctx, userID, req, "")
 }
 func (s *Service) Manual(ctx context.Context, userID, actor string, req CreateReq) (Order, error) {
-	if actor == "" || req.PaymentMethod != "cod" || len(req.Days) != 1 || len(req.Days[0].Rewards) != 0 {
+	if actor == "" || (req.PaymentMethod != "cod" && req.PaymentMethod != "payid") || len(req.Days) != 1 || len(req.Days[0].Rewards) != 0 {
 		return Order{}, ErrInvalid
 	}
 	return s.create(ctx, userID, req, actor)
@@ -390,8 +394,12 @@ func (s *Service) create(ctx context.Context, userID string, req CreateReq, acto
 		if err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `insert into orders (user_id, payment_method, owed_applied_cents,dietary,entered_by) values ($1,$2,$3,$4,nullif($5,'')::uuid) returning id`,
-			userID, req.PaymentMethod, p.owedCents, strings.TrimSpace(req.Dietary), actor).Scan(&orderID); err != nil {
+		var recipient, name string
+		if req.PaymentMethod == "payid" {
+			recipient, name = cfg.PayID, cfg.PayIDName
+		}
+		if err := tx.QueryRow(ctx, `insert into orders (user_id, payment_method, owed_applied_cents,dietary,entered_by,payid,payid_name) values ($1,$2,$3,$4,nullif($5,'')::uuid,$6,$7) returning id`,
+			userID, req.PaymentMethod, p.owedCents, strings.TrimSpace(req.Dietary), actor, recipient, name).Scan(&orderID); err != nil {
 			return fmt.Errorf("insert order: %w", err)
 		}
 		if p.owedCents > 0 {
@@ -470,7 +478,7 @@ func (s *Service) list(ctx context.Context, userID, onlyOrder string) ([]Order, 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, `select id, payment_method, owed_applied_cents, created_at,dietary from orders
+	rows, err := s.pool.Query(ctx, `select id, payment_method, owed_applied_cents, created_at,dietary,payid,payid_name from orders
 		where user_id = $1 and ($2 = '' or id::text = $2) order by created_at desc, id`, userID, onlyOrder)
 	if err != nil {
 		return nil, fmt.Errorf("list orders: %w", err)
@@ -480,7 +488,7 @@ func (s *Service) list(ctx context.Context, userID, onlyOrder string) ([]Order, 
 	var ids []string
 	for rows.Next() {
 		var o Order
-		if err := rows.Scan(&o.ID, &o.PaymentMethod, &o.OwedAppliedCents, &o.CreatedAt, &o.Dietary); err != nil {
+		if err := rows.Scan(&o.ID, &o.PaymentMethod, &o.OwedAppliedCents, &o.CreatedAt, &o.Dietary, &o.PayID, &o.PayIDName); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("scan order: %w", err)
 		}
@@ -497,8 +505,8 @@ func (s *Service) list(ctx context.Context, userID, onlyOrder string) ([]Order, 
 	if len(ids) == 0 {
 		return out, nil
 	}
-	drows, err := s.pool.Query(ctx, `select order_id::text, id, day::text, deliver_at, coalesce(deliver_until, deliver_at), status, items_cents, delivery_fee_cents, total_cents, cancel_fee_cents
-		from order_days where order_id::text = any($1) order by day, created_at`, ids)
+	drows, err := s.pool.Query(ctx, `select order_id::text, id, day::text, deliver_at, coalesce(deliver_until, deliver_at), status, items_cents, delivery_fee_cents, total_cents, cancel_fee_cents, p.payment_reference,p.collect_cents
+ from order_days join day_collections p on p.day_id=order_days.id where order_id::text = any($1) order by day, created_at`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("list days: %w", err)
 	}
@@ -511,7 +519,7 @@ func (s *Service) list(ctx context.Context, userID, onlyOrder string) ([]Order, 
 	for drows.Next() {
 		var oid string
 		var d Day
-		if err := drows.Scan(&oid, &d.ID, &d.Date, &d.DeliverAt, &d.DeliverUntil, &d.Status, &d.ItemsCents, &d.DeliveryFeeCents, &d.TotalCents, &d.CancelFeeCents); err != nil {
+		if err := drows.Scan(&oid, &d.ID, &d.Date, &d.DeliverAt, &d.DeliverUntil, &d.Status, &d.ItemsCents, &d.DeliveryFeeCents, &d.TotalCents, &d.CancelFeeCents, &d.PaymentReference, &d.CollectCents); err != nil {
 			drows.Close()
 			return nil, fmt.Errorf("scan day: %w", err)
 		}
@@ -737,7 +745,7 @@ func (s *Service) CancelDay(ctx context.Context, userID, dayID string) (CancelRe
 			d.orderDayID, fee, now); err != nil {
 			return fmt.Errorf("cancel day: %w", err)
 		}
-		if fee > 0 && d.paymentMethod == "cod" {
+		if fee > 0 && (d.paymentMethod == "cod" || d.paymentMethod == "payid") {
 			if _, err := tx.Exec(ctx, `update users set owed_cents = owed_cents + $2 where id = $1`, userID, fee); err != nil {
 				return fmt.Errorf("record owed fee: %w", err)
 			}

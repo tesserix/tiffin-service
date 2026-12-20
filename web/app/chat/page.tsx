@@ -1,6 +1,6 @@
 "use client";
 import { Suspense, useEffect } from "react";
-import { QueueStatus } from "@/components/Notifications";
+import { QueueStatus, useActiveChat } from "@/components/Notifications";
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useConversation } from "@/lib/chat";
@@ -18,6 +18,7 @@ export default function Chat() {
   );
 }
 function CustomerChat() {
+  const active = useActiveChat();
   const date = useSearchParams().get("date") ?? "";
   const request = /^\d{4}-\d{2}-\d{2}$/.test(date) ? `Could you still take an order for ${date}? ` : "";
   const { user, ready } = useSession();
@@ -46,6 +47,7 @@ function CustomerChat() {
       <div className="min-h-0 flex-1 overflow-hidden rounded-lg border border-line bg-white">
         <ChatPanel
           key={user.id + request}
+          typingPath={active ? "/chat/typing" : undefined}
           draft={request}
           me="customer"
           theirName="Mother's Den"

@@ -37,11 +37,13 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       </main>
     );
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 lg:flex-row">
+    <div className="relative mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 lg:flex-row">
       <aside className="lg:w-52 lg:shrink-0">
         <Link href="/admin" className="mb-5 hidden lg:block"><Logo sub={false} /><span className="mt-1 block text-xs text-muted">Kitchen team</span></Link>
-        <NotificationBell staff />
-        <nav className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4 lg:mx-0 lg:flex-col lg:px-0" aria-label="Owner">
+        <div className="absolute right-4 top-4 z-20">
+          <NotificationBell staff />
+        </div>
+        <nav className="no-scrollbar max-lg:mr-12 -mx-4 flex gap-1 overflow-x-auto px-4 lg:mx-0 lg:flex-col lg:px-0" aria-label="Owner">
           {nav.filter((n) => user.is_admin || n.href === "/admin/messages").map((n) => {
             const on = n.href === "/admin" ? path === "/admin" : path.startsWith(n.href);
             return <Link key={n.href} href={n.href} className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${on ? "bg-ink text-white" : "text-muted hover:bg-cream hover:text-ink"}`}>{n.label}</Link>;
@@ -53,7 +55,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
           <button onClick={logout} className="mt-1 hover:text-ink">Sign out</button>
         </div>
       </aside>
-      <main className="min-w-0 flex-1">{children}</main>
+      <main className="min-w-0 flex-1 lg:pr-12">{children}</main>
     </div>
   );
 }

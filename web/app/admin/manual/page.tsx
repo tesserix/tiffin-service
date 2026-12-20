@@ -1,4 +1,5 @@
 "use client";
+import { usePayment } from "@/components/Payment";
 import { Suspense, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { api } from "@/lib/api";
@@ -15,6 +16,7 @@ export default function Manual() {
   );
 }
 function Form() {
+  const { method, picker } = usePayment();
   const router = useRouter();
   const params = useSearchParams();
   const [customer, setCustomer] = useState(params.get("customer") ?? "");
@@ -46,7 +48,7 @@ function Form() {
     setError(null);
     try {
       await api("/admin/customers/" + customer + "/orders", {
-        body: { payment_method: "cod", dietary, days: [{ date, lines }] },
+        body: { payment_method: method, dietary, days: [{ date, lines }] },
       });
       router.push("/admin/queue?date=" + date);
     } catch (e) {
@@ -64,7 +66,7 @@ function Form() {
     >
       <h1 className="text-2xl font-semibold">Add order manually</h1>
       <p>
-        For agreed cash orders only. This overrides the cut-off and meal cap. Delivery and any outstanding fees
+        For agreed orders only. This overrides the cut-off and meal cap. Delivery and any outstanding fees
         still apply.
       </p>
       <Card className="space-y-4">
@@ -127,9 +129,10 @@ function Form() {
             onChange={(e) => setDietary(e.target.value)}
           />
         </Field>
+        {picker}
         <ErrorNote message={error} />
         <Button disabled={busy || !lines.length || !customer} type="submit">
-          Place cash order · {money(items.reduce((n, i) => n + i.price * (qty[i.key] || 0), 0))} plus fees
+          Place {method === "payid" ? "PayID" : "cash"} order · {money(items.reduce((n, i) => n + i.price * (qty[i.key] || 0), 0))} plus fees
         </Button>
       </Card>
     </form>

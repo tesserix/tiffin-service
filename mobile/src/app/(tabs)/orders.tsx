@@ -43,7 +43,7 @@ export default function Orders() {
   if (error) return <Screen><ErrorState message={error} onRetry={load} /></Screen>;
   if (!orders) return <Screen><Loading /></Screen>;
 
-  const rows = orders.flatMap((o) => o.days);
+  const rows = orders.flatMap((o) => o.days.map(day => ({ ...day, order: o })));
   return (
     <Screen>
       <FlatList
@@ -61,6 +61,17 @@ export default function Orders() {
             <View style={[s.row, { marginTop: 4 }]}><Text style={{ color: color.muted }}>Delivery</Text><Text style={{ color: color.muted }}>{money(d.delivery_fee_cents)}</Text></View>
             <View style={[s.row, s.total]}><Text style={{ fontWeight: font.bold, fontSize: 16 }}>{money(d.total_cents)}</Text>
               {d.cancel_fee_cents > 0 && <Text style={{ color: color.danger }}>Cancellation fee {money(d.cancel_fee_cents)}</Text>}</View>
+            {d.status !== "cancelled" && (d.order.payment_method === "payid" ? (
+              <View>
+                <Text>{d.status === "delivered" ? "PayID received" : "PayID due at delivery"} · {money(d.collect_cents)}</Text>
+                {d.status !== "delivered" && <>
+                  {d.order.payid?.endsWith(".test") && <Text style={{ color: color.danger }}>Test only. Do not send money.</Text>}
+                  <Text selectable>{d.order.payid}</Text>
+                  <Text>Verify the account name matches {d.order.payid_name} before paying.</Text>
+                </>}
+                <Text selectable>Reference · {d.payment_reference}</Text>
+              </View>
+            ) : <Text>{d.order.payment_method === "cod" ? "Cash on delivery" : "Card"}</Text>)}
             {d.can_cancel && <Button label="Cancel this day" variant="ghost" onPress={() => cancel(d)} style={{ marginTop: 10 }} />}
             {d.can_cancel && !d.can_modify && <Text style={s.hint}>Changes are locked inside 24 hours. Change these on the website.</Text>}
           </View>

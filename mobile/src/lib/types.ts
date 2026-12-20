@@ -14,12 +14,13 @@ export type Address = { line1: string; suburb: string; postcode: string; instruc
 export type Line = { item_id: string; name: string; unit_price_cents: number; qty: number; reviewed: boolean };
 export type RewardLine = { reward_id: string; name: string; points_cost: number; qty: number };
 export type OrderDay = {
+  collect_cents: number; payment_reference: string;
   id: string; date: string; deliver_at: string; deliver_until: string; status: string; items_cents: number;
   delivery_fee_cents: number; total_cents: number; cancel_fee_cents: number; lines: Line[];
   rewards: RewardLine[]; points_spent: number;
   can_modify: boolean; can_cancel: boolean; cancel_fee_now_cents: number;
 };
-export type Order = { id: string; payment_method: string; owed_applied_cents: number; created_at: string; days: OrderDay[] };
+export type Order = { payid?: string; payid_name?: string; id: string; payment_method: string; owed_applied_cents: number; created_at: string; days: OrderDay[] };
 export type Quote = {
   days: { date: string; items_cents: number; delivery_fee_cents: number; total_cents: number }[];
   owed_cents: number; total_cents: number; distance_km: number;
@@ -29,6 +30,7 @@ export type DayRule = { open: boolean; delivery_start: string; delivery_end: str
 export type LoyaltyTier = { name: string; min_lifetime: number; multiplier_pct: number };
 export type LoyaltyConfig = { enabled: boolean; points_per_dollar: number; point_value_cents: number; tiers: LoyaltyTier[] };
 export type PublicConfig = {
+  payid_enabled: boolean;
   timezone: string; today: string; currency: string; stripe_enabled: boolean; paused: boolean;
   schedule: DayRule[]; loyalty: LoyaltyConfig;
   delivery_bands: { max_km: number; cents: number }[];

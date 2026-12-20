@@ -208,12 +208,17 @@ func (s *Server) adminPrep(c *gin.Context) {
 
 func (s *Server) adminAdvance(c *gin.Context) {
 	var in struct {
-		Status string `json:"status"`
+		Status        string `json:"status"`
+		PayIDReceived bool   `json:"payid_received"`
 	}
 	if !bind(c, &in) {
 		return
 	}
-	if err := s.Kitchen.Advance(c.Request.Context(), c.Param("id"), in.Status); err != nil {
+	verifier := ""
+	if in.PayIDReceived {
+		verifier = claims(c).Sub
+	}
+	if err := s.Kitchen.AdvanceWithReceipt(c.Request.Context(), c.Param("id"), in.Status, verifier); err != nil {
 		s.fail(c, err)
 		return
 	}

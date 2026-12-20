@@ -212,3 +212,36 @@ func (s *Server) seen(staff bool) gin.HandlerFunc {
 		c.Status(204)
 	}
 }
+
+func (s *Server) chatTyping(c *gin.Context) {
+	var in struct {
+		Typing *bool `json:"typing" binding:"required"`
+	}
+	if c.Request.Method == http.MethodPost {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 256)
+		if !bind(c, &in) {
+			return
+		}
+	}
+	typing, err := s.Chat.Typing(c.Request.Context(), claims(c).Sub, c.Param("id"), in.Typing)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	if in.Typing != nil {
+		c.Status(204)
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	c.JSON(200, gin.H{"typing": typing})
+}
+
+func (s *Server) adminChatIdentity(c *gin.Context) {
+	name, err := s.Chat.CustomerName(c.Request.Context(), c.Param("id"), claims(c).Sub)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	c.JSON(200, gin.H{"name": name})
+}

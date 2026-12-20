@@ -86,6 +86,8 @@ def check(browser):
     alex.get_by_role("spinbutton").first.fill("2")
     note = "Peanut allergy " + RUN
     alex.locator("textarea").fill(note)
+    expect(alex.get_by_role("radio", name="PayID")).to_be_checked()
+    alex.get_by_role("radio", name="Cash").check()
     alex.get_by_text("Place cash order").click()
     expect(alex.get_by_text(note)).to_be_visible()
     mia.get_by_role("button", name=re.compile("Notifications, [1-9]")).click()
@@ -98,8 +100,10 @@ def check(browser):
     ben.get_by_role("link", name=re.compile("Cart,")).click()
     note = "Dairy free " + RUN
     ben.locator("textarea").fill(note)
+    expect(ben.get_by_role("radio", name="PayID")).to_be_checked()
     ben.get_by_text("Place order ·").click()
     expect(ben.get_by_text(note)).to_be_visible()
+    expect(ben.get_by_text("PayID ·", exact=False).first).to_be_visible()
     alex.get_by_role("button", name=re.compile("Notifications, [1-9]")).click()
     expect(alex.get_by_text("Order placed ·").first).to_contain_text(opened["date"])
     alex.get_by_text("Order placed ·").first.click()

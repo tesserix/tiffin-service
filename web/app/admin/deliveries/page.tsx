@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { Collection, advanceOrder } from "@/components/Payment";
 import { api } from "@/lib/api";
 import { addDays, longDay, money, statusLabel, timeAt } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
@@ -58,10 +59,10 @@ export default function Deliveries() {
         {done ? "" : s.located ? <>{s.leg_km.toFixed(1)} km<span className="block text-muted">{s.cum_km.toFixed(1)} km total</span></> : <span className="text-muted">No location</span>}
       </td>
       <td className="hidden py-3 pr-4 text-sm tabular-nums sm:table-cell">{done ? "" : <>{timeAt(s.eta_at, tz)}{s.late && <span className="block text-chili">After window</span>}</>}</td>
-      <td className="py-3 pr-4 text-sm">{s.collect_cents > 0 ? `${money(s.collect_cents)} cash` : "Paid"}</td>
+      <td className="py-3 pr-4 text-sm"><Collection card={s} /></td>
       <td className="py-3 text-right"><span className="inline-flex flex-col items-end gap-1.5">
         <Chip tone={statusTone(s.status)}>{statusLabel[s.status]}</Chip>
-        {!done && next[s.status] && <Button size="sm" variant={s.status === "out_for_delivery" ? "primary" : "ghost"} onClick={() => act(() => api(`/admin/queue/${s.id}/status`, { body: { status: next[s.status] } }))}>{verb[next[s.status]]}</Button>}
+        {!done && next[s.status] && <Button size="sm" variant={s.status === "out_for_delivery" ? "primary" : "ghost"} onClick={() => act(() => advanceOrder(s, next[s.status]))}>{verb[next[s.status]]}</Button>}
       </span></td>
     </tr>
   );

@@ -14,6 +14,7 @@ type FinanceDay struct {
 
 // Finance is a money view of one date range. Sales count delivered days only; cash to collect covers every live COD day, past or upcoming.
 type Finance struct {
+	PayIDToCollectCents  int          `json:"payid_to_collect_cents"`
 	From                 string       `json:"from"`
 	To                   string       `json:"to"`
 	DeliveredDays        int          `json:"delivered_days"`
@@ -48,8 +49,10 @@ func (s *Service) Finance(ctx context.Context, from, to string, pointValueCents 
 	if err != nil {
 		return Finance{}, fmt.Errorf("sum sales: %w", err)
 	}
-	err = s.pool.QueryRow(ctx, `select coalesce(sum(d.total_cents), 0)::int from order_days d join orders o on o.id = d.order_id
-		where o.payment_method = 'cod' and d.status in ('placed','accepted','preparing','ready','out_for_delivery')`).Scan(&f.CashToCollectCents)
+	err = s.pool.QueryRow(ctx, `select coalesce(sum(p.collect_cents) filter(where p.payment_method='cod'),0)::int,
+ coalesce(sum(p.collect_cents) filter(where p.payment_method='payid'),0)::int
+ from day_collections p join order_days d on p.day_id=d.id
+ where d.status in ('placed','accepted','preparing','ready','out_for_delivery')`).Scan(&f.CashToCollectCents, &f.PayIDToCollectCents)
 	if err != nil {
 		return Finance{}, fmt.Errorf("sum cash to collect: %w", err)
 	}

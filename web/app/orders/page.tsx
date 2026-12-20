@@ -1,4 +1,5 @@
 "use client";
+import { PayIDDetails } from "@/components/Payment";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
@@ -134,7 +135,7 @@ function Orders() {
       <div className="mt-6 space-y-5">
         {orders?.map((o) => (
           <section key={o.id} aria-label={`Order placed ${new Date(o.created_at).toLocaleDateString("en-AU")}`}>
-            <p className="mb-2 text-sm text-muted">Placed {new Date(o.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · Cash on delivery</p>
+            <p className="mb-2 text-sm text-muted">Placed {new Date(o.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · {o.payment_method === "payid" ? "PayID on delivery" : o.payment_method === "cod" ? "Cash on delivery" : "Card"}</p>
             <div className="space-y-3">
               {o.dietary&&<p className="mb-2 break-words text-sm">Allergies &amp; dietary requirements · {o.dietary}</p>}
               {o.days.map((d) => (
@@ -156,6 +157,7 @@ function Orders() {
                       {d.status === "delivered" && d.lines.some((l) => !l.reviewed) && <Button size="sm" variant="soft" onClick={() => setDialog({ kind: "review", day: d })}>Rate meal</Button>}
                     </span>
                   </div>
+                  <PayIDDetails order={o} day={d} />
                   {d.can_cancel && !d.can_modify && d.status !== "cancelled" && <p className="mt-2 text-xs text-muted">Changes are locked inside {config ? Math.round(config.free_lead_minutes / 60) : 24} hours. You can still cancel{d.cancel_fee_now_cents > 0 ? ` for ${money(d.cancel_fee_now_cents)}` : ""}.</p>}
                 </Card>
               ))}

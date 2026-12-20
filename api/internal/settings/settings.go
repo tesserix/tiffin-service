@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -47,6 +50,8 @@ type Loyalty struct {
 }
 
 type Config struct {
+	PayID             string        `json:"payid"`
+	PayIDName         string        `json:"payid_name"`
 	Timezone          string        `json:"timezone"`
 	Schedule          [7]DayRule    `json:"schedule"`
 	MaxMealsPerDay    int           `json:"max_meals_per_day"`
@@ -169,7 +174,14 @@ func (c Config) Today(now time.Time) (string, error) {
 	return now.In(loc).Format("2006-01-02"), nil
 }
 
+var payIDPattern = regexp.MustCompile(`^([a-zA-Z0-9._%+\-]+@[a-zA-Z0-9\-]+(\.[a-zA-Z0-9\-]+)+|(0|\+61)4[0-9]{8}|[0-9]{11})$`)
+
 func (c Config) Validate() error {
+	if c.PayID != "" || c.PayIDName != "" {
+		if len(c.PayID) > 254 || !payIDPattern.MatchString(c.PayID) || strings.TrimSpace(c.PayIDName) == "" || len([]rune(c.PayIDName)) > 100 || strings.IndexFunc(c.PayIDName, unicode.IsControl) >= 0 {
+			return errors.New("enter a PayID email, Australian mobile or 11-digit ABN and the registered account name, or clear both fields")
+		}
+	}
 	if _, err := c.Location(); err != nil {
 		return err
 	}

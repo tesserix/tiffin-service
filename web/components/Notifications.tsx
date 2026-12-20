@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { Bell } from "lucide-react";
+import { useChime } from "@/lib/useChime";
+import { Bell, Volume2, VolumeX } from "lucide-react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api";
@@ -45,6 +46,9 @@ export function Notifications({ children }: { children: ReactNode }) {
   }, [path, key]);
   return <Context.Provider value={result?.key === key ? result.feed : null}>{children}</Context.Provider>;
 }
+export function useActiveChat() {
+  return useContext(Context)?.state === "active";
+}
 export function QueueStatus() {
   const feed = useContext(Context);
   if (!feed?.state || feed.state === "idle") return null;
@@ -53,7 +57,7 @@ export function QueueStatus() {
       {feed.state === "waiting"
         ? `Queue position ${feed.position} · ${feed.waiting - 1} waiting ahead · ${feed.position - feed.waiting} in service`
         : feed.state === "active"
-          ? "Connected to the kitchen"
+          ? "Connected to the kitchen. Reply within 30 minutes of a kitchen message to keep this chat open."
           : "Chat ended. Send a new message to rejoin the queue."}
     </p>
   );
@@ -63,6 +67,7 @@ export function NotificationBell({ staff = false }: { staff?: boolean }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState(false);
   const events = feed?.events ?? [];
+  const sound = useChime(feed ? (events[0]?.id ?? 0) : undefined);
   const unread = events.filter((e) => !e.seen);
   async function mark(ids: number[]) {
     setError(false);
@@ -88,7 +93,7 @@ export function NotificationBell({ staff = false }: { staff?: boolean }) {
           </span>
         )}
       </PopoverTrigger>
-      <PopoverContent align={staff ? "start" : "end"} collisionPadding={10} className="w-80 max-w-[95vw]">
+      <PopoverContent align="end" collisionPadding={10} className="w-80 max-w-[95vw]">
         <div className="flex items-center justify-between">
           <h2 className="font-semibold">Notifications</h2>
           {!!unread.length && (
@@ -97,6 +102,15 @@ export function NotificationBell({ staff = false }: { staff?: boolean }) {
             </button>
           )}
         </div>
+        <button
+          type="button"
+          aria-pressed={sound.enabled}
+          onClick={sound.toggle}
+          className="mt-2 inline-flex items-center gap-2 rounded-md bg-cream px-2 py-1 text-sm"
+        >
+          {sound.enabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+          {sound.enabled ? "Sound on" : "Sound off"}
+        </button>
         {error && <p role="alert">Could not mark as read. Try again.</p>}
         <ul className="mt-2 max-h-[55vh] divide-y divide-line overflow-auto">
           {events.map((e) => {

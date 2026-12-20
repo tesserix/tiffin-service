@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { useTyping } from "@/lib/useTyping";
 import type { Row } from "@/lib/chat";
 import { Button } from "@/components/ui";
 
@@ -10,6 +11,7 @@ const dayHeading = (iso: string) =>
   new Date(iso).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
 
 type Props = {
+  typingPath?: string;
   draft?: string;
   readOnly?: boolean;
   me: "customer" | "owner";
@@ -24,6 +26,7 @@ type Props = {
 };
 
 export function ChatPanel({
+  typingPath,
   draft = "",
   readOnly = false,
   me,
@@ -36,6 +39,7 @@ export function ChatPanel({
   onSeen,
   empty,
 }: Props) {
+  const { typing, publish } = useTyping(typingPath);
   const [text, setText] = useState(draft);
   const end = useRef<HTMLDivElement>(null);
   const lastSeq = rows.filter((r) => r.local === undefined).at(-1)?.seq ?? 0;
@@ -53,6 +57,7 @@ export function ChatPanel({
   const send = () => {
     const body = text.trim();
     if (!body || body.length > MAX) return;
+    publish(false);
     onSend(body);
     setText("");
   };
@@ -108,6 +113,11 @@ export function ChatPanel({
           {error}
         </p>
       )}
+      {typing && (
+        <p role="status" className="px-4 py-1 text-sm italic text-muted">
+          {theirName} is typing…
+        </p>
+      )}
       {!readOnly && (
         <form
           className="flex items-end gap-2 border-t border-line p-3"
@@ -122,7 +132,11 @@ export function ChatPanel({
             value={text}
             maxLength={MAX}
             placeholder="Write a message"
-            onChange={(e) => setText(e.target.value)}
+            onBlur={() => publish(false)}
+            onChange={(e) => {
+              setText(e.target.value);
+              publish(!!e.target.value.trim());
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();

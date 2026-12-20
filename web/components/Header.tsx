@@ -20,12 +20,11 @@ export function Header() {
         </Link>
         <Link
           href={user ? "/checkout" : "/login"}
-          className="ml-2 hidden rounded-md border border-line px-1.5 sm:px-3 py-1.5 text-sm text-muted hover:bg-cream sm:block"
+          className="ml-2 hidden rounded-md border border-line px-1.5 sm:px-3 py-1.5 text-sm text-muted hover:bg-cream lg:block"
         >
           {address ? `Delivering to ${address.suburb} ${address.postcode}` : "Add delivery address"}
         </Link>
-        <nav className="ml-auto flex items-center gap-1 text-sm font-medium">
-          {user && <NotificationBell />}
+        <nav className="ml-auto flex items-center gap-1 text-sm font-medium max-sm:w-full max-sm:justify-between">
           {user && (
             <Link
               href="/rewards"
@@ -82,6 +81,11 @@ export function Header() {
             <span className="tabular-nums">{meals}</span>
           </Link>
         </nav>
+        {user && (
+          <div className="absolute right-3 top-2.5 sm:static">
+            <NotificationBell />
+          </div>
+        )}
       </div>
     </header>
   );

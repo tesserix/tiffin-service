@@ -110,9 +110,24 @@ func run(log *slog.Logger) error {
 	if err := loy.Backfill(ctx); err != nil {
 		return err
 	}
+	chats := chat.NewService(pool)
+	go func() {
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for {
+			if err := chats.Expire(ctx, time.Now()); err != nil && ctx.Err() == nil {
+				log.Error("expire chats", "err", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
 	handler := httpapi.New(httpapi.Deps{
 		Menu: menuSvc, Customers: cust, Orders: orders.NewService(pool, st, time.Now), Kitchen: kit, Availability: availability.NewService(pool, time.Now), Loyalty: loy,
-		Delivery: delivery.NewService(pool, st, kit, time.Now), Chat: chat.NewService(pool),
+		Delivery: delivery.NewService(pool, st, kit, time.Now), Chat: chats,
 		Analytics: analytics.NewService(pool), Secrets: secrets.NewStore(pool, box), Settings: st, Photos: photos,
 		Signer: signer, DevAuth: true, Now: time.Now, Log: log,
 	})

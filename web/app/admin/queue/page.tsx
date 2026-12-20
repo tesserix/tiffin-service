@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { Collection, advanceOrder } from "@/components/Payment";
 import { api } from "@/lib/api";
 import { addDays, longDay, money, statusLabel } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
@@ -39,10 +40,10 @@ function Kitchen({ initial }: { initial: string | null }) {
   }, [day, reloadQ, reloadP]);
   if (!config) return <Loading />;
 
-  const advance = async (id: string, to: string) => {
+  const advance = async (card: KCard, to: string) => {
     setActionError(null);
     try {
-      await api(`/admin/queue/${id}/status`, { body: { status: to } });
+      await advanceOrder(card, to);
       reloadQ();
     } catch (e) {
       setActionError((e as Error).message);
@@ -59,7 +60,7 @@ function Kitchen({ initial }: { initial: string | null }) {
   };
   const live = (queue.data?.cards ?? []).filter((c) => c.status !== "cancelled");
   const cancelled = (queue.data?.cards ?? []).filter((c) => c.status === "cancelled");
-  const cash = live.reduce((s, c) => s + c.collect_cents, 0);
+  const pending = (method: string) => live.filter(c => c.status !== "delivered" && c.payment_method === method).reduce((s, c) => s + c.collect_cents, 0);
 
   return (
     <div className="space-y-5">
@@ -82,7 +83,7 @@ function Kitchen({ initial }: { initial: string | null }) {
           {prep.data?.items.length ? (
             <ul className="mt-2 space-y-1">{prep.data.items.map((p) => <li key={p.name} className="flex justify-between"><span>{p.name}</span><strong className="tabular-nums">{p.qty}</strong></li>)}</ul>
           ) : <p className="mt-2 text-sm text-muted">Nothing to cook for this day.</p>}
-          <p className="mt-4 border-t border-brand/20 pt-3 text-sm text-muted">{live.length} deliveries · {money(cash)} cash to collect</p>
+          <p className="mt-4 border-t border-brand/20 pt-3 text-sm text-muted">{live.length} deliveries · {money(pending("cod"))} cash · {money(pending("payid"))} PayID to collect</p>
         </Card>
 
         <div className="space-y-3">
@@ -109,8 +110,8 @@ function Kitchen({ initial }: { initial: string | null }) {
                   <button type="button" onClick={() => reveal(c.id)} className="font-semibold underline">Show contact &amp; address</button></p>
               )}
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
-                <span className="text-sm">{c.collect_cents > 0 ? <>Collect <strong>{money(c.collect_cents)}</strong> cash</> : <span className="text-muted">Paid online</span>}</span>
-                {next[c.status] && <Button size="sm" onClick={() => advance(c.id, next[c.status])}>{verb[next[c.status]]}</Button>}
+                <span className="text-sm"><Collection card={c} /></span>
+                {next[c.status] && <Button size="sm" onClick={() => advance(c, next[c.status])}>{verb[next[c.status]]}</Button>}
               </div>
             </Card>
           ))}

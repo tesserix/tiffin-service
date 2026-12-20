@@ -14,4 +14,7 @@ insert into addresses(user_id,line1,suburb,postcode,lat,lng,distance_km)
  on conflict(user_id) do nothing;
 insert into admin_emails values ('admin1@example.test'),('admin2@example.test') on conflict do nothing;
 insert into chef_emails values ('chef@example.test') on conflict do nothing;
+-- Reserved test address only. Preserve existing settings, including a disabled PayID.
+update settings set value=value || '{"payid":"kitchen@example.test","payid_name":"Demo Kitchen (test only)"}'::jsonb
+where key='config' and not (value ? 'payid');
 commit;

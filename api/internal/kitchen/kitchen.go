@@ -35,21 +35,22 @@ type Line struct {
 }
 
 type Card struct {
-	Dietary        string    `json:"dietary,omitempty"`
-	ID             string    `json:"id"`
-	Date           string    `json:"date"`
-	DeliverAt      time.Time `json:"deliver_at"`
-	Status         string    `json:"status"`
-	CustomerName   string    `json:"customer_name"`
-	PhoneMasked    string    `json:"phone_masked"`
-	Area           string    `json:"area"`
-	HasNotes       bool      `json:"has_notes"`
-	DistanceKm     float64   `json:"distance_km"`
-	PaymentMethod  string    `json:"payment_method"`
-	TotalCents     int       `json:"total_cents"`
-	CollectCents   int       `json:"collect_cents"`
-	CancelFeeCents int       `json:"cancel_fee_cents"`
-	Lines          []Line    `json:"lines"`
+	PaymentReference string    `json:"payment_reference"`
+	Dietary          string    `json:"dietary,omitempty"`
+	ID               string    `json:"id"`
+	Date             string    `json:"date"`
+	DeliverAt        time.Time `json:"deliver_at"`
+	Status           string    `json:"status"`
+	CustomerName     string    `json:"customer_name"`
+	PhoneMasked      string    `json:"phone_masked"`
+	Area             string    `json:"area"`
+	HasNotes         bool      `json:"has_notes"`
+	DistanceKm       float64   `json:"distance_km"`
+	PaymentMethod    string    `json:"payment_method"`
+	TotalCents       int       `json:"total_cents"`
+	CollectCents     int       `json:"collect_cents"`
+	CancelFeeCents   int       `json:"cancel_fee_cents"`
+	Lines            []Line    `json:"lines"`
 }
 
 type PrepItem struct {
@@ -70,11 +71,9 @@ func NewService(pool *pgxpool.Pool, st *settings.Store) *Service {
 func (s *Service) Queue(ctx context.Context, day string) ([]Card, error) {
 	rows, err := s.pool.Query(ctx, `select d.id, d.day::text, d.deliver_at, d.status, u.name, d.phone, d.address_text,
 		d.instructions <> '', d.distance_km, o.payment_method, d.total_cents,
-		case when o.payment_method = 'cod' and d.status <> 'cancelled' then d.total_cents +
-			case when d.day = (select min(x.day) from order_days x where x.order_id = d.order_id and x.status <> 'cancelled')
-			then o.owed_applied_cents else 0 end else 0 end,
-		d.cancel_fee_cents,o.dietary
-		from order_days d join orders o on o.id = d.order_id join users u on u.id = o.user_id
+		p.collect_cents,p.payment_reference,
+        d.cancel_fee_cents,o.dietary
+		from order_days d join day_collections p on p.day_id=d.id join orders o on o.id = d.order_id join users u on u.id = o.user_id
 		where d.day = $1::date
 		order by array_position(array['placed','accepted','preparing','ready','out_for_delivery','delivered','cancelled'], d.status), d.created_at`, day)
 	if err != nil {
@@ -84,7 +83,7 @@ func (s *Service) Queue(ctx context.Context, day string) ([]Card, error) {
 		var c Card
 		var phone, address string
 		err := r.Scan(&c.ID, &c.Date, &c.DeliverAt, &c.Status, &c.CustomerName, &phone, &address,
-			&c.HasNotes, &c.DistanceKm, &c.PaymentMethod, &c.TotalCents, &c.CollectCents, &c.CancelFeeCents, &c.Dietary)
+			&c.HasNotes, &c.DistanceKm, &c.PaymentMethod, &c.TotalCents, &c.CollectCents, &c.PaymentReference, &c.CancelFeeCents, &c.Dietary)
 		c.CustomerName, c.PhoneMasked, c.Area = pii.ShortName(c.CustomerName), pii.MaskPhone(phone), areaOf(address)
 		return c, err
 	})
@@ -135,13 +134,17 @@ func (s *Service) Prep(ctx context.Context, day string) ([]PrepItem, error) {
 
 // Advance moves a day one step; reaching delivered fulfils the order and credits loyalty points once.
 func (s *Service) Advance(ctx context.Context, dayID, to string) error {
+	return s.AdvanceWithReceipt(ctx, dayID, to, "")
+}
+
+func (s *Service) AdvanceWithReceipt(ctx context.Context, dayID, to, verifier string) error {
 	cfg, err := s.settings.Get(ctx)
 	if err != nil {
 		return err
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var status string
-		err := tx.QueryRow(ctx, `select status from order_days where id::text = $1 for update`, dayID).Scan(&status)
+		var status, method string
+		err := tx.QueryRow(ctx, `select d.status,o.payment_method from order_days d join orders o on o.id=d.order_id where d.id::text=$1 for update of d`, dayID).Scan(&status, &method)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -151,7 +154,15 @@ func (s *Service) Advance(ctx context.Context, dayID, to string) error {
 		if next[status] != to {
 			return fmt.Errorf("%w: %s to %s", ErrBadTransition, status, to)
 		}
-		if _, err := tx.Exec(ctx, `update order_days set status = $2 where id::text = $1`, dayID, to); err != nil {
+		if to == "delivered" && method == "payid" {
+			if verifier == "" {
+				return fmt.Errorf("%w: verify the PayID receipt before marking delivered", ErrBadTransition)
+			}
+		} else {
+			verifier = ""
+		}
+		if _, err := tx.Exec(ctx, `update order_days set status = $2,payid_received_by=nullif($3,'')::uuid,
+ payid_received_at=case when $3<>'' then now() end where id::text = $1`, dayID, to, verifier); err != nil {
 			return fmt.Errorf("advance day: %w", err)
 		}
 		if to == "delivered" {

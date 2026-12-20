@@ -1,4 +1,5 @@
 "use client";
+import { usePayment } from "@/components/Payment";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -31,7 +32,8 @@ export default function Checkout() {
   }
 
   const lines = useMemo(() => cartLines(cart, rewardCart), [cart, rewardCart]);
-  const body = useMemo(() => ({ payment_method: "cod", days: lines }), [lines]);
+  const { method, picker } = usePayment();
+  const body = useMemo(() => ({ payment_method: method, days: lines }), [lines, method]);
   const profileReady = !!user && user.phone !== "" && user.has_address;
 
   useEffect(() => {
@@ -151,7 +153,7 @@ export default function Checkout() {
                     <div className="flex justify-between"><dt className="text-muted">Points you will earn</dt><dd>{pointsLabel(quote.points_earn)}</dd></div>
                   </dl>
                 )}
-                <p className="mt-3 rounded-md bg-cream px-3 py-2 text-sm text-muted">Pay cash on delivery. Card payments are coming soon.</p>
+                {picker}
                 <Button className="mt-4 w-full" disabled={busy} onClick={place}>{busy ? "Placing order…" : `Place order · ${money(quote.total_cents)}`}</Button>
               </Card>
             )}

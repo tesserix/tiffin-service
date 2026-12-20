@@ -87,7 +87,9 @@ func (s *Service) Run(ctx context.Context, day string) (Run, error) {
 			byID[c.ID] = c
 			p, ok := points[c.ID]
 			inputs = append(inputs, StopInput{ID: c.ID, Point: p, Located: ok})
-			run.RemainingCashCents += c.CollectCents
+			if c.PaymentMethod == "cod" {
+				run.RemainingCashCents += c.CollectCents
+			}
 		}
 	}
 	leave := start

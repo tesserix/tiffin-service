@@ -31,7 +31,8 @@ export default function FinancePage() {
       <ErrorNote message={error} />
       {!data ? <Loading /> : (
         <>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Card className="p-4"><p className="text-sm text-muted">PayID still to collect</p><p className="mt-1 text-2xl font-semibold tabular-nums">{money(data.payid_to_collect_cents)}</p><p className="text-xs text-muted">Verify bank receipts at delivery</p></Card>
             <Card className="p-4"><p className="text-sm text-muted">Sales</p><p className="mt-1 text-2xl font-semibold tabular-nums">{money(data.sales_cents)}</p><p className="text-xs text-muted">{data.delivered_days} delivered meal days</p></Card>
             <Card className="p-4"><p className="text-sm text-muted">Cash still to collect</p><p className="mt-1 text-2xl font-semibold tabular-nums">{money(data.cash_to_collect_cents)}</p><p className="text-xs text-muted">Cash on delivery, orders not yet delivered</p></Card>
             <Card className="p-4"><p className="text-sm text-muted">Points owed to customers</p><p className="mt-1 text-2xl font-semibold tabular-nums">{money(data.points_liability_cents)}</p><p className="text-xs text-muted">{pointsLabel(data.points_outstanding)} outstanding</p></Card>

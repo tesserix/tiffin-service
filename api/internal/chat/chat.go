@@ -263,3 +263,20 @@ func (s *Service) Inbox(ctx context.Context, since int64, wait time.Duration) (I
 		return in, since == 0 || in.Token != since, err
 	})
 }
+
+// CustomerName records owner access without exposing contact details or email-based login names.
+func (s *Service) CustomerName(ctx context.Context, threadID, actor string) (string, error) {
+	var name string
+	err := s.pool.QueryRow(ctx, `with customer as (
+ select u.id,u.name from users u join chat_threads t on t.user_id=u.id where t.id::text=$1
+ ), audit as (
+ insert into pii_access(admin_user_id,subject_kind,subject_id) select $2,'customer',id from customer returning subject_id
+ ) select name from customer join audit on id=subject_id`, threadID, actor).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if strings.Contains(name, "@") {
+		name = ""
+	}
+	return name, err
+}

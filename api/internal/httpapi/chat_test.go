@@ -152,3 +152,30 @@ func TestQueueAndNotifications(t *testing.T) {
 		t.Fatal(n)
 	}
 }
+
+func TestTypingOnlyBetweenAssignedParticipants(t *testing.T) {
+	a := newApp(t, true)
+	u, other, owner := a.login("customer@example.test"), a.login("other@example.test"), a.login("samyak.rout@gmail.com")
+	a.must("POST", "/api/v1/chat/messages", u, map[string]any{"client_msg_id": "message01", "body": "hello"}, 201)
+	id := a.must("GET", "/api/v1/chat", u, nil, 200)["thread_id"].(string)
+	team := "/api/v1/admin/chat/threads/" + id
+	mine := "/api/v1/chat/typing"
+	a.must("POST", team+"/accept", owner, map[string]any{"ticket": 1}, 204)
+	typing := func(path, user string, on bool) { a.must("POST", path, user, map[string]bool{"typing": on}, 204) }
+	check := func(path, user string, on bool) {
+		if got := a.must("GET", path, user, nil, 200)["typing"]; got != on {
+			t.Fatalf("typing=%v want %v", got, on)
+		}
+	}
+	typing(mine, u, true)
+	check(team+"/typing", owner, true)
+	check(mine, u, false)
+	check(mine, other, false)
+	typing(team+"/typing", owner, true)
+	check(mine, u, true)
+	typing(mine, u, false)
+	check(team+"/typing", owner, false)
+	a.must("POST", team+"/messages", owner, map[string]any{"client_msg_id": "message02", "body": "reply"}, 201)
+	check(mine, u, false)
+	a.must("GET", team+"/typing", other, nil, 403)
+}

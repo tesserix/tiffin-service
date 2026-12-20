@@ -44,7 +44,7 @@ func (s *Server) publicConfig(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"timezone": cfg.Timezone, "today": today, "schedule": cfg.Schedule, "paused": cfg.PauseOrders,
 		"delivery_bands": cfg.Bands, "cancellation_tiers": cfg.Tiers, "free_lead_minutes": cfg.FreeLeadMinutes,
-		"loyalty": cfg.Loyalty, "stripe_enabled": s.Orders.StripeEnabled, "currency": "AUD",
+		"loyalty": cfg.Loyalty, "payid_enabled": cfg.PayID != "", "stripe_enabled": s.Orders.StripeEnabled, "currency": "AUD",
 	})
 }
 

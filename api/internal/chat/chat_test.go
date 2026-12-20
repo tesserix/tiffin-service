@@ -349,3 +349,44 @@ func TestCompetingAgentsAndReopenedThread(t *testing.T) {
 		t.Fatal(ms, err)
 	}
 }
+
+func TestOnlyUnansweredKitchenMessagesExpire(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	send := func(i int, role, user string) chat.Message {
+		m, _, err := f.svc.Send(ctx, f.ashaT, user, role, mid(i), "hello")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	state := func(at time.Time, want string) {
+		if err := f.svc.Expire(ctx, at); err != nil {
+			t.Fatal(err)
+		}
+		feed, err := f.svc.Feed(ctx, f.asha, false)
+		if err != nil || feed.State != want {
+			t.Fatalf("got %s want %s: %v", feed.State, want, err)
+		}
+	}
+	first := send(1, chat.Customer, f.asha)
+	state(first.CreatedAt.Add(time.Hour), "waiting")
+	if err := f.svc.Transition(ctx, f.ashaT, f.owner, first.Seq, true); err != nil {
+		t.Fatal(err)
+	}
+	state(first.CreatedAt.Add(time.Hour), "active")
+	send(2, chat.Owner, f.owner)
+	reply := send(3, chat.Customer, f.asha)
+	state(reply.CreatedAt.Add(time.Hour), "active")
+	question := send(4, chat.Owner, f.owner)
+	send(5, chat.Owner, f.owner)
+	state(question.CreatedAt.Add(30*time.Minute-time.Microsecond), "active")
+	state(question.CreatedAt.Add(30*time.Minute), "ended")
+	state(question.CreatedAt.Add(time.Hour), "ended")
+	send(6, chat.Customer, f.asha)
+	state(question.CreatedAt.Add(time.Hour), "waiting")
+	ms, err := f.svc.Messages(ctx, f.ashaT, 0, 0)
+	if err != nil || len(ms) != 6 {
+		t.Fatal(ms, err)
+	}
+}

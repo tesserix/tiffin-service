@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button, Empty, Loading, Stepper } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -19,7 +19,9 @@ export default function Checkout() {
   const [busy, setBusy] = useState(false);
 
   const lines = useMemo(() => Object.entries(cart).sort(([a], [b]) => a.localeCompare(b)).map(([date, items]) => ({ date, lines: Object.entries(items).map(([item_id, qty]) => ({ item_id, qty })) })), [cart]);
-  const body = useMemo(() => ({ payment_method: "cod", days: lines }), [lines]);
+  const [cash, setCash] = useState(false);
+  const method = config?.payid_enabled && !cash ? "payid" : "cod";
+  const body = useMemo(() => ({ payment_method: method, days: lines }), [lines, method]);
   const profileReady = !!user && user.phone !== "" && user.has_address;
 
   useEffect(() => { api<{ days: MenuDay[] }>("/menu").then((r) => setDays(r.days)).catch((e: Error) => setError(e.message)); }, []);
@@ -83,7 +85,16 @@ export default function Checkout() {
             <View style={s.row}><Text style={{ color: color.muted }}>Delivery ({quote.distance_km.toFixed(1)} km × {quote.days.length})</Text><Text>{money(quote.days.reduce((t, d) => t + d.delivery_fee_cents, 0))}</Text></View>
             {quote.owed_cents > 0 && <View style={s.row}><Text style={{ color: color.muted }}>Earlier cancellation fees</Text><Text>{money(quote.owed_cents)}</Text></View>}
             <View style={[s.row, { borderTopWidth: 1, borderTopColor: color.line, paddingTop: 10, marginTop: 6 }]}><Text style={{ fontSize: 18, fontWeight: font.bold }}>Total</Text><Text style={{ fontSize: 18, fontWeight: font.bold }}>{money(quote.total_cents)}</Text></View>
-            <Text style={s.note}>Pay cash on delivery. Card payments are coming soon.</Text>
+            <Text style={s.day}>Payment on delivery</Text>
+            {config?.payid_enabled && <View style={s.row}>
+              {["PayID", "Cash"].map(label => {
+                const selected = (label === "Cash") === cash;
+                return <Pressable key={label} accessibilityRole="radio" accessibilityState={{ checked: selected }} onPress={() => setCash(label === "Cash")} style={{ padding: 12 }}>
+                  <Text>{selected ? "●" : "○"} {label}</Text>
+                </Pressable>;
+              })}
+            </View>}
+            <Text style={s.note}>{method === "payid" ? "Transfer at delivery. Find the PayID and reference for each day in Orders." : "Pay the driver in cash."}</Text>
             <Button label={busy ? "Placing order…" : `Place order · ${money(quote.total_cents)}`} disabled={busy} onPress={place} />
           </View>
         )}
