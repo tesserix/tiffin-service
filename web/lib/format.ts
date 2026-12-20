@@ -60,3 +60,7 @@ export function cutoffPhrase(iso: string, tz: string, today: string) {
 
 export const pointsLabel = (n: number) => `${n.toLocaleString("en-AU")} pt${n === 1 ? "" : "s"}`;
 export const pointsValue = (points: number, centsPer: number) => money(points * centsPer);
+
+export const sizeName = (size: string) => size.charAt(0).toUpperCase() + size.slice(1);
+export const priceFor = (item: { price_cents: number; sizes: { size: string; price_cents: number }[] }, size?: string) =>
+  item.sizes.find((z) => z.size === size)?.price_cents ?? item.price_cents;

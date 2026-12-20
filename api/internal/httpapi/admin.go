@@ -326,3 +326,17 @@ func (s *Server) adminCustomerContact(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, out)
 }
+
+func (s *Server) adminSetSizes(c *gin.Context) {
+	var in struct {
+		Sizes []menu.SizeInput `json:"sizes"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.Menu.SetSizes(c.Request.Context(), c.Param("id"), in.Sizes); err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}

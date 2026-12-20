@@ -2,26 +2,45 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
-import { addBulk, pruneCart, setQty, useCart } from "@/lib/cart";
-import { addDays, cutoffPhrase, dayParts, longDay, money, windowLabel } from "@/lib/format";
+import { addBulk, cartKey, parseKey, pruneCart, setQty, useCart } from "@/lib/cart";
+import { addDays, cutoffPhrase, dayParts, longDay, money, priceFor, sizeName, windowLabel } from "@/lib/format";
 import type { Item, MenuDay } from "@/lib/types";
 import { Select } from "@/components/Select";
 import { Button, Card, Chip, ErrorNote, Loading, Photo, Stepper } from "@/components/ui";
 import { useSession } from "@/components/session";
 
-function ItemCard({ item, date, qty, closed }: { item: Item; date: string; qty: number; closed: boolean }) {
+function SizePicker({ item, size, onChange }: { item: Item; size: string; onChange: (s: string) => void }) {
+  return (
+    <div className="mt-2 inline-flex rounded-md border border-line p-0.5" role="group" aria-label={`Size of ${item.name}`}>
+      {item.sizes.map((z) => (
+        <button key={z.size} type="button" aria-pressed={size === z.size} onClick={() => onChange(z.size)}
+          className={`rounded px-2.5 py-1 text-xs font-medium ${size === z.size ? "bg-ink text-white" : "text-muted hover:text-ink"}`}>{sizeName(z.size)}</button>
+      ))}
+    </div>
+  );
+}
+
+function ItemCard({ item, date, cart, closed }: { item: Item; date: string; cart: Record<string, number> | undefined; closed: boolean }) {
+  const [size, setSize] = useState<string>(item.sizes[0]?.size ?? "");
+  const sized = item.sizes.length > 0;
+  const key = cartKey(item.id, sized ? size : undefined);
+  const qty = cart?.[key] ?? 0;
+  const parts = item.sizes.find((z) => z.size === size)?.components ?? [];
+  const label = sized ? `${item.name} (${sizeName(size)})` : item.name;
   return (
     <article className="flex flex-col overflow-hidden rounded-lg border border-line bg-white">
       <Photo itemKey={item.photo_key} name={item.name} className="aspect-[16/10] w-full" />
       <div className="flex flex-1 flex-col p-3">
         <h3 className="text-[15px] font-semibold leading-snug">{item.name}</h3>
-        <p className="mt-0.5 line-clamp-2 flex-1 text-[13px] text-muted">{item.description}</p>
+        <p className="mt-0.5 line-clamp-2 text-[13px] text-muted">{item.description}</p>
+        {sized && <SizePicker item={item} size={size} onChange={setSize} />}
+        {parts.length > 0 && <p className="mt-2 flex-1 text-[13px] text-muted">{parts.map((c) => `${c.qty} × ${c.name}`).join(" · ")}</p>}
         <div className="mt-3 flex items-center justify-between">
-          <span className="font-semibold tabular-nums">{money(item.price_cents)}</span>
+          <span className="font-semibold tabular-nums">{money(priceFor(item, size))}</span>
           {closed ? null : qty === 0 ? (
-            <Button size="sm" variant="ghost" onClick={() => setQty(date, item.id, 1)} aria-label={`Add ${item.name}`}>Add</Button>
+            <Button size="sm" variant="ghost" onClick={() => setQty(date, key, 1)} aria-label={`Add ${label}`}>Add</Button>
           ) : (
-            <Stepper qty={qty} label={item.name} onChange={(n) => setQty(date, item.id, n)} />
+            <Stepper qty={qty} label={label} onChange={(n) => setQty(date, key, n)} />
           )}
         </div>
       </div>
@@ -37,11 +56,13 @@ function BulkPanel({ days: allDays }: { days: MenuDay[] }) {
     return [...m.values()].filter((v) => v.dates.length > 1).sort((a, b) => b.dates.length - a.dates.length);
   }, [days]);
   const [itemId, setItemId] = useState("");
+  const [bulkSize, setBulkSize] = useState("");
   const [qty, setQ] = useState(1);
   const [picked, setPicked] = useState<string[]>([]);
   const current = items.find((i) => i.item.id === (itemId || items[0]?.item.id));
   if (!current) return null;
   const dates = current.dates;
+  const size = current.item.sizes.find((z) => z.size === bulkSize)?.size ?? current.item.sizes[0]?.size;
   const chosen = picked.filter((d) => dates.includes(d));
   const toggle = (d: string) => setPicked(chosen.includes(d) ? chosen.filter((x) => x !== d) : [...chosen, d]);
   const weekdays = dates.filter((d) => !dayParts(d).weekend);
@@ -53,8 +74,9 @@ function BulkPanel({ days: allDays }: { days: MenuDay[] }) {
         <div className="min-w-48 flex-1">
           <span className="mb-1 block text-sm font-medium">Meal</span>
           <Select label="Meal" value={current.item.id} onChange={(v) => { setItemId(v); setPicked([]); }}
-            options={items.map(({ item, dates: ds }) => ({ value: item.id, label: item.name, hint: `${money(item.price_cents)} · ${ds.length} days` }))} />
+            options={items.map(({ item, dates: ds }) => ({ value: item.id, label: item.name, hint: `${item.sizes.length > 1 ? "from " : ""}${money(item.price_cents)} · ${ds.length} days` }))} />
         </div>
+        {size && <div><span className="mb-1 block text-sm font-medium">Size</span><SizePicker item={current.item} size={size} onChange={setBulkSize} /></div>}
         <div>
           <span className="mb-1 block text-sm font-medium">Per day</span>
           <Stepper qty={qty} label="meals per day" onChange={(n) => setQ(Math.max(1, n))} />
@@ -76,7 +98,7 @@ function BulkPanel({ days: allDays }: { days: MenuDay[] }) {
         <Button size="sm" variant="ghost" onClick={() => setPicked(dates)}>All days</Button>
         <Button size="sm" variant="ghost" onClick={() => setPicked(weekdays)}>Weekdays</Button>
         <Button size="sm" variant="ghost" onClick={() => setPicked([])}>Clear</Button>
-        <Button className="ml-auto" disabled={!chosen.length} onClick={() => { addBulk(current.item.id, qty, chosen); setPicked([]); }}>
+        <Button className="ml-auto" disabled={!chosen.length} onClick={() => { addBulk(cartKey(current.item.id, size), qty, chosen); setPicked([]); }}>
           Add {chosen.length || ""} {chosen.length === 1 ? "day" : "days"} to cart
         </Button>
       </div>
@@ -111,7 +133,11 @@ export default function Home() {
 
   const meals = Object.values(cart).reduce((n, d) => n + Object.values(d).reduce((a, b) => a + b, 0), 0);
   const itemsCents = Object.entries(cart).reduce((sum, [date, lines]) =>
-    sum + Object.entries(lines).reduce((s, [id, q]) => s + q * (byDate.get(date)?.items.find((i) => i.id === id)?.price_cents ?? 0), 0), 0);
+    sum + Object.entries(lines).reduce((s, [key, q]) => {
+      const { item_id, size } = parseKey(key);
+      const it = byDate.get(date)?.items.find((i) => i.id === item_id);
+      return s + q * (it ? priceFor(it, size) : 0);
+    }, 0), 0);
 
   const label = (date: string) => {
     if (config && date === config.today) return "Today";
@@ -123,7 +149,7 @@ export default function Home() {
   const singles = activeDay?.items.filter((i) => i.kind !== "thali") ?? [];
   const grid = (list: Item[], d: MenuDay) => (
     <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-      {list.map((it) => <ItemCard key={it.id} item={it} date={d.date} qty={cart[d.date]?.[it.id] ?? 0} closed={!d.open} />)}
+      {list.map((it) => <ItemCard key={it.id} item={it} date={d.date} cart={cart[d.date]} closed={!d.open} />)}
     </div>
   );
 

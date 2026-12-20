@@ -1,6 +1,6 @@
 export type Item = {
   id: string; name: string; description: string; kind: "item" | "thali";
-  price_cents: number; photo_key: string; photos: string[]; active: boolean;
+  price_cents: number; photo_key: string; photos: string[]; sizes: ItemSize[]; active: boolean;
 };
 export type MenuDay = {
   date: string; items: Item[]; open: boolean; reason?: "paused" | "closed_day" | "cutoff" | "sold_out";
@@ -83,3 +83,4 @@ export type Finance = {
   points_outstanding: number; points_liability_cents: number;
   per_day: { date: string; delivered: number; sales_cents: number }[];
 };
+export type ItemSize = { size: "small" | "medium" | "large"; price_cents: number; components: { item_id: string; name: string; qty: number }[] };

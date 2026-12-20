@@ -3,8 +3,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
-import { cartLines, clearCart, setQty, setRewardQty, useCart, useRewardCart } from "@/lib/cart";
-import { longDay, money, policyText, pointsLabel } from "@/lib/format";
+import { cartKey, cartLines, clearCart, setQty, setRewardQty, useCart, useRewardCart } from "@/lib/cart";
+import { longDay, money, policyText, pointsLabel, priceFor, sizeName } from "@/lib/format";
 import type { MenuDay, Quote, Reward } from "@/lib/types";
 import { Button, Card, ErrorNote, Field, Loading, Stepper, inputCls } from "@/components/ui";
 import { useSession } from "@/components/session";
@@ -90,9 +90,9 @@ export default function Checkout() {
               {ls.map((l) => {
                 const it = itemOf(date, l.item_id);
                 return (
-                  <li key={l.item_id} className="flex items-center justify-between gap-3 py-2.5">
-                    <span>{it?.name ?? "Unavailable item"}<span className="block text-sm text-muted">{it ? money(it.price_cents) : "No longer on the menu"}</span></span>
-                    <Stepper qty={l.qty} label={it?.name ?? "item"} onChange={(n) => setQty(date, l.item_id, n)} />
+                  <li key={cartKey(l.item_id, l.size)} className="flex items-center justify-between gap-3 py-2.5">
+                    <span>{it ? `${it.name}${l.size ? ` (${sizeName(l.size)})` : ""}` : "Unavailable item"}<span className="block text-sm text-muted">{it ? money(priceFor(it, l.size)) : "No longer on the menu"}</span></span>
+                    <Stepper qty={l.qty} label={it?.name ?? "item"} onChange={(n) => setQty(date, cartKey(l.item_id, l.size), n)} />
                   </li>
                 );
               })}
