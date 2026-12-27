@@ -45,8 +45,8 @@ def check(browser, staff, width, picture):
             if path.endswith("/notifications"):
                 return route.fulfill(json={"events": []})
             if path == "/api/v1/orders/quote":
-                return route.fulfill(json=dict(distance_km=5, total_cents=1750, owed_cents=0,
-                    days=[dict(date="2026-12-29", items_cents=1400, delivery_fee_cents=350)]))
+                return route.fulfill(json=dict(distance_km=5, total_cents=1950, owed_cents=0,
+                    days=[dict(date="2026-12-29", items_cents=1600, delivery_fee_cents=350)]))
             if path == "/api/v1/orders":
                 if route.request.method == "POST":
                     submitted.append(route.request.post_data_json)
@@ -87,7 +87,7 @@ def check(browser, staff, width, picture):
             if path == "/api/v1/menu":
                 dishes = [dict(id=name, name=name, kind="single", sizes=[], price_cents=700,
                                description="Fresh · Photo credits: /media/md27-credits.txt", photo_key="md27-chapati-0-7d01819526.jpg") for name in ("Dal", "Rice")]
-                dishes[1].update(name="Chicken Curry Thali", kind="thali", sizes=[
+                dishes[1].update(id="chicken", name="Chicken Curry Thali", kind="thali", sizes=[
                     dict(size="small", price_cents=700, portion="2 chicken pieces", components=[]),
                     dict(size="large", price_cents=900, portion="5 chicken pieces", components=[])])
                 delivery = dict(delivery_start="18:00", delivery_end="19:00", cutoff_at="2026-12-28T22:00:00Z")
@@ -166,7 +166,7 @@ def check(browser, staff, width, picture):
             search = page.get_by_role("searchbox", name="Search dishes")
             expect(page.get_by_role("article").first).to_contain_text("Fresh")
             expect(page.get_by_text("Photo credits:", exact=False)).to_have_count(0)
-            expect(page.get_by_role("article").first.locator("img")).to_have_attribute("src", "/dishes/chapati.webp")
+            expect(page.get_by_role("article").filter(has_text="Dal").locator("img")).to_have_attribute("src", "/dishes/chapati.webp")
             assert len(list(Path("out/dishes").glob("*.webp"))) == 40
             search.fill("DAL")
             expect(page.get_by_role("article")).to_have_count(1)
@@ -188,6 +188,7 @@ def check(browser, staff, width, picture):
                 page.get_by_role("button", name="Large", exact=True).click()
                 expect(page.get_by_text("5 chicken pieces per serving")).to_be_visible()
                 page.get_by_role("button", name="Add Chicken Curry Thali (Large)").click()
+                expect(page.get_by_role("link", name="Cart, 2 meals", exact=True)).to_be_visible()
                 page.goto("http://localhost:4173/checkout")
                 expect(page.get_by_text("5 chicken pieces per serving")).to_be_visible()
                 page.get_by_label("Spice level").select_option("medium")
