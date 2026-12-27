@@ -80,7 +80,7 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: repo:tesserix/tiffin-service:ref:refs/heads/main
+                token.actions.githubusercontent.com:sub: repo:tesserix@263674381/tiffin-service@1503947055:ref:refs/heads/main
       Policies:
         - PolicyName: publish-mothersden-only
           PolicyDocument:
