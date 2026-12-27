@@ -363,3 +363,52 @@ func TestCancellingEveryDayRestoresCarriedOwedFee(t *testing.T) {
 		t.Fatalf("owed = %d after the whole order was cancelled, want 1850 restored", u.OwedCents)
 	}
 }
+
+type routeFixture struct{ km float64 }
+
+func (r *routeFixture) DriveKm(context.Context, billing.Point, billing.Point) (float64, error) {
+	return r.km, nil
+}
+
+func TestRoadFeeQuotedPerDayAndCheckedBeforePlacement(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t, "3121")
+	st := settings.NewStore(e.pool)
+	cfg := settings.Default()
+	cfg.Bands[0].MaxKm = 5
+	if err := st.Put(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	r := &routeFixture{km: 5}
+	e.orders.Router = r
+	req := e.req("2026-12-21", "2026-12-22")
+	req.RequestID = "road-fee-test-1"
+	if _, err := e.orders.Quote(ctx, e.userID, req); !errors.Is(err, customers.ErrVerifyAddress) {
+		t.Fatal("accepted legacy postcode coordinates")
+	}
+	if _, err := e.pool.Exec(ctx, "update addresses set lat=-37.825, lng=144.993 where user_id=$1", e.userID); err != nil {
+		t.Fatal(err)
+	}
+	q, err := e.orders.Quote(ctx, e.userID, req)
+	if err != nil || q.TotalCents != 7400 {
+		t.Fatal("expected free delivery at 5 km")
+	}
+	req.ExpectedDelivery = &q.Days[0].DeliveryFeeCents
+	r.km = 5.001
+	if _, err := e.orders.Create(ctx, e.userID, req); !errors.Is(err, orders.ErrDeliveryChanged) {
+		t.Fatal("changed delivery charge accepted without review")
+	}
+	q, err = e.orders.Quote(ctx, e.userID, req)
+	if err != nil || q.TotalCents != 8100 {
+		t.Fatal("expected two delivery fees")
+	}
+	req.ExpectedDelivery = &q.Days[0].DeliveryFeeCents
+	o, err := e.orders.Create(ctx, e.userID, req)
+	if err != nil || len(o.Days) != 2 || o.Days[0].DeliveryFeeCents != 350 || o.Days[1].DeliveryFeeCents != 350 {
+		t.Fatal("placed fees differ from quote")
+	}
+	r.km = 21
+	if again, err := e.orders.Create(ctx, e.userID, req); err != nil || again.ID != o.ID {
+		t.Fatal("retry repriced an existing order")
+	}
+}

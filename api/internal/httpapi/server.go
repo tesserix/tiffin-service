@@ -153,6 +153,8 @@ func New(d Deps) *gin.Engine {
 	me := v1.Group("", s.authn())
 	me.GET("/me", s.getMe)
 	me.PUT("/me", s.putMe)
+	me.POST("/me/address/suggest", s.addressSuggestions)
+	me.POST("/me/address/estimate", s.deliveryEstimate)
 	me.PUT("/me/address", s.putAddress)
 	me.POST("/orders/quote", s.quote)
 	me.POST("/orders", s.createOrder)
@@ -232,6 +234,7 @@ func New(d Deps) *gin.Engine {
 	ad.GET("/reviews", s.adminReviews)
 	cook.POST("/reviews/:id/reply", s.replyReview)
 	ad.POST("/reviews/:id/hide", s.hideReview)
+	ad.POST("/settings/locate", s.locateKitchen)
 	ad.GET("/settings", s.adminGetSettings)
 	ad.PUT("/settings", s.adminPutSettings)
 	ad.GET("/secrets", s.adminListSecrets)
@@ -316,6 +319,8 @@ func claims(c *gin.Context) auth.Claims { return c.MustGet(ctxUser).(auth.Claims
 func (s *Server) fail(c *gin.Context, err error) {
 	status, msg := http.StatusInternalServerError, "something went wrong"
 	switch {
+	case errors.Is(err, customers.ErrLocation):
+		status, msg = http.StatusServiceUnavailable, customers.ErrLocation.Error()
 	case errors.Is(err, orders.ErrNotFound), errors.Is(err, menu.ErrNotFound), errors.Is(err, customers.ErrNotFound),
 		errors.Is(err, kitchen.ErrNotFound), errors.Is(err, secrets.ErrNotFound), errors.Is(err, media.ErrNotFound):
 		status, msg = http.StatusNotFound, "not found"
@@ -332,7 +337,7 @@ func (s *Server) fail(c *gin.Context, err error) {
 		status, msg = http.StatusBadRequest, err.Error()
 	case errors.Is(err, loyalty.ErrInvalid), errors.Is(err, loyalty.ErrUnknownReward):
 		status, msg = http.StatusBadRequest, err.Error()
-	case errors.Is(err, orders.ErrRequestConflict), errors.Is(err, orders.ErrLocked), errors.Is(err, orders.ErrNotCancellable), errors.Is(err, billing.ErrTooLate),
+	case errors.Is(err, orders.ErrDeliveryChanged), errors.Is(err, customers.ErrVerifyAddress), errors.Is(err, orders.ErrRequestConflict), errors.Is(err, orders.ErrLocked), errors.Is(err, orders.ErrNotCancellable), errors.Is(err, billing.ErrTooLate),
 		errors.Is(err, kitchen.ErrBadTransition), errors.Is(err, orders.ErrNotDelivered):
 		status, msg = http.StatusConflict, err.Error()
 	case errors.Is(err, orders.ErrInvalid), errors.Is(err, orders.ErrOutsideWindow), errors.Is(err, orders.ErrNotOnMenu),

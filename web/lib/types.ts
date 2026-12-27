@@ -11,7 +11,7 @@ export type User = {
   id: string; email: string; name: string; phone: string; owed_cents: number;
   is_admin: boolean; is_chef: boolean; is_driver?: boolean; has_address: boolean;
 };
-export type Address = { line1: string; suburb: string; postcode: string; instructions: string; distance_km: number };
+export type Address = { needs_check?: boolean; line1: string; suburb: string; postcode: string; instructions: string; distance_km: number };
 export type Line = { item_id: string; name: string; unit_price_cents: number; qty: number; reviewed: boolean };
 export type RewardLine = { reward_id: string; name: string; points_cost: number; qty: number };
 export type OrderDay = {

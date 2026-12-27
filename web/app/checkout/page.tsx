@@ -1,5 +1,5 @@
 "use client";
-import { useDeliveryDetails } from "@/components/DeliveryDetails";
+import { distanceLabel, useDeliveryDetails } from "@/components/DeliveryDetails";
 import { usePayment } from "@/components/Payment";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -19,7 +19,7 @@ export default function Checkout() {
   const [rewards, setRewards] = useState<Reward[]>([]);
   const router = useRouter();
   const [days, setDays] = useState<MenuDay[] | null>(null);
-  const [quote, setQuote] = useState<Quote | null>(null);
+  const [priced, setPriced] = useState<{ key: string; quote: Quote } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dietary, setDietary] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,21 +28,23 @@ export default function Checkout() {
   const lines = useMemo(() => cartLines(cart, rewardCart), [cart, rewardCart]);
   const { method, picker } = usePayment();
   const body = useMemo(() => ({ payment_method: method, days: lines }), [lines, method]);
+  const quoteKey = JSON.stringify([body, address]);
+  const quote = priced?.key === quoteKey ? priced.quote : null;
   useEffect(() => {
     if (!profileReady || lines.length === 0) return;
     const controller = new AbortController();
     api<Quote>("/orders/quote", { body, signal: controller.signal })
-      .then((q) => { setQuote(q); setError(null); })
-      .catch((e: Error) => { if (!controller.signal.aborted) { setQuote(null); setError(e.message); } });
+      .then((q) => { if (controller.signal.aborted) return; setPriced({ key: quoteKey, quote: q }); setError(null); })
+      .catch((e: Error) => { if (!controller.signal.aborted) { setPriced(null); setError(e.message); } });
     return () => controller.abort();
-  }, [body, profileReady, lines.length, address?.distance_km]);
+  }, [body, profileReady, lines.length, quoteKey]);
 
   const place = async () => {
     setBusy(true);
     setError(null);
     try {
-      if (!user || !profileReady) return;
-      const id = await placeOrder("/orders", user.id, { ...body, dietary });
+      if (!user || !profileReady || !quote) { setBusy(false); return; }
+      const id = await placeOrder("/orders", user.id, { ...body, dietary, expected_delivery_cents: quote.days[0].delivery_fee_cents });
       clearCart();
       router.push("/orders?placed=" + encodeURIComponent(id));
     } catch (e) {
@@ -113,7 +115,7 @@ export default function Checkout() {
                   {quote.days.map((d) => (
                     <div key={d.date} className="flex justify-between"><dt className="text-muted">{longDay(d.date)}</dt><dd>{money(d.items_cents)}</dd></div>
                   ))}
-                  <div className="flex justify-between"><dt className="text-muted">Delivery ({quote.distance_km.toFixed(1)} km × {quote.days.length})</dt><dd>{money(quote.days.reduce((s, d) => s + d.delivery_fee_cents, 0))}</dd></div>
+                  <div className="flex justify-between"><dt className="text-muted">Delivery ({distanceLabel(quote.distance_km)} by road × {quote.days.length})</dt><dd>{money(quote.days.reduce((s, d) => s + d.delivery_fee_cents, 0))}</dd></div>
                   {quote.owed_cents > 0 && <div className="flex justify-between"><dt className="text-muted">Earlier cancellation fees</dt><dd>{money(quote.owed_cents)}</dd></div>}
                   <div className="flex justify-between border-t border-line pt-2 text-lg font-semibold"><dt>Total</dt><dd>{money(quote.total_cents)}</dd></div>
                 </dl>

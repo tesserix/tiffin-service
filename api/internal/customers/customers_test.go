@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/tesserix/tiffin-service/api/internal/billing"
 	"github.com/tesserix/tiffin-service/api/internal/customers"
 	"github.com/tesserix/tiffin-service/api/internal/settings"
 	"github.com/tesserix/tiffin-service/api/internal/testdb"
@@ -97,5 +98,33 @@ func TestRevealReturnsFullContactAndIsAudited(t *testing.T) {
 	}
 	if _, err := svc.Reveal(ctx, admin.ID, "00000000-0000-0000-0000-000000000000"); !errors.Is(err, customers.ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+type routedAddress struct{}
+
+func (routedAddress) Locate(context.Context, string, string, string) (billing.Point, error) {
+	return billing.Point{Lat: -37.814, Lng: 144.964}, nil
+}
+
+func (routedAddress) DriveKm(context.Context, billing.Point, billing.Point) (float64, error) {
+	return 12.001, nil
+}
+
+func TestSaveUsesDrivingDistanceBeyondDemoPostcodes(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.New(t)
+	s := customers.NewService(pool, settings.NewStore(pool), routedAddress{})
+	u, err := s.Upsert(ctx, "drive@example.test", "Test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.SetAddress(ctx, u.ID, customers.AddressInput{Line1: "1 Test Road", Suburb: "Box Hill", Postcode: "3128"})
+	if err != nil || a.DistanceKm != 12.001 {
+		t.Fatalf("expected 12.001 km by road, got %v, err=%v", a.DistanceKm, err)
+	}
+	saved, err := s.Address(ctx, u.ID)
+	if err != nil || saved.DistanceKm != a.DistanceKm {
+		t.Fatal("road distance did not persist")
 	}
 }

@@ -1,4 +1,5 @@
 "use client";
+import { AddressLookup } from "@/components/AddressLookup";
 import { TimePicker } from "@/components/DatePicker";
 import { useState } from "react";
 import { api } from "@/lib/api";
@@ -111,6 +112,8 @@ function SecretsCard() {
 }
 
 export default function SettingsPage() {
+  const [street, setStreet] = useState("");
+  const [locating, setLocating] = useState(false);
   const { data, error } = useLoad(() => api<Settings>("/admin/settings"), "settings");
   const [form, setForm] = useState<Settings | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -199,6 +202,18 @@ export default function SettingsPage() {
       <Card className="space-y-4">
         <h2 className="text-lg font-semibold">Kitchen location</h2>
         <p className="text-sm text-muted">Delivery fees and the delivery route are measured from here.</p>
+        <AddressLookup label="Find kitchen address" value={street} onChange={setStreet} onPick={async (item) => {
+          setStreet(item.line1 + ", " + item.suburb + " " + item.postcode);
+          setLocating(true);
+          setErr(null);
+          try {
+            const kitchen = await api<Settings["kitchen"]>("/admin/settings/locate", { body: item });
+            setForm((prev) => ({ ...(prev ?? cfg), kitchen }));
+            setMsg("Location found. Save settings to use this dispatch point.");
+          } catch (e) { setErr((e as Error).message); }
+          finally { setLocating(false); }
+        }} />
+        {locating && <p role="status">Finding kitchen…</p>}
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Latitude"><input className={inputCls} inputMode="decimal" value={cfg.kitchen.Lat} onChange={(e) => set({ kitchen: { ...cfg.kitchen, Lat: num(e.target.value) } })} /></Field>
           <Field label="Longitude"><input className={inputCls} inputMode="decimal" value={cfg.kitchen.Lng} onChange={(e) => set({ kitchen: { ...cfg.kitchen, Lng: num(e.target.value) } })} /></Field>
@@ -226,7 +241,7 @@ export default function SettingsPage() {
           })}</tbody>
         </table>
       </Card>
-      <Button onClick={save}>Save settings</Button>
+      <Button disabled={locating} onClick={save}>Save settings</Button>
       <StripeCard />
       <SecretsCard />
     </div>

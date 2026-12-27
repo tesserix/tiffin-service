@@ -22,6 +22,12 @@ def check(browser, staff, width, picture):
 
         def respond(route):
             path = urlsplit(route.request.url).path
+            if path == "/api/v1/me/address/suggest":
+                assert list(route.request.post_data_json) == ["query"]
+                return route.fulfill(json={"suggestions": [dict(line1="1 Test Street", suburb="Richmond", postcode="3121", state="VIC")]})
+            if path == "/api/v1/me/address/estimate":
+                assert set(route.request.post_data_json) == {"line1", "suburb", "postcode"}
+                return route.fulfill(json=dict(distance_km=5.001, delivery_fee_cents=350))
             if path == "/api/v1/me/address":
                 assert route.request.method == "PUT"
                 address.update(route.request.post_data_json)
@@ -113,9 +119,11 @@ def check(browser, staff, width, picture):
                 page.get_by_role("button", name="Save details").click()
                 assert not address
                 page.get_by_label("Phone number", exact=False).fill("0400000000")
-                page.get_by_label("Street address", exact=False).fill("1 Test Street")
-                page.get_by_label("Suburb", exact=False).fill("Richmond")
-                page.get_by_label("Postcode", exact=False).fill("3121")
+                page.get_by_label("Street address", exact=False).fill("1 Test")
+                page.get_by_role("option", name="1 Test Street, Richmond VIC 3121").click(timeout=5000)
+                expect(page.get_by_label("Suburb", exact=False)).to_have_value("Richmond")
+                expect(page.get_by_label("Postcode", exact=False)).to_have_value("3121")
+                expect(page.get_by_text("$3.50 per delivery", exact=False)).to_be_visible()
                 page.get_by_role("button", name="Save details").click()
                 expect(page.get_by_text("Delivery details saved.")).to_be_visible()
                 page.reload()
