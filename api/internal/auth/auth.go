@@ -1,4 +1,4 @@
-// Package auth issues and checks the HMAC session tokens used by the local mock login.
+// Package auth issues and checks the HMAC session tokens used by both login flows.
 package auth
 
 import (
@@ -14,9 +14,10 @@ import (
 var ErrInvalidToken = errors.New("invalid or expired token")
 
 type Claims struct {
-	Sub   string `json:"sub"`
-	Email string `json:"email"`
-	Exp   int64  `json:"exp"`
+	Sub     string `json:"sub"`
+	Email   string `json:"email"`
+	Picture string `json:"picture,omitempty"`
+	Exp     int64  `json:"exp"`
 }
 
 type Signer struct {
@@ -38,7 +39,11 @@ func (s *Signer) mac(payload string) []byte {
 }
 
 func (s *Signer) Issue(userID, email string, ttl time.Duration) (string, error) {
-	raw, err := json.Marshal(Claims{Sub: userID, Email: email, Exp: s.now().Add(ttl).Unix()})
+	return s.IssueWithPicture(userID, email, "", ttl)
+}
+
+func (s *Signer) IssueWithPicture(userID, email, picture string, ttl time.Duration) (string, error) {
+	raw, err := json.Marshal(Claims{Sub: userID, Email: email, Picture: picture, Exp: s.now().Add(ttl).Unix()})
 	if err != nil {
 		return "", err
 	}

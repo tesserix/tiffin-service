@@ -1,91 +1,54 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Gift, MapPin, MessageCircle, ReceiptText, ShoppingBag, Utensils } from "lucide-react";
 import { NotificationBell } from "./Notifications";
 import { useCart } from "@/lib/cart";
 import { Logo } from "./Logo";
 import { useSession } from "./session";
+import { AccountMenu } from "./AccountMenu";
+
+const links = [
+  { href: "/", label: "Menu", icon: Utensils },
+  { href: "/orders", label: "Orders", icon: ReceiptText },
+  { href: "/rewards", label: "Rewards", icon: Gift },
+  { href: "/chat", label: "Chat", icon: MessageCircle },
+];
 
 export function Header() {
-  const { user, address, logout, ready } = useSession();
+  const { user, address, ready } = useSession();
   const cart = useCart();
   const path = usePathname();
   const meals = Object.values(cart).reduce((n, d) => n + Object.values(d).reduce((a, b) => a + b, 0), 0);
   if (path.startsWith("/admin") || path === "/login") return null;
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-white">
-      <div className="mx-auto flex min-h-14 max-w-7xl flex-wrap items-center gap-1 px-2 py-1 sm:gap-4 sm:px-6">
-        <Link href="/" aria-label="Mother's Den Tiffin Service home">
+    <header className="sticky top-0 z-30 border-b border-line bg-white/95 backdrop-blur">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-1 px-2 py-2 sm:gap-x-3 sm:px-6">
+        <Link href="/" aria-label="Mother's Den Tiffin Service home" className="mr-auto flex">
           <Logo />
         </Link>
-        <Link
-          href={user ? "/checkout" : "/login"}
-          className="ml-2 hidden rounded-md border border-line px-1.5 sm:px-3 py-1.5 text-sm text-muted hover:bg-cream lg:block"
-        >
-          {address ? `Delivering to ${address.suburb} ${address.postcode}` : "Add delivery address"}
+        <Link href={user ? "/checkout" : "/login"}
+          className="mr-auto hidden max-w-52 items-center gap-1 rounded-full bg-brand-soft px-3 py-2 text-sm text-brand xl:flex">
+          <MapPin size={16} className="shrink-0" />
+          <span className="truncate">{address ? `${address.suburb} ${address.postcode}` : "Add delivery address"}</span>
         </Link>
-        <nav className="ml-auto flex items-center gap-1 text-sm font-medium max-sm:w-full max-sm:justify-between">
-          {user && (
-            <Link
-              href="/rewards"
-              className={`rounded-md px-1.5 sm:px-3 py-1.5 hover:bg-cream ${path === "/rewards" ? "bg-cream" : ""}`}
-            >
-              Rewards
-            </Link>
-          )}
-          {user && (
-            <Link
-              href="/chat"
-              className={`rounded-md px-1.5 sm:px-3 py-1.5 hover:bg-cream ${path === "/chat" ? "bg-cream" : ""}`}
-            >
-              Chat
-            </Link>
-          )}
-          {user && (
-            <Link
-              href="/orders"
-              className={`rounded-md px-1.5 sm:px-3 py-1.5 hover:bg-cream ${path === "/orders" ? "bg-cream" : ""}`}
-            >
-              Orders
-            </Link>
-          )}
-          {ready &&
-            (user ? (
-              <button onClick={logout} className="rounded-md px-1.5 sm:px-3 py-1.5 hover:bg-cream">
-                Sign out
-              </button>
-            ) : (
-              <Link href="/login" className="rounded-md px-1.5 sm:px-3 py-1.5 hover:bg-cream">
-                Sign in
+        {user && (
+          <nav aria-label="Customer" className="order-last flex w-full justify-between pt-1 lg:order-none lg:w-auto lg:gap-1 lg:pt-0">
+            {links.map(({ href, label, icon: Icon }) => (
+              <Link key={href} href={href} aria-current={path === href ? "page" : undefined}
+                className="flex min-h-11 items-center gap-1 rounded-xl px-1.5 text-xs font-medium text-muted hover:bg-cream aria-[current=page]:bg-brand-soft aria-[current=page]:text-brand sm:gap-2 sm:px-3 sm:text-sm">
+                <Icon size={16} />{label}
               </Link>
             ))}
-          <Link
-            href="/checkout"
-            aria-label={`Cart, ${meals} meals`}
-            className="ml-1 inline-flex items-center rounded-md bg-ink px-3.5 py-1.5 text-white hover:bg-black"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              aria-hidden
-              className="mr-1.5 inline h-4 w-4 -translate-y-px"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M3 4h2l2.2 10.2a1 1 0 0 0 1 .8h8.6a1 1 0 0 0 1-.8L19 8H6.2" />
-              <circle cx="9.5" cy="19" r="1.3" />
-              <circle cx="16.5" cy="19" r="1.3" />
-            </svg>
-            <span className="tabular-nums">{meals}</span>
-          </Link>
-        </nav>
-        {user && (
-          <div className="absolute right-3 top-2.5 sm:static">
-            <NotificationBell />
-          </div>
+          </nav>
         )}
+        {user && <NotificationBell />}
+        <Link href="/checkout" aria-label={`Cart, ${meals} meals`}
+          className="flex min-h-11 items-center gap-1 rounded-full bg-brand px-3 text-sm font-semibold text-white hover:bg-brand-dark sm:gap-2 sm:px-4">
+          <ShoppingBag size={17} /><span className="tabular-nums">{meals}</span>
+        </Link>
+        {ready && (user ? <AccountMenu user={user} /> :
+          <Link href="/login" className="rounded-full px-2 py-3 text-sm font-semibold text-brand hover:bg-brand-soft">Sign in</Link>)}
       </div>
     </header>
   );

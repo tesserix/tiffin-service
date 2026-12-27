@@ -29,8 +29,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     if (cognito || getToken()) {
       try {
-        const me = await api<{ user: User; address?: Address }>("/me");
-        setUser(me.user);
+        const me = await api<{ user: User; picture?: string; address?: Address }>("/me");
+        setUser({ ...me.user, picture: me.picture });
         setAddress(me.address ?? null);
       } catch {
         if (!cognito) setToken(null);

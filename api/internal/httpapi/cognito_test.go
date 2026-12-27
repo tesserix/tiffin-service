@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -175,5 +176,17 @@ func TestGoogleProviderRequiresAccountSelection(t *testing.T) {
 	values.Set("client_id", "different")
 	if redirect().Code != 400 {
 		t.Fatal("wrong Google client accepted")
+	}
+}
+
+func TestGooglePictureIsOptionalAndRestricted(t *testing.T) {
+	const good = "https://lh3.googleusercontent.com/a/photo=s96-c"
+	for _, photo := range []string{good, "", "http://lh3.googleusercontent.com/a/photo", good + strings.Repeat("a", 1024),
+		"https://lh3.googleusercontent.com.example.test/a", "https://x@lh3.googleusercontent.com/a", "https://lh3.googleusercontent.com:444/a"} {
+		raw, _ := json.Marshal(map[string]any{"sub": "one", "email": "one@example.test", "email_verified": true, "picture": photo})
+		p, err := verifiedProfile(raw)
+		if err != nil || (photo == good && p.Picture != good) || (photo != good && p.Picture != "") {
+			t.Fatal("invalid picture handling")
+		}
 	}
 }

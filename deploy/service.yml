@@ -43,6 +43,7 @@ Resources:
         email: email
         email_verified: email_verified
         name: name
+        picture: picture
   Login:
     Type: AWS::Cognito::UserPoolClient
     DependsOn: MothersDenGoogle

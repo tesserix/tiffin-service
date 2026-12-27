@@ -43,3 +43,15 @@ func TestShortKeyRejected(t *testing.T) {
 		t.Fatal("short key must be rejected")
 	}
 }
+
+func TestPictureBelongsToOneSession(t *testing.T) {
+	s, _ := auth.NewSigner(key, time.Now)
+	const photo = "https://lh3.googleusercontent.com/a/avatar"
+	token, _ := s.IssueWithPicture("one", "one@example.test", photo, time.Hour)
+	other, _ := s.Issue("two", "two@example.test", time.Hour)
+	first, err := s.Verify(token)
+	second, err2 := s.Verify(other)
+	if err != nil || err2 != nil || first.Picture != photo || second.Picture != "" {
+		t.Fatal("unexpected session picture")
+	}
+}

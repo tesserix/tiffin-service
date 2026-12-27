@@ -136,12 +136,18 @@ type profile struct {
 	Email    string          `json:"email"`
 	Verified json.RawMessage `json:"email_verified"`
 	Name     string          `json:"name"`
+	Picture  string          `json:"picture"`
 }
 
 func verifiedProfile(raw []byte) (profile, error) {
 	var p profile
 	if json.Unmarshal(raw, &p) != nil || p.Sub == "" || p.Email == "" || (string(p.Verified) != "true" && string(p.Verified) != `"true"`) {
 		return profile{}, errors.New("missing verified identity")
+	}
+	// A missing or untrusted photo must never prevent sign-in.
+	if photo, err := url.Parse(p.Picture); len(p.Picture) > 1024 || err != nil || photo.Scheme != "https" ||
+		photo.Host != "lh3.googleusercontent.com" || photo.User != nil || !strings.HasPrefix(p.Picture, "https://lh3.googleusercontent.com/") {
+		p.Picture = ""
 	}
 	return p, nil
 }
@@ -231,7 +237,7 @@ func (s *Server) callback(c *gin.Context) {
 		c.Redirect(http.StatusSeeOther, "/login?error=access")
 		return
 	}
-	token, err := s.Signer.Issue(u.ID, u.Email, time.Hour)
+	token, err := s.Signer.IssueWithPicture(u.ID, u.Email, p.Picture, time.Hour)
 	if err != nil {
 		fail()
 		return

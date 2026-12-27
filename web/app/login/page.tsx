@@ -2,6 +2,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { Button, Card, ErrorNote, Field, inputCls } from "@/components/ui";
+import { Logo } from "@/components/Logo";
 import { useSession } from "@/components/session";
 import { api, cognito } from "@/lib/api";
 
@@ -44,15 +45,18 @@ function LoginForm() {
   if (cognito) {
     const failure = params.get("error");
     return (
-      <main className="mx-auto max-w-md space-y-5 px-4 py-12">
-        <h1 className="text-2xl font-semibold">{failure === "access" || next === "/admin" ? "Mother’s Den kitchen sign-in" : next === "/checkout" ? "Sign in to place your order" : "Sign in to Mother’s Den"}</h1>
-        {failure && <p role="alert">{failure === "access" ? "The selected Google account doesn’t have kitchen access. Choose an approved owner account." : "Google sign-in didn’t finish. Please try again."}</p>}
-        {failure !== "access" && <a className="block rounded-md bg-ink px-4 py-3 text-center text-white" href={`/api/v1/auth/google?next=${encodeURIComponent(safeNext(next) ?? "/")}`}>Continue with Google</a>}
-        <Button className="w-full" variant={failure === "access" ? "primary" : "soft"} disabled={switching} onClick={switchAccount}>
-          {switching ? "Opening Google…" : "Use a different Google account"}
-        </Button>
-        <p className="text-sm text-muted">Switching accounts clears your Fe3dr sign-in session in this browser.</p>
-        <ErrorNote message={error} />
+      <main className="grid min-h-svh place-items-center bg-gradient-to-br from-brand-soft via-cream to-orange-50 px-4 py-10">
+        <section className="w-full max-w-md space-y-5 rounded-3xl border border-line bg-white p-6 shadow-xl shadow-brand/5 sm:p-9">
+          <div className="mb-8 border-b border-line pb-5"><Logo /></div>
+          <h1 className="text-2xl font-semibold">{failure === "access" || next === "/admin" ? "Mother’s Den kitchen sign-in" : next === "/checkout" ? "Sign in to place your order" : "Sign in to Mother’s Den"}</h1>
+          {failure && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-chili">{failure === "access" ? "The selected Google account doesn’t have kitchen access. Choose an approved owner account." : "Google sign-in didn’t finish. Please try again."}</p>}
+          {failure !== "access" && <a className="block rounded-xl bg-brand px-4 py-3.5 text-center font-semibold text-white hover:bg-brand-dark" href={`/api/v1/auth/google?next=${encodeURIComponent(safeNext(next) ?? "/")}`}>Continue with Google</a>}
+          <Button className="w-full" variant={failure === "access" ? "primary" : "soft"} disabled={switching} onClick={switchAccount}>
+            {switching ? "Opening Google…" : "Use a different Google account"}
+          </Button>
+          <p className="text-center text-xs leading-relaxed text-muted">Switching accounts clears your Fe3dr sign-in session in this browser.</p>
+          <ErrorNote message={error} />
+        </section>
       </main>
     );
   }
