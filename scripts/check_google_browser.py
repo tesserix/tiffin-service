@@ -23,7 +23,7 @@ def check(browser, host):
         prompt = "select_account" in google_requests[0].get("prompt", [])
         print(host, "reached Google", "account picker requested:", prompt, flush=True)
         try:
-            page.locator('input[type="email"]:visible, [data-identifier]:visible').first.wait_for(timeout=15000)
+            page.locator('input[name="identifier"]:visible, input[type="email"]:visible, [data-identifier]:visible').or_(page.get_by_text("Email or phone", exact=True)).first.wait_for(timeout=15000)
         except PlaywrightTimeout:
             text = page.locator("body").inner_text().lower()
             clues = ["access blocked", "redirect_uri_mismatch", "couldn’t sign you in",

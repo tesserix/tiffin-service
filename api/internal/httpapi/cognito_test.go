@@ -139,3 +139,41 @@ func TestSwitchAccountThroughCognito(t *testing.T) {
 		}
 	}
 }
+
+func TestGoogleProviderRequiresAccountSelection(t *testing.T) {
+	r := New(Deps{CognitoID: "test-client", GoogleID: "example.apps.googleusercontent.com", Now: time.Now, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	values := url.Values{
+		"client_id":     {"example.apps.googleusercontent.com"},
+		"redirect_uri":  {"https://login.fe3dr.com/oauth2/idpresponse"},
+		"state":         {"cognito-state"},
+		"response_type": {"code"},
+		"scope":         {"openid email profile"},
+		"nonce":         {"fixture"},
+		"login_hint":    {"wrong@example.test"},
+	}
+	redirect := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", "/api/v1/auth/choose?"+values.Encode(), nil)
+		req.Header.Set("X-Portal", customerHost)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+	w := redirect()
+	u, err := url.Parse(w.Header().Get("Location"))
+	if w.Code != 302 || err != nil || u.Scheme != "https" || u.Host != "accounts.google.com" || u.Path != "/o/oauth2/v2/auth" {
+		t.Fatal("expected Google sign-in")
+	}
+	q := u.Query()
+	if q.Get("prompt") != "select_account" || q.Get("state") != "cognito-state" || q.Get("nonce") != "fixture" || q.Has("login_hint") {
+		t.Fatal("missing picker or incorrect OAuth binding")
+	}
+	values.Set("redirect_uri", "https://untrusted.example/")
+	if redirect().Code != 400 {
+		t.Fatal("unexpected callback accepted")
+	}
+	values.Set("redirect_uri", "https://login.fe3dr.com/oauth2/idpresponse")
+	values.Set("client_id", "different")
+	if redirect().Code != 400 {
+		t.Fatal("wrong Google client accepted")
+	}
+}
