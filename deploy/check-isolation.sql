@@ -111,6 +111,8 @@ SET LOCAL md.actor = '00000000-0000-0000-0000-000000000001';
 SET LOCAL md.email = 'one@example.test';
 DO $$
 BEGIN
+ UPDATE portion_rules SET pieces=pieces+1 WHERE profile='chicken' AND size='small';
+ IF NOT FOUND THEN RAISE EXCEPTION 'chef cannot update portions'; END IF;
  IF md_worker('chef') IS NOT TRUE OR md_worker('driver') IS NOT TRUE
     OR EXISTS (SELECT FROM inventory_live) OR EXISTS(SELECT FROM team_members)
     OR set_team_member('one@example.test',true,true,true)
@@ -123,11 +125,18 @@ END $$;
 SET LOCAL md.scope = 'customer';
 DO $$
 BEGIN
+ UPDATE portion_rules SET pieces=pieces+1 WHERE profile='chicken' AND size='small';
+ IF FOUND THEN RAISE EXCEPTION 'customer scope changed portions'; END IF;
  IF md_worker('either') OR (SELECT count(*) FROM order_days)<>1 OR EXISTS(SELECT FROM kitchen_events) THEN
    RAISE EXCEPTION 'customer portal inherited worker scope';
  END IF;
 END $$;
 RESET ROLE;
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT FROM portion_changes WHERE actor='00000000-0000-0000-0000-000000000001'
+    AND profile='chicken' AND size='small' AND revision=2 AND old_pieces=2 AND pieces=3)
+ THEN RAISE EXCEPTION 'missing chef audit record'; END IF;
+END $$;
 INSERT INTO reviews(user_id,order_day_id,item_id,rating,comment,shared)
  SELECT o.user_id,d.id,l.item_id,5,'fixture',false FROM orders o JOIN order_days d ON d.order_id=o.id
  JOIN order_lines l ON l.order_day_id=d.id WHERE d.status='delivered';

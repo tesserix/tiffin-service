@@ -19,6 +19,8 @@ def check(browser, staff, width, picture):
         address = {}
         logout = []
         submitted = []
+        portions = [dict(size=size, pieces=count, amount=ml, revision=1)
+                    for size, count, ml in [("small", 2, 250), ("medium", 3, 500), ("large", 5, 750)]]
         failures = {320: [503], 768: [503, 503]}.get(width, [])
 
         def respond(route):
@@ -68,6 +70,12 @@ def check(browser, staff, width, picture):
                 else:
                     entry.update(route.request.post_data_json)
                 return route.fulfill(json=entry)
+            if path == "/api/v1/admin/portions":
+                return route.fulfill(json=dict(profiles=[dict(profile="chicken", piece_unit="chicken piece",
+                    measure="ml", dishes=["Chicken Curry", "Chicken Kasha"], sizes=portions)]))
+            if path == "/api/v1/admin/portions/chicken" and route.request.method == "PUT":
+                portions[:] = route.request.post_data_json["sizes"]
+                return route.fulfill(status=204)
             if path == "/api/v1/admin/menu":
                 return route.fulfill(json={"days": []})
             if path == "/api/v1/admin/analytics":
@@ -259,7 +267,14 @@ def check(browser, staff, width, picture):
             user.update(is_admin=False, is_chef=True)
             page.goto("http://localhost:4173/admin/queue")
             toggle.click()
-            expect(nav.get_by_role("link")).to_have_text(["Kitchen", "Reviews"])
+            expect(nav.get_by_role("link")).to_have_text(["Kitchen", "Portion sizes", "Reviews"])
+            nav.get_by_role("link", name="Portion sizes").click()
+            page.get_by_label("Small pieces").fill("3")
+            page.get_by_label("Small amount (ml)").fill("275")
+            page.get_by_role("button", name="Save portions").click()
+            expect(page.get_by_text("Portions saved.", exact=False)).to_be_visible()
+            assert portions[0]["pieces"] == 3 and portions[0]["amount"] == 275
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             user.update(is_chef=False, is_driver=True)
             page.goto("http://localhost:4173/admin/deliveries")
             toggle.click()
