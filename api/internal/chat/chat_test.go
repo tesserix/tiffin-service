@@ -390,3 +390,26 @@ func TestOnlyUnansweredKitchenMessagesExpire(t *testing.T) {
 		t.Fatal(ms, err)
 	}
 }
+
+func TestDeliveryReceiptIsSeparateFromRead(t *testing.T) {
+	f := setup(t)
+	ctx := t.Context()
+	m, _, err := f.svc.Send(ctx, f.ashaT, f.asha, chat.Customer, mid(1), "hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.MarkDelivered(ctx, f.ashaT, chat.Owner, m.Seq+100); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := f.svc.PeerReceipt(ctx, f.ashaT, chat.Customer)
+	if err != nil || receipt.Delivered != m.Seq || receipt.Read != 0 {
+		t.Fatalf("incorrect receipt %+v %v", receipt, err)
+	}
+	if err := f.svc.MarkRead(ctx, f.ashaT, chat.Owner, m.Seq); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err = f.svc.PeerReceipt(ctx, f.ashaT, chat.Customer)
+	if err != nil || receipt.Read != m.Seq {
+		t.Fatal("missing read receipt")
+	}
+}

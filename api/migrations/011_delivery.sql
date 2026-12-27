@@ -16,7 +16,7 @@ CREATE FUNCTION queue_chat_refresh() RETURNS trigger LANGUAGE plpgsql SECURITY D
 SET search_path FROM CURRENT AS $$
 BEGIN
   INSERT INTO delivery_outbox(stream,payload)
-  VALUES ('chat-'||NEW.thread_id,jsonb_build_object('kind','refresh','room',NEW.thread_id));
+  VALUES ('chat-'||NEW.thread_id,jsonb_build_object('kind','refresh','room',NEW.thread_id::text||'-'||(SELECT ticket::text FROM chat_threads WHERE id=NEW.thread_id)));
   RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION queue_chat_refresh() FROM PUBLIC;

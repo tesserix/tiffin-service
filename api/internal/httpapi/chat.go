@@ -44,7 +44,8 @@ type sendBody struct {
 }
 
 type readBody struct {
-	UpTo int64 `json:"up_to"`
+	UpTo      int64 `json:"up_to"`
+	Delivered bool  `json:"delivered"`
 }
 
 func (s *Server) respondSend(c *gin.Context, m chat.Message, dup bool, err error) {
@@ -82,7 +83,12 @@ func (s *Server) chatPoll(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"thread_id": th.ID, "unread": th.Unread, "messages": orEmpty(ms)})
+	receipt, err := s.Chat.PeerReceipt(ctx, th.ID, chat.Customer)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"thread_id": th.ID, "unread": th.Unread, "messages": orEmpty(ms), "receipt": receipt})
 }
 
 func (s *Server) chatSend(c *gin.Context) {
@@ -107,7 +113,9 @@ func (s *Server) chatRead(c *gin.Context) {
 		return
 	}
 	th, err := s.Chat.ThreadFor(c.Request.Context(), claims(c).Sub)
-	if err == nil {
+	if err == nil && in.Delivered {
+		err = s.Chat.MarkDelivered(c.Request.Context(), th.ID, chat.Customer, in.UpTo)
+	} else if err == nil {
 		err = s.Chat.MarkRead(c.Request.Context(), th.ID, chat.Customer, in.UpTo)
 	}
 	if err != nil {
@@ -149,7 +157,12 @@ func (s *Server) adminChatThread(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"messages": orEmpty(ms)})
+	receipt, err := s.Chat.PeerReceipt(c.Request.Context(), c.Param("id"), chat.Owner)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"messages": orEmpty(ms), "receipt": receipt})
 }
 
 func (s *Server) adminChatSend(c *gin.Context) {
@@ -167,7 +180,11 @@ func (s *Server) adminChatRead(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	if err := s.Chat.MarkRead(c.Request.Context(), c.Param("id"), chat.Owner, in.UpTo); err != nil {
+	ack := s.Chat.MarkRead
+	if in.Delivered {
+		ack = s.Chat.MarkDelivered
+	}
+	if err := ack(c.Request.Context(), c.Param("id"), chat.Owner, in.UpTo); err != nil {
 		s.fail(c, err)
 		return
 	}

@@ -33,11 +33,11 @@ assert connect("one", "customer", customer, now - 1) == 403
 assert connect("one", "staff", customer, now + 30) == 403
 assert connect("one", "customer", customer, now + 30) == 200
 assert connect("one", "staff", vendor, now + 30) == 200
-table.get_item.return_value = {'Item': dict(room='one', expires=now + 60)}
-table.query.return_value = {'Items': [dict(cid=k, expires=now + 60) for k in ['customer', 'staff']]}
+table.get_item.return_value = {'Item': dict(room='one', side='customer', expires=now + 60)}
+table.query.return_value = {'Items': [dict(cid=k, side=k, expires=now + 60) for k in ['customer', 'staff']]}
 event = dict(requestContext=dict(connectionId='customer', routeKey='$default'))
 assert handler(dict(event, body='arbitrary payload'), None)['statusCode'] == 403
-for frame in ['refresh', 'typing']:
+for frame in ['refresh', 'typing', 'typing-start', 'typing-stop']:
     assert handler(dict(event, body=frame), None)['statusCode'] == 200
     gateway.post_to_connection.assert_called_with(ConnectionId='staff', Data=frame.encode())
-assert gateway.post_to_connection.call_count == 2
+assert gateway.post_to_connection.call_count == 4

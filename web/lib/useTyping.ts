@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { pollClock, signal } from "./live";
+import { connected, pollClock, signal } from "./live";
 import { api } from "./api";
 
 export function useTyping(path?: string) {
@@ -16,12 +16,14 @@ export function useTyping(path?: string) {
         idle.current = setTimeout(() => stop(), 2400);
         if (now - last.current < 1200) return;
         last.current = now;
-        void api(path, { body: { typing: true } }).then(() => signal("typing")).catch(() => {});
+        if (connected()) signal("typing-start");
+        else void api(path, { body: { typing: true } }).catch(() => {});
       } else stop();
       function stop() {
         if (!last.current || !path) return;
         last.current = 0;
-        void api(path, { body: { typing: false } }).then(() => signal("typing")).catch(() => {});
+        if (connected()) signal("typing-stop");
+        else void api(path, { body: { typing: false } }).catch(() => {});
       }
     },
     [path],
@@ -31,22 +33,31 @@ export function useTyping(path?: string) {
     const endpoint = path;
     const ctl = new AbortController();
     const waitForChange = pollClock(ctl.signal, "typing");
+    let expires: ReturnType<typeof setTimeout>;
+    function show(active: boolean) {
+      clearTimeout(expires);
+      setPeer(active ? endpoint : null);
+      if (active) expires = setTimeout(() => setPeer(null), 4000);
+    }
+    window.addEventListener("md:typing-start", () => show(true), { signal: ctl.signal });
+    window.addEventListener("md:typing-stop", () => show(false), { signal: ctl.signal });
     async function poll() {
-      try {
-        const { typing } = await api<{ typing: boolean }>(endpoint, { signal: ctl.signal });
-        if (!ctl.signal.aborted) setPeer(typing ? endpoint : null);
-      } catch {
-        if (!ctl.signal.aborted) setPeer(null);
-      }
-      if (!ctl.signal.aborted) {
-        await waitForChange(document.hidden ? 10000 : 1300);
-        if (!ctl.signal.aborted) void poll();
+      while (!ctl.signal.aborted) {
+        if (!connected()) {
+          try {
+            const { typing } = await api<{ typing: boolean }>(endpoint, { signal: ctl.signal });
+            if (!ctl.signal.aborted && !connected()) show(typing);
+          } catch {
+            if (!ctl.signal.aborted && !connected()) show(false);
+          }
+        }
+        await waitForChange(connected() || document.hidden ? 15000 : 1300);
       }
     }
     void poll();
     return () => {
       ctl.abort();
-
+      clearTimeout(expires);
       publish(false);
     };
   }, [path, publish]);

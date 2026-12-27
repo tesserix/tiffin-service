@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { api, cognito } from "./api";
 
-type Signal = "typing" | "refresh";
+type Signal = "typing" | "refresh" | "typing-start" | "typing-stop";
 
 // A page mounts one conversation. Frames only prompt authenticated reads.
 let socket: WebSocket | undefined;
@@ -21,10 +21,14 @@ export function useLive(path?: string) {
     const endpoint = path.replace(/\/typing$/, "/socket");
     const ctl = new AbortController();
     let retry = 1000;
+    let expiry: ReturnType<typeof setTimeout>;
     let timer: ReturnType<typeof setTimeout>;
     function reconnect() {
       if (ctl.signal.aborted) return;
+      clearTimeout(expiry);
       setActive("");
+      wake("typing-stop");
+      wake("typing");
       wake("refresh");
       timer = setTimeout(connect, retry);
       retry = Math.min(retry * 2, 30000);
@@ -38,12 +42,15 @@ export function useLive(path?: string) {
         ws.onopen = () => {
           if (ctl.signal.aborted) return ws.close();
           retry = 1000;
+          const until = Number(ticket.split(".")[2]) * 1000;
+          if (Number.isFinite(until)) expiry = setTimeout(() => ws.close(), Math.max(0, until - Date.now()));
           setActive(endpoint);
+          wake("typing");
           wake("refresh");
           signal("refresh");
         };
         ws.onmessage = ({ data }) => {
-          if (!ctl.signal.aborted && (data === "typing" || data === "refresh")) wake(data);
+          if (!ctl.signal.aborted && ["typing", "refresh", "typing-start", "typing-stop"].includes(data)) wake(data);
         };
         ws.onclose = reconnect;
       } catch {
@@ -54,6 +61,7 @@ export function useLive(path?: string) {
     return () => {
       ctl.abort();
       clearTimeout(timer);
+      clearTimeout(expiry);
       socket?.close();
       socket = undefined;
     };

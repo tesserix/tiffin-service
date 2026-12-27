@@ -39,7 +39,35 @@ func (s *Service) Typing(ctx context.Context, user, threadID string, value *bool
 	return typing, err
 }
 
-func (s *Service) Assigned(ctx context.Context, id, agent string, assigned *bool) error {
-	return s.pool.QueryRow(ctx, `select exists(select from chat_threads
-		where id::text=$1 and state='active' and agent=$2)`, id, agent).Scan(assigned)
+// A new visit gets a separate room even when it reuses the same conversation.
+func (s *Service) LiveRoom(ctx context.Context, id, actor string, staff bool) (string, error) {
+	var room string
+	err := s.pool.QueryRow(ctx, `select id::text||'-'||ticket::text from chat_threads
+		where id::text=$1 and state='active' and (case when $3 then agent else user_id end)=$2`, id, actor, staff).Scan(&room)
+	return room, err
+}
+
+type Receipt struct {
+	Delivered int64 `json:"delivered"`
+	Read      int64 `json:"read"`
+}
+
+func (s *Service) PeerReceipt(ctx context.Context, id, role string) (Receipt, error) {
+	var r Receipt
+	query := "select owner_delivered_seq,owner_read_seq from chat_threads where id::text=$1"
+	if role == Owner {
+		query = "select customer_delivered_seq,customer_read_seq from chat_threads where id::text=$1"
+	}
+	err := s.pool.QueryRow(ctx, query, id).Scan(&r.Delivered, &r.Read)
+	r.Delivered = max(r.Read, r.Delivered)
+	return r, err
+}
+
+func (s *Service) MarkDelivered(ctx context.Context, id, role string, seq int64) error {
+	col := "customer_delivered_seq"
+	if role == Owner {
+		col = "owner_delivered_seq"
+	}
+	_, err := s.pool.Exec(ctx, "update chat_threads set "+col+"=greatest("+col+",least(last_seq,$2)) where id::text=$1", id, seq)
+	return err
 }
