@@ -319,6 +319,8 @@ func claims(c *gin.Context) auth.Claims { return c.MustGet(ctxUser).(auth.Claims
 func (s *Server) fail(c *gin.Context, err error) {
 	status, msg := http.StatusInternalServerError, "something went wrong"
 	switch {
+	case errors.Is(err, customers.ErrReferral):
+		status, msg = http.StatusBadRequest, customers.ErrReferral.Error()
 	case errors.Is(err, customers.ErrLocation):
 		status, msg = http.StatusServiceUnavailable, customers.ErrLocation.Error()
 	case errors.Is(err, orders.ErrNotFound), errors.Is(err, menu.ErrNotFound), errors.Is(err, customers.ErrNotFound),

@@ -112,6 +112,8 @@ type Redeemed struct {
 }
 
 type Entry struct {
+	ReferralID string `json:"referral_id,omitempty"`
+
 	Delta  int       `json:"delta"`
 	Reason string    `json:"reason"`
 	Note   string    `json:"note"`
@@ -119,6 +121,7 @@ type Entry struct {
 }
 
 type Summary struct {
+	ReferralStats
 	LoyaltyID      string  `json:"loyalty_id"`
 	Balance        int     `json:"balance"`
 	Lifetime       int     `json:"lifetime"`
@@ -343,7 +346,10 @@ func (s *Service) Summary(ctx context.Context, userID string) (Summary, error) {
 	if next != nil {
 		sum.NextTier, sum.PointsToNext = next.Name, next.MinLifetime-sum.Lifetime
 	}
-	rows, err := s.pool.Query(ctx, `select delta, reason, note, created_at from points_ledger where user_id = $1 order by created_at desc, id limit 20`, userID)
+	if err := s.referralStats(ctx, userID, &sum.ReferralStats); err != nil {
+		return Summary{}, err
+	}
+	rows, err := s.pool.Query(ctx, `select coalesce(referral_id::text,''), delta, reason, note, created_at from points_ledger where user_id = $1 order by created_at desc, id limit 20`, userID)
 	if err != nil {
 		return Summary{}, fmt.Errorf("list points history: %w", err)
 	}

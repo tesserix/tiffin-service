@@ -10,19 +10,21 @@ import (
 
 	"github.com/tesserix/tiffin-service/api/internal/availability"
 	"github.com/tesserix/tiffin-service/api/internal/customers"
+	"github.com/tesserix/tiffin-service/api/internal/loyalty"
 	"github.com/tesserix/tiffin-service/api/internal/menu"
 	"github.com/tesserix/tiffin-service/api/internal/orders"
 )
 
 func (s *Server) devLogin(c *gin.Context) {
 	var in struct {
-		Email string `json:"email"`
-		Name  string `json:"name"`
+		Email    string `json:"email"`
+		Name     string `json:"name"`
+		Referral string `json:"referral_code"`
 	}
 	if !bind(c, &in) {
 		return
 	}
-	u, err := s.Customers.Upsert(c.Request.Context(), in.Email, in.Name)
+	u, err := s.Customers.SignIn(c.Request.Context(), in.Email, in.Name, in.Referral)
 	if err != nil {
 		s.fail(c, err)
 		return
@@ -102,8 +104,10 @@ func (s *Server) myLoyalty(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"user_id": claims(c).Sub, "loyalty_id": sum.LoyaltyID, "balance": sum.Balance, "lifetime": sum.Lifetime,
-		"tier": sum.Tier, "next_tier": sum.NextTier, "points_to_next": sum.PointsToNext, "point_value_cents": sum.PointValueCent, "recent": sum.Recent})
+	c.JSON(http.StatusOK, struct {
+		UserID string `json:"user_id"`
+		loyalty.Summary
+	}{claims(c).Sub, sum})
 }
 
 func orEmpty[T any](v []T) []T {

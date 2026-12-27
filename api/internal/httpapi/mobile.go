@@ -53,6 +53,7 @@ func (s *Server) mobileExchange(c *gin.Context) {
 	var input struct {
 		Code     string `json:"code" binding:"required,max=2048"`
 		Verifier string `json:"verifier" binding:"min=43,max=128"`
+		Referral string `json:"referral_code"`
 	}
 	if !bind(c, &input) {
 		return
@@ -64,7 +65,7 @@ func (s *Server) mobileExchange(c *gin.Context) {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Google sign-in failed. Try again."})
 		return
 	}
-	u, err := s.Customers.Upsert(db.VerifiedLogin(ctx, p.Email), p.Email, p.Name)
+	u, err := s.Customers.SignIn(db.VerifiedLogin(ctx, p.Email), p.Email, p.Name, input.Referral)
 	if err != nil {
 		s.fail(c, err)
 		return

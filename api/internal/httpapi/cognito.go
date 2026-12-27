@@ -15,7 +15,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/tesserix/tiffin-service/api/internal/customers"
 	"github.com/tesserix/tiffin-service/api/internal/db"
+	"github.com/tesserix/tiffin-service/api/internal/loyalty"
 )
 
 const (
@@ -115,7 +117,15 @@ func (s *Server) google(c *gin.Context) {
 	if s.GoogleID != "" {
 		provider = "MothersDenGoogle"
 	}
-	cookie(c, flowCookie, state+"."+verifier+"."+destination(host, c.Query("next")), 600)
+	flow := state + "." + verifier + "." + destination(host, c.Query("next"))
+	if code := strings.ToUpper(strings.TrimSpace(c.Query("ref"))); host == customerHost && code != "" {
+		if !loyalty.ValidID(code) {
+			c.Redirect(http.StatusSeeOther, "/login?error=referral")
+			return
+		}
+		flow += "." + code
+	}
+	cookie(c, flowCookie, flow, 600)
 	q := url.Values{
 		"client_id":             {s.CognitoID},
 		"response_type":         {"code"},
@@ -203,6 +213,10 @@ func (s *Server) callback(c *gin.Context) {
 	raw, err := c.Cookie(flowCookie)
 	cookie(c, flowCookie, "", -1)
 	flow := strings.Split(raw, ".")
+	var referral string
+	if len(flow) == 4 && host == customerHost && loyalty.ValidID(flow[3]) {
+		referral, flow = flow[3], flow[:3]
+	}
 	fail := func() { c.Redirect(http.StatusSeeOther, "/login?error=google") }
 	if err != nil || host == "" || len(flow) != 3 || flow[0] == "" || flow[0] != c.Query("state") || c.Query("code") == "" {
 		fail()
@@ -227,7 +241,11 @@ func (s *Server) callback(c *gin.Context) {
 			return
 		}
 	}
-	u, err := s.Customers.Upsert(ctx, p.Email, p.Name)
+	u, err := s.Customers.SignIn(ctx, p.Email, p.Name, referral)
+	if errors.Is(err, customers.ErrReferral) {
+		c.Redirect(http.StatusSeeOther, "/login?error=referral")
+		return
+	}
 	if err != nil {
 		fail()
 		return

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/tesserix/tiffin-service/api/internal/billing"
@@ -17,6 +18,7 @@ import (
 
 var (
 	ErrInvalid       = errors.New("invalid input")
+	ErrReferral      = errors.New("check the referral code or remove it to continue")
 	ErrNotFound      = errors.New("not found")
 	ErrUnserviceable = errors.New("address could not be located")
 )
@@ -68,14 +70,27 @@ func NewService(pool *pgxpool.Pool, st *settings.Store, geo Geocoder) *Service {
 }
 
 func (s *Service) Upsert(ctx context.Context, email, name string) (User, error) {
+	return s.SignIn(ctx, email, name, "")
+}
+
+// SignIn only supplies the invitation on insert, never on a returning login.
+func (s *Service) SignIn(ctx context.Context, email, name, code string) (User, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	if email == "" || !strings.Contains(email, "@") {
 		return User{}, fmt.Errorf("%w: email", ErrInvalid)
 	}
 	var id string
-	err := s.pool.QueryRow(ctx, `insert into users (email, name) values ($1, $2)
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if len(code) > 12 {
+		return User{}, ErrReferral
+	}
+	err := s.pool.QueryRow(ctx, `insert into users (email, name, signup_code) values ($1, $2, nullif($3,''))
 		on conflict (email) do update set name = case when users.name = '' then excluded.name else users.name end
-		returning id`, email, strings.TrimSpace(name)).Scan(&id)
+		returning id`, email, strings.TrimSpace(name), code).Scan(&id)
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "P1001" {
+		return User{}, ErrReferral
+	}
 	if err != nil {
 		return User{}, fmt.Errorf("upsert user: %w", err)
 	}

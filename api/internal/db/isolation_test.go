@@ -74,3 +74,48 @@ func TestIsolationOnReusedConnection(t *testing.T) {
 		t.Fatalf("unscoped checkout inherited %d users: %v", visible, err)
 	}
 }
+
+func TestReferralIsolation(t *testing.T) {
+	ctx := t.Context()
+	pool, err := db.Connect(ctx, os.Getenv("ISOLATION_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	svc := customers.NewService(pool, settings.NewStore(pool), customers.DevGeocoder{})
+	login := func(email, code string) customers.User {
+		t.Helper()
+		u, err := svc.SignIn(db.VerifiedLogin(ctx, email), email, "Fixture", code)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	inviter := login("invite@example.test", "")
+	as := func(u customers.User) context.Context { return db.WithActor(ctx, u.ID, u.Email, false) }
+	const code = "MD-1234-5678"
+	if _, err := pool.Exec(as(inviter), "update users set loyalty_id=$1 where id=$2", code, inviter.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SignIn(db.VerifiedLogin(ctx, "new@example.test"), "new@example.test", "", "MD-0000-0000"); err != customers.ErrReferral {
+		t.Fatalf("invalid invite: %v", err)
+	}
+	friend := login("new@example.test", code)
+	other := login("unrelated@example.test", "")
+	login(other.Email, code)
+	login(inviter.Email, code)
+	login(friend.Email, "MD-0000-0000")
+	for _, u := range []customers.User{inviter, friend, other} {
+		var count int
+		want := 1
+		if u.ID == other.ID {
+			want = 0
+		}
+		if err := pool.QueryRow(as(u), "select count(*) from referrals").Scan(&count); err != nil || count != want {
+			t.Fatalf("visible invitations = %d, want %d: %v", count, want, err)
+		}
+	}
+	if _, err := pool.Exec(as(friend), "update referrals set inviter_points=300"); err == nil {
+		t.Fatal("customer could modify referrals")
+	}
+}
