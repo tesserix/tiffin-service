@@ -90,6 +90,7 @@ func New(d Deps) *gin.Engine {
 		v1.POST("/auth/dev", s.devLogin)
 	} else if s.CognitoID != "" {
 		v1.GET("/auth/google", s.google)
+		v1.POST("/auth/switch", s.switchAccount)
 		v1.GET("/auth/callback", s.callback)
 		v1.POST("/auth/logout", func(c *gin.Context) {
 			if !samePortal(c) {

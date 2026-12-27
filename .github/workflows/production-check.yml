@@ -2,7 +2,7 @@ name: Check Mother’s Den portals
 on:
   workflow_dispatch:
   pull_request:
-    paths: ["scripts/check_production.py"]
+    paths: ["scripts/check_production.py", "scripts/check_google_browser.py"]
 permissions:
   contents: read
 jobs:
@@ -15,3 +15,10 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/check_production.py
+      - run: python3 -m pip install playwright==1.55.0
+      - name: Check live sign-in in Chrome
+        run: |
+          python3 scripts/check_google_browser.py 2> "$RUNNER_TEMP/browser-error" || {
+            echo "::error::Chrome could not confirm the Google sign-in screen. Redirect URLs are suppressed."
+            exit 1
+          }

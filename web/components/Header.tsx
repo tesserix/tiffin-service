@@ -11,7 +11,7 @@ export function Header() {
   const cart = useCart();
   const path = usePathname();
   const meals = Object.values(cart).reduce((n, d) => n + Object.values(d).reduce((a, b) => a + b, 0), 0);
-  if (path.startsWith("/admin")) return null;
+  if (path.startsWith("/admin") || path === "/login") return null;
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-white">
       <div className="mx-auto flex min-h-14 max-w-7xl flex-wrap items-center gap-1 px-2 py-1 sm:gap-4 sm:px-6">

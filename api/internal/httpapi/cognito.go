@@ -61,6 +61,20 @@ func destination(host, next string) string {
 	return "/"
 }
 
+func (s *Server) switchAccount(c *gin.Context) {
+	if !samePortal(c) {
+		c.AbortWithStatus(http.StatusForbidden)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	cookie(c, sessionKey, "", -1)
+	q := url.Values{
+		"client_id":  {s.CognitoID},
+		"logout_uri": {"https://" + portal(c) + "/api/v1/auth/google"},
+	}
+	c.JSON(http.StatusOK, gin.H{"url": cognitoURL + "/logout?" + q.Encode()})
+}
+
 func (s *Server) google(c *gin.Context) {
 	host := portal(c)
 	if host == "" {

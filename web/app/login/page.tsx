@@ -3,7 +3,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { Button, Card, ErrorNote, Field, inputCls } from "@/components/ui";
 import { useSession } from "@/components/session";
-import { cognito } from "@/lib/api";
+import { api, cognito } from "@/lib/api";
 
 // Only plain same-site paths: no protocol-relative (//host), backslashes or control characters.
 const safeNext = (n: string | null) => (n && /^\/(?![/\\])[A-Za-z0-9\-._~/?=&%]*$/.test(n) ? n : null);
@@ -20,6 +20,18 @@ function LoginForm() {
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [switching, setSwitching] = useState(false);
+  const switchAccount = async () => {
+    setError(null);
+    setSwitching(true);
+    try {
+      const { url } = await api<{ url: string }>("/auth/switch", { method: "POST" });
+      window.location.assign(url);
+    } catch {
+      setSwitching(false);
+      setError("Couldn’t switch accounts. Please try again.");
+    }
+  };
   const go = async (e: string, n: string) => {
     setError(null);
     try {
@@ -33,9 +45,14 @@ function LoginForm() {
     const failure = params.get("error");
     return (
       <main className="mx-auto max-w-md space-y-5 px-4 py-12">
-        <h1 className="text-2xl font-semibold">{next === "/checkout" ? "Sign in to place your order" : "Sign in to Mother’s Den"}</h1>
-        {failure && <p role="alert">{failure === "access" ? "This Google account does not have kitchen access." : "Google sign-in didn’t finish. Please try again."}</p>}
-        <a className="block rounded-md bg-ink px-4 py-3 text-center text-white" href={`/api/v1/auth/google?next=${encodeURIComponent(safeNext(next) ?? "/")}`}>Continue with Google</a>
+        <h1 className="text-2xl font-semibold">{failure === "access" || next === "/admin" ? "Mother’s Den kitchen sign-in" : next === "/checkout" ? "Sign in to place your order" : "Sign in to Mother’s Den"}</h1>
+        {failure && <p role="alert">{failure === "access" ? "The selected Google account doesn’t have kitchen access. Choose an approved owner account." : "Google sign-in didn’t finish. Please try again."}</p>}
+        {failure !== "access" && <a className="block rounded-md bg-ink px-4 py-3 text-center text-white" href={`/api/v1/auth/google?next=${encodeURIComponent(safeNext(next) ?? "/")}`}>Continue with Google</a>}
+        <Button className="w-full" variant={failure === "access" ? "primary" : "soft"} disabled={switching} onClick={switchAccount}>
+          {switching ? "Opening Google…" : "Use a different Google account"}
+        </Button>
+        <p className="text-sm text-muted">Switching accounts clears your Fe3dr sign-in session in this browser.</p>
+        <ErrorNote message={error} />
       </main>
     );
   }

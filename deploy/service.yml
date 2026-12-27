@@ -28,6 +28,9 @@ Resources:
       ReadAttributes: [email, email_verified, name, picture]
       WriteAttributes: [email, name, picture]
       PreventUserExistenceErrors: ENABLED
+      LogoutURLs:
+        - https://mothersden.fe3dr.com/api/v1/auth/google
+        - https://admin-mothersden.fe3dr.com/api/v1/auth/google
       CallbackURLs:
         - https://mothersden.fe3dr.com/api/v1/auth/callback
         - https://admin-mothersden.fe3dr.com/api/v1/auth/callback
