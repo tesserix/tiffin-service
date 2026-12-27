@@ -16,26 +16,25 @@ export const useSession = () => {
   return v;
 };
 
-export function SessionProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [address, setAddress] = useState<Address | null>(null);
-  const [config, setConfig] = useState<PublicConfig | null>(null);
-  const [ready, setReady] = useState(false);
+type Profile = { user: User; address?: Address };
 
-  const refresh = useCallback(async () => {
-    if (await getToken()) {
-      try {
-        const me = await api<{ user: User; address?: Address }>("/me");
-        setUser(me.user);
-        setAddress(me.address ?? null);
-      } catch {
-        await setToken(null);
-        setUser(null);
-        setAddress(null);
-      }
-    }
-    setReady(true);
-  }, []);
+async function loadProfile() {
+  if (!(await getToken())) return null;
+  try {
+    return await api<Profile>("/me");
+  } catch {
+    await setToken(null);
+    return null;
+  }
+}
+
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const [profile, setProfile] = useState<Profile | null>();
+  const [config, setConfig] = useState<PublicConfig | null>(null);
+  const user = profile?.user ?? null;
+  const address = profile?.address ?? null;
+  const ready = profile !== undefined;
+  const refresh = useCallback(() => loadProfile().then(setProfile), []);
 
   useEffect(() => {
     api<PublicConfig>("/config").then(setConfig).catch(() => undefined);
@@ -55,8 +54,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await setToken(null);
-    setUser(null);
-    setAddress(null);
+    setProfile(null);
   }, []);
 
   useEffect(() => {

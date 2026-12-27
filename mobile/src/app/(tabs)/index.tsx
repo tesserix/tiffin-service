@@ -5,7 +5,7 @@ import { TextInput, FlatList, Pressable, ScrollView, StyleSheet, Text, View } fr
 import { ErrorState, Loading, Photo, Screen, Stepper } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useCart } from "@/lib/cart";
-import { addDays, clock12, longDay, money, shortDay } from "@/lib/format";
+import { addDays, longDay, money, shortDay } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { color, font, radius, shadow } from "@/lib/theme";
 import type { Item, MenuDay } from "@/lib/types";
@@ -26,9 +26,8 @@ export default function MenuScreen() {
   const [selected, setSelected] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    setError(null);
     api<{ days: MenuDay[] }>("/menu")
-      .then((r) => { setDays(r.days); prune(new Set(r.days.filter((d) => d.open).map((d) => d.date))); })
+      .then((r) => { setError(null); setDays(r.days); prune(new Set(r.days.filter((d) => d.open).map((d) => d.date))); })
       .catch((e: Error) => setError(e.message));
   }, [prune]);
   useEffect(load, [load]);
@@ -75,7 +74,7 @@ export default function MenuScreen() {
 
   return (
     <Screen>
-      {error ? <ErrorState message={error} onRetry={load} /> : !days ? <Loading /> : (
+      {error ? <ErrorState message={error} onRetry={() => { setError(null); load(); }} /> : !days ? <Loading /> : (
         <>
           <FlatList
             data={items}

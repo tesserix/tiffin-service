@@ -16,7 +16,6 @@ export default function Checkout() {
   const { cart, setQty, clear } = useCart();
   const [refresh, setRefresh] = useState(0);
   const [days, setDays] = useState<MenuDay[] | null>(null);
-  const [quote, setQuote] = useState<Quote | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -25,6 +24,9 @@ export default function Checkout() {
   const method = config?.payid_enabled && !cash ? "payid" : "cod";
   const body = useMemo(() => ({ payment_method: method, days: lines }), [lines, method]);
   const profileReady = !!user && user.phone !== "" && user.has_address;
+  const request = useMemo(() => ({ body, address, userId: user?.id }), [body, address, user?.id]);
+  const [priced, setPriced] = useState<{ request: typeof request; quote: Quote } | null>(null);
+  const quote = priced?.request === request ? priced.quote : null;
 
   useEffect(() => {
     api<{ days: MenuDay[] }>("/menu").then((r) => setDays(r.days)).catch((e: Error) => setError(e.message));
@@ -32,10 +34,11 @@ export default function Checkout() {
   useEffect(() => {
     if (!profileReady || lines.length === 0) return;
     let current = true;
-    setQuote(null);
-    api<Quote>("/orders/quote", { body }).then((q) => { if (!current) return; setQuote(q); setError(null); }).catch((e: Error) => { if (!current) return; setQuote(null); setError(e.message); });
+    api<Quote>("/orders/quote", { body: request.body })
+      .then((quote) => { if (current) { setPriced({ request, quote }); setError(null); } })
+      .catch((e: Error) => { if (current) { setPriced(null); setError(e.message); } });
     return () => { current = false; };
-  }, [body, profileReady, lines.length]);
+  }, [request, profileReady, lines.length]);
 
   const attempt = useRef({ basket: "", id: "" });
   const place = async () => {

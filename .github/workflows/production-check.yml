@@ -11,11 +11,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: python3 scripts/check_production.py
-      - run: python3 -m pip install playwright==1.55.0
+      - run: python3 -m pip install playwright==1.66.1
       - name: Check live sign-in in Chrome
         run: |
           xvfb-run -a python3 scripts/check_google_browser.py 2> "$RUNNER_TEMP/browser-error" || {

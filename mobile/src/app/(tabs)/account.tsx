@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Button, Loading, Screen } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -15,16 +15,21 @@ export function Field({ label, ...p }: { label: string } & React.ComponentProps<
 }
 
 export default function Account() {
-  const { user, address, ready, login, logout, refresh } = useSession();
-  const [form, setForm] = useState({ name: "", phone: "", line1: "", suburb: "", postcode: "", instructions: "" });
+  const { user, ready } = useSession();
+  if (!ready) return <Screen><Loading /></Screen>;
+  return <AccountForm key={user?.id ?? "guest"} />;
+}
+
+function AccountForm() {
+  const { user, address, login, logout, refresh } = useSession();
+  const [form, setForm] = useState(() => ({
+    name: user?.name ?? "", phone: user?.phone ?? "", line1: address?.line1 ?? "",
+    suburb: address?.suburb ?? "", postcode: address?.postcode ?? "", instructions: address?.instructions ?? "",
+  }));
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [referral, setReferral] = useState("");
-
-  useEffect(() => {
-    if (user) setForm({ name: user.name, phone: user.phone, line1: address?.line1 ?? "", suburb: address?.suburb ?? "", postcode: address?.postcode ?? "", instructions: address?.instructions ?? "" });
-  }, [user, address]);
 
   const guard = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -39,7 +44,6 @@ export default function Account() {
     }
   };
 
-  if (!ready) return <Screen><Loading /></Screen>;
   return (
     <Screen>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
