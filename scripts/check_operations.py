@@ -8,8 +8,13 @@ import zxingcpp
 
 
 INVITE = "https://chat.whatsapp.com/JqrrcBezeERE9EOUuLaQZN"
-code = zxingcpp.read_barcode(Image.open("out/mothers-den-whatsapp.png"))
-assert code and code.text == INVITE + "?mode=gi_t", "QR must match the published WhatsApp group"
+qr = Path("out/mothers-den-whatsapp.png")
+assert qr.read_bytes() == Path("public/mothers-den-whatsapp.png").read_bytes(), "Static export changed the QR"
+image = Image.open(qr).convert("L")
+code = zxingcpp.read_barcode(image, formats=zxingcpp.BarcodeFormat.QRCode)
+assert code is not None, f"Cannot read exported QR at {image.size}"
+assert code.bytes == (INVITE + "?mode=gi_t").encode("ascii"), f"Unexpected WhatsApp QR payload length {len(code.bytes)}"
+print("Verified WhatsApp QR and invite", flush=True)
 
 
 def exercise(browser, staff):
