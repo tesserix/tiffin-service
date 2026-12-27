@@ -11,15 +11,27 @@ def check(browser, staff, width, picture):
     with browser.new_context(viewport={"width": width, "height": 780}) as context:
         page = context.new_page()
         user = dict(id="1", name="Maya Rao", email="maya@example.test", is_admin=staff)
+        catalogue = [dict(id=str(i), name="Aloo Gobi" + suffix, active=True, price_cents=price,
+                          description="Fresh · Photo credits: /media/md27-credits.txt", sizes=[],
+                          photos=["md27-gobi.jpg"], photo_key="md27-gobi.jpg", kind="thali" if i == 0 else "item")
+                     for i, (suffix, price) in enumerate(zip([" Thali", " · 150 g", " · 300 g", " · 450 g"],
+                                                           [1200, 400, 700, 900]))]
+        address = {}
         logout = []
         failures = {320: [503], 768: [503, 503]}.get(width, [])
 
         def respond(route):
             path = urlsplit(route.request.url).path
+            if path == "/api/v1/me/address":
+                assert route.request.method == "PUT"
+                address.update(route.request.post_data_json)
+                return route.fulfill(json={"address": address})
             if path == "/api/v1/me":
+                if route.request.method == "PUT":
+                    user.update(route.request.post_data_json)
                 if failures:
                     return route.fulfill(status=failures.pop(), json={"error": "Temporary outage"})
-                return route.fulfill(json={"user": user, "picture": picture})
+                return route.fulfill(json={"user": user, "picture": picture, "address": address or None})
             if path == "/api/v1/auth/logout":
                 logout.append(route.request.method)
                 return route.fulfill(status=204)
@@ -30,7 +42,22 @@ def check(browser, staff, width, picture):
                            delivery_fee_cents=0, lines=[], rewards=[], cancel_fee_cents=0)
                 return route.fulfill(json={"orders": [dict(id="abc12345", created_at="2026-12-27", payment_method="cod",
                                                             days=[day], owed_applied_cents=250)]})
-            if path == "/api/v1/config" and not staff:
+            if path == "/api/v1/admin/items":
+                if route.request.method == "POST":
+                    entry = dict(route.request.post_data_json, id=str(len(catalogue)), photos=[], sizes=[])
+                    catalogue.append(entry)
+                    return route.fulfill(json=entry)
+                return route.fulfill(json={"items": catalogue})
+            if path.startswith("/api/v1/admin/items/"):
+                entry = catalogue[int(path.split("/")[5])]
+                if path.endswith("/photos"):
+                    entry.update(photos=["fixture.webp"], photo_key="fixture.webp")
+                else:
+                    entry.update(route.request.post_data_json)
+                return route.fulfill(json=entry)
+            if path == "/api/v1/admin/menu":
+                return route.fulfill(json={"days": []})
+            if path == "/api/v1/config":
                 return route.fulfill(json=dict(today="2026-12-29", timezone="Australia/Melbourne",
                     loyalty=dict(enabled=False), delivery_bands=[dict(max_km=5)], free_lead_minutes=1440,
                     cancellation_tiers=[dict(lead_minutes=120, percent=50)]))
@@ -80,11 +107,26 @@ def check(browser, staff, width, picture):
                 expect(toggle).to_be_focused()
                 expect(nav).to_be_hidden()
         else:
+            if width == 1280:
+                page.get_by_role("link", name="Add delivery address").click()
+                expect(page.get_by_label("Street address", exact=False)).to_be_visible()
+                page.get_by_role("button", name="Save details").click()
+                assert not address
+                page.get_by_label("Phone number", exact=False).fill("0400000000")
+                page.get_by_label("Street address", exact=False).fill("1 Test Street")
+                page.get_by_label("Suburb", exact=False).fill("Richmond")
+                page.get_by_label("Postcode", exact=False).fill("3121")
+                page.get_by_role("button", name="Save details").click()
+                expect(page.get_by_text("Delivery details saved.")).to_be_visible()
+                page.reload()
+                expect(page.get_by_label("Street address", exact=False)).to_have_value("1 Test Street")
+                page.goto("http://localhost:4173/")
+                expect(page.get_by_role("link", name="Richmond 3121")).to_be_visible()
             search = page.get_by_role("searchbox", name="Search dishes")
             expect(page.get_by_role("article").first).to_contain_text("Fresh")
             expect(page.get_by_text("Photo credits:", exact=False)).to_have_count(0)
             expect(page.get_by_role("article").first.locator("img")).to_have_attribute("src", "/dishes/chapati.webp")
-            assert len(list(Path("out/dishes").glob("*.webp"))) == 16
+            assert len(list(Path("out/dishes").glob("*.webp"))) == 40
             search.fill("DAL")
             expect(page.get_by_role("article")).to_have_count(1)
             page.get_by_role("button", name="Add Dal").click()
@@ -119,6 +161,17 @@ def check(browser, staff, width, picture):
         page.wait_for_url("**/login")
         assert logout == ["POST"]
         print("Kitchen" if staff else "Customer", width, "passed")
+        if staff and width == 1280:
+            page.goto("http://localhost:4173/admin/items")
+            expect(page.get_by_alt_text("Aloo Gobi Thali")).to_have_attribute("src", "/dishes/gobi-plate.webp")
+            expect(page.get_by_text("Photo credits:", exact=False)).to_have_count(0)
+            page.goto("http://localhost:4173/admin/menu")
+            page.get_by_text("Vegetarian sets", exact=True).click(timeout=5000)
+            page.get_by_role("button", name="Create Mix Veg Curry").click(timeout=5000)
+            expect(page.get_by_role("checkbox", name="Mix Veg Curry Thali", exact=False)).to_be_visible()
+            assert len(catalogue) == 8
+            assert all(i["active"] and i["photos"] for i in catalogue)
+            assert sorted(i["price_cents"] for i in catalogue[4:]) == [400, 700, 900, 1200]
         if staff and width == 320:
             user.update(is_admin=False, is_chef=True)
             page.goto("http://localhost:4173/admin/queue")

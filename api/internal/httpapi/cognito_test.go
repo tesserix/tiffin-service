@@ -101,7 +101,7 @@ func TestPortalDestinations(t *testing.T) {
 			t.Errorf("unexpected return path %q", path)
 		}
 	}
-	if destination(customerHost, "/chat?date=2027-01-02") != "/chat?date=2027-01-02" || destination(vendorHost, "/checkout") != "/admin" {
+	if destination(customerHost, "/address") != "/address" || destination(customerHost, "/chat?date=2027-01-02") != "/chat?date=2027-01-02" || destination(vendorHost, "/checkout") != "/admin" {
 		t.Fatal("lost chat date or vendor landing")
 	}
 }

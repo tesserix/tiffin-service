@@ -58,7 +58,7 @@ export function Header() {
         <Link href="/" aria-label="Mother's Den Tiffin Service home" className="mr-auto flex">
           <Logo />
         </Link>
-        <Link href={user ? "/checkout" : "/login"}
+        <Link href={user ? "/address" : "/login?next=/address"}
           className="mr-auto hidden max-w-56 items-center gap-1 rounded-full bg-brand-soft px-3 py-2 text-sm text-brand xl:flex">
           <MapPin size={16} className="shrink-0" />
           <span className="truncate">{address ? `${address.suburb} ${address.postcode}` : "Add delivery address"}</span>

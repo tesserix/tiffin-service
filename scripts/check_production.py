@@ -65,6 +65,8 @@ def check(host, vendor):
 
 def check_release():
     host = "mothersden.fe3dr.com"
+    headers, body = request(host, "/address", [200])
+    assert "text/html" in headers["content-type"] and b"/_next/" in body
     for path, ttl in [("menu", 3), ("config", 5), ("rewards", 5)]:
         for _ in range(3):
             headers, body = request(host, "/api/v1/" + path, [200])
