@@ -62,6 +62,7 @@ func (data snapshot) pdf(id string, issued time.Time) ([]byte, error) {
 	p.SetCreationDate(issued.UTC())
 	p.SetModificationDate(issued.UTC())
 	p.SetCatalogSort(true)
+	p.AliasNbPages("{nb}")
 	p.SetAutoPageBreak(false, 0)
 	p.AddUTF8FontFromBytes("Go", "", goregular.TTF)
 	p.AddUTF8FontFromBytes("Go", "B", gobold.TTF)
@@ -77,13 +78,21 @@ func (data snapshot) pdf(id string, issued time.Time) ([]byte, error) {
 		p.AddPage()
 		p.SetFillColor(31, 77, 58)
 		p.Rect(0, 0, 210, 4, "F")
-		text(16, 15, 100, 21, "B", "L", "Mother’s Den")
+		p.RoundedRect(16, 12, 13, 13, 3, "1234", "F")
+		p.SetFillColor(255, 255, 255)
+		for i := range 3 {
+			p.RoundedRect(19, 15+float64(i)*2.6, 7, 1.9, 0.7, "1234", "F")
+		}
+		p.SetDrawColor(212, 225, 218)
+		p.Line(16, 35, 194, 35)
+		p.Line(16, 275, 194, 275)
+		text(32, 15, 100, 20, "B", "L", "Mother’s Den")
 		text(120, 15, 74, 18, "B", "R", "INVOICE")
-		text(16, 25, 120, 9, "", "L", "MD-"+strings.ToUpper(id))
-		text(130, 25, 64, 9, "", "R", issued.UTC().Format("02 Jan 2006 • UTC"))
+		text(16, 27, 120, 9, "", "L", "MD-"+strings.ToUpper(id))
+		text(130, 27, 64, 9, "", "R", issued.UTC().Format("02 Jan 2006 • UTC"))
 		text(16, 278, 130, 9, "", "L", "Mother’s Den Tiffin Service   /   mothersden.fe3dr.com")
-		text(155, 278, 39, 9, "", "R", fmt.Sprintf("Page %d", p.PageNo()))
-		y = 38
+		text(155, 278, 39, 9, "", "R", fmt.Sprintf("Page %d of {nb}", p.PageNo()))
+		y = 40
 	}
 	table := func() {
 		p.SetFillColor(232, 242, 234)
@@ -117,7 +126,9 @@ func (data snapshot) pdf(id string, issued time.Time) ([]byte, error) {
 	y += 5
 	table()
 	row := func(name, qty, unit, amount string) {
-		for i, line := range wrap(name, 87) {
+		lines := wrap(name, 87)
+		room(float64(len(lines))*7 + 1)
+		for i, line := range lines {
 			room(8)
 			text(19, y, 90, 10, "", "L", line)
 			if i == 0 {
@@ -131,8 +142,17 @@ func (data snapshot) pdf(id string, issued time.Time) ([]byte, error) {
 	total := data.Fees
 	verified := data.Method == "payid" && len(data.Days) > 0
 	for _, day := range data.Days {
-		room(18)
-		text(16, y, 178, 10, "B", "L", "Delivered   "+day.Date+"     "+day.Reference)
+		required := 18.0
+		for _, line := range day.Lines {
+			required += float64(len(wrap(line.Name, 87))) * 7
+		}
+		if required > 204 {
+			required = 22
+		}
+		room(required)
+		date, _ := time.Parse("2006-01-02", day.Date)
+		text(19, y, 100, 10, "B", "L", date.Format("Mon, 02 Jan 2006"))
+		text(120, y, 71, 9, "", "R", day.Reference)
 		y += 8
 		subtotal := day.Delivery
 		for _, line := range day.Lines {
@@ -148,7 +168,8 @@ func (data snapshot) pdf(id string, issued time.Time) ([]byte, error) {
 		}
 		total += subtotal
 		verified = verified && day.Received
-		y += 3
+		p.Line(19, y+1, 191, y+1)
+		y += 4
 	}
 	if data.Fees > 0 {
 		row("Previous cancellation fees", "", "", aud(data.Fees))
@@ -157,8 +178,8 @@ func (data snapshot) pdf(id string, issued time.Time) ([]byte, error) {
 	p.SetFillColor(31, 77, 58)
 	p.RoundedRect(16, y+2, 178, 14, 2, "1234", "F")
 	p.SetTextColor(255, 255, 255)
-	text(20, y+5, 90, 12, "B", "L", "Total  /  AUD")
-	text(111, y+5, 79, 14, "B", "R", aud(total))
+	text(19, y+5, 90, 12, "B", "L", "Total  /  AUD")
+	text(111, y+5, 80, 14, "B", "R", aud(total))
 	p.SetTextColor(27, 65, 49)
 	method := map[string]string{"payid": "PayID", "cod": "Cash on delivery", "stripe": "Card"}[data.Method]
 	if verified {

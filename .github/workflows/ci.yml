@@ -68,6 +68,9 @@ jobs:
           cd "$RUNNER_TEMP"
           pdftoppm -singlefile -png -scale-to 1000 invoice.pdf preview
           test -s preview.png
+          pdftoppm -png -scale-to 850 invoice.pdf.long.pdf long
+          pdftotext -bbox invoice.pdf.long.pdf layout.xml
+          python3 "$GITHUB_WORKSPACE/scripts/check_invoice.py" layout.xml
           pdftotext -layout invoice.pdf invoice.txt
           grep -F 'Dal thali' invoice.txt
           grep -F '81.00' invoice.txt

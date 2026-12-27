@@ -52,8 +52,17 @@ export async function downloadFile(path: string, filename: string) {
   const response = await fetch("/api/v1" + path, { headers, cache: "no-store" });
   if (!response.ok) throw new Error("Download unavailable. Please refresh and try again.");
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(await response.blob());
+  const signed = response.headers.get("content-type")?.includes("application/json");
+  if (signed) {
+    const { url } = await response.json();
+    const target = new URL(url);
+    if (target.protocol !== "https:" || !target.hostname.endsWith(".amazonaws.com")) throw new Error("Invalid download location.");
+    link.href = target.href;
+    link.referrerPolicy = "no-referrer";
+  } else {
+    link.href = URL.createObjectURL(await response.blob());
+  }
   link.download = filename;
   link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  if (!signed) setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }

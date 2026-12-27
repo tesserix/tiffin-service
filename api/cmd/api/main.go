@@ -134,7 +134,7 @@ func run(log *slog.Logger) error {
 		}
 		go expireChats(ctx, chats, log)
 	}
-	var archive orders.ArchiveStore
+	var archive httpapi.InvoiceArchive
 	if bucket := os.Getenv("ARCHIVE_BUCKET"); bucket != "" {
 		archive, err = media.NewS3(ctx, media.Config{Bucket: bucket, Region: os.Getenv("AWS_REGION")})
 		if err != nil {

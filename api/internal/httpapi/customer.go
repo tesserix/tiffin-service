@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"net/http"
 	"strings"
 	"time"
@@ -267,6 +268,22 @@ func (s *Server) invoice(c *gin.Context) {
 	}
 	if err != nil {
 		s.fail(c, err)
+		return
+	}
+	if s.Archive != nil {
+		// Downloads can precede the first scheduled archival run.
+		id := c.Param("id")
+		if err := s.Archive.Put(ctx, "orders/"+id+"/invoice.pdf", "application/pdf", bytes.NewReader(data)); err != nil {
+			c.AbortWithStatus(http.StatusServiceUnavailable)
+			return
+		}
+		link, err := s.Archive.InvoiceLink(ctx, id, time.Minute)
+		if err != nil {
+			c.AbortWithStatus(http.StatusServiceUnavailable)
+			return
+		}
+		c.Header("Referrer-Policy", "no-referrer")
+		c.JSON(http.StatusOK, gin.H{"url": link, "expires_in": 60})
 		return
 	}
 	c.Header("Content-Disposition", `attachment; filename="invoice-`+c.Param("id")+`.pdf"`)

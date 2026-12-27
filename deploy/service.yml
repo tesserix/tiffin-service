@@ -299,6 +299,9 @@ Resources:
                 Action: s3:PutObject
                 Resource: !Sub '${Archive.Arn}/orders/*'
               - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub '${Archive.Arn}/orders/*/invoice.pdf'
+              - Effect: Allow
                 Action: [s3:GetObject, s3:PutObject]
                 Resource: !Sub '${Media.Arn}/*'
               - Effect: Allow
