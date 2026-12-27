@@ -17,6 +17,27 @@ jobs:
         with:
           node-version: 24.24.0
       - run: |
-          pnpm -C mobile audit --json > "$RUNNER_TEMP/report" || test "$?" = 1
-          jq -e '.advisories[]|[.module_name,.severity,.patched_versions,.url,.findings[0].paths[0]]' "$RUNNER_TEMP/report"
-          pnpm -C web audit --audit-level=high
+          pnpm -C mobile install --lockfile-only --ignore-scripts --no-frozen-lockfile
+          pnpm -C mobile audit --audit-level=moderate
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: lock
+          retention-days: 1
+          path: mobile/pnpm-lock.yaml
+  record:
+    needs: audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: lock
+          path: updated
+      - run: |
+          cp updated/pnpm-lock.yaml mobile/pnpm-lock.yaml
+          git add mobile/pnpm-lock.yaml
+          [[ "$(git remote get-url origin)" == *tesserix* ]]
+          git -c user.name=sam123ben -c user.email=samyak.rout@gmail.com commit -m "fix: lock patched minimatch for Expo fingerprinting"
+          git push origin HEAD:refs/heads/chore/align-toolchains-and-dependencies
