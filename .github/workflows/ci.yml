@@ -159,6 +159,19 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - run: pipx run cfn-lint -i W -t deploy/*.yml
+      - name: Verify public cache allowlist and database connection budget
+        shell: ruby {0}
+        run: |
+          require "yaml"
+          resources = YAML.load_file("deploy/service.yml").fetch("Resources")
+          limit = resources.dig("Api", "Properties", "ReservedConcurrentExecutions")
+          pool = Integer(File.read("api/cmd/api/main.go")[/pool_max_conns=(\d+)/, 1])
+          abort "Unsafe database budget" unless limit == 16 && limit * pool <= 32
+          routes = resources.dig("Distribution", "Properties", "DistributionConfig", "CacheBehaviors")
+          cached = routes.select { |r| r["CachePolicyId"] == "PublicCatalogueCache" }
+          abort "Unexpected public API paths" unless cached.map { |r| r["PathPattern"] }.sort == %w[/api/v1/config /api/v1/menu /api/v1/rewards]
+          api = routes.find { |r| r["PathPattern"] == "/api/*" }
+          abort "Private API caching enabled" unless api.fetch("CachePolicyId") == "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
       - run: python3 scripts/check_relay.py
       - run: python3 scripts/check_delivery.py
 

@@ -92,6 +92,7 @@ func (s *Server) publicRewards(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
+	c.Header("Cache-Control", "public, max-age=0, s-maxage=5")
 	c.JSON(http.StatusOK, gin.H{"rewards": rs})
 }
 

@@ -487,7 +487,7 @@ Resources:
       Handler: bootstrap
       MemorySize: 512
       Timeout: 25
-      ReservedConcurrentExecutions: 4
+      ReservedConcurrentExecutions: 16
       Code:
         S3Bucket: mothersden-releases-838547582458
         S3Key: !Sub 'api/${Release}.zip'
@@ -607,6 +607,13 @@ Resources:
             FunctionAssociations:
               - {EventType: viewer-request, FunctionARN: !GetAtt Router.FunctionARN}
           - PathPattern: /api/v1/config
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            Compress: true
+            CachePolicyId: !Ref PublicCatalogueCache
+            FunctionAssociations:
+              - {EventType: viewer-request, FunctionARN: !GetAtt Router.FunctionARN}
+          - PathPattern: /api/v1/rewards
             TargetOriginId: api
             ViewerProtocolPolicy: https-only
             Compress: true

@@ -65,12 +65,16 @@ def check(host, vendor):
 
 def check_release():
     host = "mothersden.fe3dr.com"
-    for path, ttl in [("menu", 3), ("config", 5)]:
-        for _ in range(2):
+    for path, ttl in [("menu", 3), ("config", 5), ("rewards", 5)]:
+        for _ in range(3):
             headers, body = request(host, "/api/v1/" + path, [200])
             assert "s-maxage=" + str(ttl) in headers["cache-control"]
             assert "set-cookie" not in headers
             json.loads(body)
+            if headers.get("x-cache") == "Hit from cloudfront":
+                break
+        else:
+            raise RuntimeError(f"No CloudFront hit for {path}")
         print(path, headers.get("x-cache", "unknown cache status"))
     headers, body = request(host, "/api/v1/auth/mobile/start", [200],
                             {"X-Mothersden": "1", "Origin": "https://" + host}, method="POST")
