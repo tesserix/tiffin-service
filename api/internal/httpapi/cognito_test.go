@@ -1,0 +1,99 @@
+package httpapi
+
+import (
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"testing"
+	"time"
+)
+
+func TestCognitoLogin(t *testing.T) {
+	r := New(Deps{CognitoID: "test-client", Now: time.Now, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	call := func(method, path, portal string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, nil)
+		req.Header.Set("X-Portal", portal)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+	const host = "mothersden.fe3dr.com"
+	if got := call("POST", "/api/v1/auth/dev", host).Code; got != 404 {
+		t.Fatalf("dev login returned %d", got)
+	}
+	if got := call("GET", "/api/v1/auth/google", "evil.example").Code; got != 400 {
+		t.Fatalf("unknown portal returned %d", got)
+	}
+	w := call("GET", "/api/v1/auth/google?next=//evil.example", host)
+	u, err := url.Parse(w.Header().Get("Location"))
+	if err != nil || u.Scheme != "https" || u.Host != "login.fe3dr.com" || u.Path != "/oauth2/authorize" {
+		t.Fatal("wrong authorization endpoint")
+	}
+	q := u.Query()
+	if q.Get("identity_provider") != "Google" || q.Get("redirect_uri") != "https://"+host+"/api/v1/auth/callback" ||
+		q.Get("client_id") != "test-client" || q.Get("state") == "" || q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" {
+		t.Fatal("missing Google, callback or PKCE binding")
+	}
+	cookies := w.Result().Cookies()
+	if len(cookies) != 1 || !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].Domain != "" || cookies[0].SameSite != http.SameSiteLaxMode {
+		t.Fatal("flow cookie must be private to this host")
+	}
+	if got := call("GET", "/api/v1/auth/callback?code=x&state=bad", host).Header().Get("Location"); got != "/login?error=google" {
+		t.Fatalf("unexpected callback redirect %q", got)
+	}
+}
+
+func TestVerifiedGoogleProfile(t *testing.T) {
+	for _, raw := range []string{
+		`{"email":"owner@example.test","email_verified":false,"sub":"1"}`,
+		`{"email":"owner@example.test","sub":"1"}`,
+		`{"email_verified":true,"sub":"1"}`,
+	} {
+		if _, err := verifiedProfile([]byte(raw)); err == nil {
+			t.Fatal("accepted unverified or missing email")
+		}
+	}
+	p, err := verifiedProfile([]byte(`{"email":"owner@example.test","sub":"1","email_verified":true}`))
+	if err != nil || p.Email != "owner@example.test" {
+		t.Fatal("verified Google profile rejected")
+	}
+}
+
+func TestProductionPortalBoundaries(t *testing.T) {
+	r := New(Deps{CognitoID: "test-client", OriginKey: "edge", Now: time.Now, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	for _, tc := range []struct {
+		method, path, key, origin string
+		want                      int
+	}{
+		{"GET", "/auth/google", "", "", 403},
+		{"POST", "/auth/logout", "edge", "https://other.fe3dr.com", 403},
+		{"POST", "/auth/logout", "edge", "https://" + customerHost, 204},
+		{"GET", "/admin/items", "edge", "", 403},
+		{"GET", "/me", "edge", "", 401},
+	} {
+		req := httptest.NewRequest(tc.method, "/api/v1"+tc.path, nil)
+		req.Header.Set("X-Portal", customerHost)
+		req.Header.Set("X-Origin-Key", tc.key)
+		req.Header.Set("X-Mothersden", "1")
+		req.Header.Set("Origin", tc.origin)
+		req.Header.Set("Authorization", "Bearer ignored")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != tc.want {
+			t.Errorf("%s %s returned %d, want %d", tc.method, tc.path, w.Code, tc.want)
+		}
+	}
+}
+
+func TestPortalDestinations(t *testing.T) {
+	for _, path := range []string{"//evil.example", "/admin", "/chat?date=bad", "/checkout/../admin"} {
+		if destination(customerHost, path) != "/" {
+			t.Errorf("unexpected return path %q", path)
+		}
+	}
+	if destination(customerHost, "/chat?date=2027-01-02") != "/chat?date=2027-01-02" || destination(vendorHost, "/checkout") != "/admin" {
+		t.Fatal("lost chat date or vendor landing")
+	}
+}

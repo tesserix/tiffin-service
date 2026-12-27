@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
-import { api } from "@/lib/api";
+import { api, photoLimit, photoTooLarge } from "@/lib/api";
 import { money } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
 import type { Item } from "@/lib/types";
@@ -31,6 +31,7 @@ export default function Items() {
       if (draft.id) await api(`/admin/items/${draft.id}`, { method: "PUT", body });
       else {
         if (files.length === 0) return setFormError("Add at least 1 photo");
+        if (files.some(photoTooLarge)) return setFormError(`Choose photos up to ${photoLimit} MB each.`);
         const created = await api<Item>("/admin/items", { body });
         createdId = created.id;
         for (const f of files) {

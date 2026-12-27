@@ -1,0 +1,184 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+const (
+	customerHost = "mothersden.fe3dr.com"
+	vendorHost   = "admin-mothersden.fe3dr.com"
+	cognitoURL   = "https://login.fe3dr.com"
+	flowCookie   = "__Host-md-flow"
+	sessionKey   = "__Host-md-session"
+)
+
+func portal(c *gin.Context) string {
+	switch host := c.GetHeader("X-Portal"); host {
+	case customerHost, vendorHost:
+		return host
+	}
+	return ""
+}
+
+func samePortal(c *gin.Context) bool {
+	host := portal(c)
+	return host != "" && c.GetHeader("X-Mothersden") == "1" &&
+		(c.Request.Method == http.MethodGet || c.GetHeader("Origin") == "https://"+host)
+}
+
+func cookie(c *gin.Context, name, value string, seconds int) {
+	http.SetCookie(c.Writer, &http.Cookie{Name: name, Value: value, Path: "/", MaxAge: seconds,
+		Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+}
+
+func destination(host, next string) string {
+	if host == vendorHost {
+		return "/admin"
+	}
+	switch next {
+	case "/checkout", "/chat", "/orders", "/rewards":
+		return next
+	}
+	if date, ok := strings.CutPrefix(next, "/chat?date="); ok {
+		if _, err := time.Parse(time.DateOnly, date); err == nil {
+			return next
+		}
+	}
+	return "/"
+}
+
+func (s *Server) google(c *gin.Context) {
+	host := portal(c)
+	if host == "" {
+		c.AbortWithStatus(http.StatusBadRequest)
+		return
+	}
+	state, verifier := rand.Text(), rand.Text()+rand.Text()
+	challenge := sha256.Sum256([]byte(verifier))
+	cookie(c, flowCookie, state+"."+verifier+"."+destination(host, c.Query("next")), 600)
+	q := url.Values{
+		"client_id":             {s.CognitoID},
+		"response_type":         {"code"},
+		"identity_provider":     {"Google"},
+		"prompt":                {"select_account"},
+		"redirect_uri":          {"https://" + host + "/api/v1/auth/callback"},
+		"scope":                 {"openid email profile"},
+		"state":                 {state},
+		"code_challenge_method": {"S256"},
+		"code_challenge":        {base64.RawURLEncoding.EncodeToString(challenge[:])},
+	}
+	c.Header("Cache-Control", "no-store")
+	c.Redirect(http.StatusFound, cognitoURL+"/oauth2/authorize?"+q.Encode())
+}
+
+type profile struct {
+	Sub      string          `json:"sub"`
+	Email    string          `json:"email"`
+	Verified json.RawMessage `json:"email_verified"`
+	Name     string          `json:"name"`
+}
+
+func verifiedProfile(raw []byte) (profile, error) {
+	var p profile
+	if json.Unmarshal(raw, &p) != nil || p.Sub == "" || p.Email == "" || (string(p.Verified) != "true" && string(p.Verified) != `"true"`) {
+		return profile{}, errors.New("missing verified identity")
+	}
+	return p, nil
+}
+
+// Only the server exchanges the code. Use the access token directly at
+// Cognito's UserInfo endpoint, never accept a browser-supplied profile.
+func (s *Server) exchange(ctx context.Context, host, code, verifier string) (profile, error) {
+	form := url.Values{
+		"client_id":     {s.CognitoID},
+		"grant_type":    {"authorization_code"},
+		"code":          {code},
+		"redirect_uri":  {"https://" + host + "/api/v1/auth/callback"},
+		"code_verifier": {verifier},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cognitoURL+"/oauth2/token", strings.NewReader(form.Encode()))
+	if err != nil {
+		return profile{}, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		return profile{}, err
+	}
+	defer resp.Body.Close()
+	var token struct {
+		Access string `json:"access_token"`
+	}
+	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&token) != nil || token.Access == "" {
+		return profile{}, errors.New("code exchange failed")
+	}
+	info, err := http.NewRequestWithContext(ctx, http.MethodGet, cognitoURL+"/oauth2/userInfo", nil)
+	if err != nil {
+		return profile{}, err
+	}
+	info.Header.Set("Authorization", "Bearer "+token.Access)
+	res, err := client.Do(info)
+	if err != nil {
+		return profile{}, err
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 65536))
+	if err != nil || res.StatusCode != 200 {
+		return profile{}, errors.New("profile unavailable")
+	}
+	return verifiedProfile(raw)
+}
+
+func (s *Server) callback(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Header("Referrer-Policy", "no-referrer")
+	host := portal(c)
+	raw, err := c.Cookie(flowCookie)
+	cookie(c, flowCookie, "", -1)
+	flow := strings.Split(raw, ".")
+	fail := func() { c.Redirect(http.StatusSeeOther, "/login?error=google") }
+	if err != nil || host == "" || len(flow) != 3 || flow[0] == "" || flow[0] != c.Query("state") || c.Query("code") == "" {
+		fail()
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+	p, err := s.exchange(ctx, host, c.Query("code"), flow[1])
+	if err != nil {
+		fail()
+		return
+	}
+	u, err := s.Customers.Upsert(ctx, p.Email, p.Name)
+	if err != nil {
+		fail()
+		return
+	}
+	next := destination(host, flow[2])
+	if host == vendorHost && !u.IsAdmin {
+		if !u.IsChef {
+			c.Redirect(http.StatusSeeOther, "/login?error=access")
+			return
+		}
+		next = "/admin/messages"
+	}
+	token, err := s.Signer.Issue(u.ID, u.Email, time.Hour)
+	if err != nil {
+		fail()
+		return
+	}
+	cookie(c, sessionKey, token, 3600)
+	c.Redirect(http.StatusSeeOther, next)
+}

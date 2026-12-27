@@ -1,0 +1,232 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Mother’s Den production API and static storefront
+Parameters:
+  Release:
+    Type: String
+    AllowedPattern: '[a-f0-9]{40}'
+  Certificate:
+    Type: String
+    AllowedPattern: 'arn:aws:acm:us-east-1:838547582458:certificate/[a-f0-9-]+'
+  Database:
+    Type: AWS::SSM::Parameter::Value<String>
+    Default: /platform/postgres/endpoint
+  ClientGroup:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::SecurityGroup::Id>
+    Default: /platform/postgres/clients/fe3dr/security-group-id
+Resources:
+  Login:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: ap-south-1_oPD9yBUzP
+      ClientName: mothersden-production
+      GenerateSecret: false
+      SupportedIdentityProviders: [Google]
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email, profile]
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      ReadAttributes: [email, email_verified, name, picture]
+      WriteAttributes: [email, name, picture]
+      PreventUserExistenceErrors: ENABLED
+      CallbackURLs:
+        - https://mothersden.fe3dr.com/api/v1/auth/callback
+        - https://admin-mothersden.fe3dr.com/api/v1/auth/callback
+  Signing:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      GenerateSecretString: {PasswordLength: 48, ExcludePunctuation: true}
+  Encryption:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      GenerateSecretString: {PasswordLength: 32, ExcludePunctuation: true}
+  OriginKey:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      GenerateSecretString: {PasswordLength: 48, ExcludePunctuation: true}
+  Media:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+  Site:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: mothersden-web-838547582458
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/mothersden-api
+      RetentionInDays: 14
+  Runtime:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal: {Service: lambda.amazonaws.com}
+      Policies:
+        - PolicyName: runtime
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Logs.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub '${Media.Arn}/*'
+              - Effect: Allow
+                Action: [ec2:CreateNetworkInterface, ec2:DescribeNetworkInterfaces, ec2:DescribeSubnets, ec2:DeleteNetworkInterface, ec2:AssignPrivateIpAddresses, ec2:UnassignPrivateIpAddresses]
+                Resource: '*'
+              - Effect: Deny
+                Action: ec2:*
+                Resource: '*'
+                Condition:
+                  ArnEquals:
+                    lambda:SourceFunctionArn: arn:aws:lambda:ap-south-1:838547582458:function:mothersden-api
+  Api:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: mothersden-api
+      Runtime: provided.al2023
+      Architectures: [arm64]
+      Handler: bootstrap
+      MemorySize: 512
+      Timeout: 25
+      ReservedConcurrentExecutions: 4
+      Code:
+        S3Bucket: mothersden-releases-838547582458
+        S3Key: !Sub 'api/${Release}.zip'
+      Role: !GetAtt Runtime.Arn
+      Layers: ['arn:aws:lambda:ap-south-1:753240598075:layer:LambdaAdapterLayerArm64:30']
+      VpcConfig:
+        SecurityGroupIds: [!Ref ClientGroup, !ImportValue mothersden-https]
+        SubnetIds: !Split [',', !ImportValue mothersden-subnets]
+      Environment:
+        Variables:
+          APP_ENV: production
+          AUTH_MODE: cognito
+          COGNITO_CLIENT_ID: !Ref Login
+          AWS_LWA_READINESS_CHECK_PATH: /healthz
+          S3_BUCKET: !Ref Media
+          PGHOST: !Ref Database
+          PGPASSWORD: '{{resolve:secretsmanager:mothersden/production/postgres:SecretString}}'
+          AUTH_SIGNING_KEY: !Sub '{{resolve:secretsmanager:${Signing}:SecretString}}'
+          SECRETS_KEY: !Sub '{{resolve:secretsmanager:${Encryption}:SecretString}}'
+          ORIGIN_KEY: !Sub '{{resolve:secretsmanager:${OriginKey}:SecretString}}'
+  Http:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: mothersden
+      ProtocolType: HTTP
+      Target: !GetAtt Api.Arn
+  Invoke:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Api
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${Http}/*'
+  Access:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: mothersden-site
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+  Router:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: mothersden-router
+      AutoPublish: true
+      FunctionConfig: {Comment: Mother’s Den portal routing, Runtime: cloudfront-js-2.0}
+      FunctionCode: |
+        function handler(event) {
+          var r = event.request, host = r.headers.host.value;
+          var admin = host === 'admin-mothersden.fe3dr.com';
+          if (!admin && host !== 'mothersden.fe3dr.com') return {statusCode:403};
+          r.headers['x-portal'] = {value:host};
+          if (/^\/(api|media)\//.test(r.uri)) return r;
+          if (admin && r.uri === '/') return {statusCode:302, headers:{location:{value:'/admin'}}};
+          if (!admin && /^\/admin([/.]|$)/.test(r.uri)) return {statusCode:404};
+          if (r.uri === '/') r.uri = '/index.html';
+          else if (!r.uri.includes('.')) r.uri = r.uri.replace(/\/$/, '') + '.html';
+          return r;
+        }
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Aliases: [mothersden.fe3dr.com, admin-mothersden.fe3dr.com]
+        ViewerCertificate:
+          AcmCertificateArn: !Ref Certificate
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+        Origins:
+          - Id: site
+            DomainName: !GetAtt Site.RegionalDomainName
+            OriginAccessControlId: !Ref Access
+            S3OriginConfig: {OriginAccessIdentity: ''}
+          - Id: api
+            DomainName: !Sub '${Http}.execute-api.ap-south-1.amazonaws.com'
+            CustomOriginConfig: {OriginProtocolPolicy: https-only, OriginSSLProtocols: [TLSv1.2]}
+            OriginCustomHeaders:
+              - HeaderName: X-Origin-Key
+                HeaderValue: !Sub '{{resolve:secretsmanager:${OriginKey}:SecretString}}'
+        DefaultCacheBehavior:
+          TargetOriginId: site
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          FunctionAssociations:
+            - {EventType: viewer-request, FunctionARN: !GetAtt Router.FunctionARN}
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            FunctionAssociations:
+              - {EventType: viewer-request, FunctionARN: !GetAtt Router.FunctionARN}
+          - PathPattern: /media/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+            FunctionAssociations:
+              - {EventType: viewer-request, FunctionARN: !GetAtt Router.FunctionARN}
+  SiteRead:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Site
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: s3:GetObject
+            Resource: !Sub '${Site.Arn}/*'
+            Principal: {Service: cloudfront.amazonaws.com}
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}'
+Outputs:
+  DnsTarget:
+    Value: !GetAtt Distribution.DomainName

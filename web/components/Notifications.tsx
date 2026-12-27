@@ -4,7 +4,7 @@ import { useChime } from "@/lib/useChime";
 import { Bell, Volume2, VolumeX } from "lucide-react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
-import { api } from "@/lib/api";
+import { api, cognito } from "@/lib/api";
 import { useSession } from "./session";
 import { Popover, PopoverContent, PopoverTrigger } from "./shadcn/popover";
 
@@ -36,7 +36,7 @@ export function Notifications({ children }: { children: ReactNode }) {
       } catch {
         /* Resume after temporary connection failures. */
       }
-      if (!ctl.signal.aborted) timer = setTimeout(refresh, 1500);
+      if (!ctl.signal.aborted) timer = setTimeout(refresh, cognito ? (document.hidden ? 60000 : 10000) : 1500);
     }
     void refresh();
     return () => {

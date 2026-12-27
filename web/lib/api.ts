@@ -1,4 +1,8 @@
 const TOKEN_KEY = "tiffin.token";
+export const cognito = process.env.NEXT_PUBLIC_AUTH_MODE === "cognito";
+// Leave room for API Gateway's base64 envelope in Lambda's 6 MiB request.
+export const photoLimit = cognito ? 4 : 5;
+export const photoTooLarge = (file: File) => file.size > photoLimit * 1024 * 1024;
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -14,7 +18,8 @@ export const setToken = (t: string | null) => {
 
 export async function api<T>(path: string, init: { method?: string; body?: unknown; form?: FormData; signal?: AbortSignal } = {}): Promise<T> {
   const headers: Record<string, string> = {};
-  const token = getToken();
+  const token = cognito ? null : getToken();
+  if (cognito) headers["X-Mothersden"] = "1";
   if (token) headers.Authorization = `Bearer ${token}`;
   if (init.body !== undefined) headers["Content-Type"] = "application/json";
   const res = await fetch(`/api/v1${path}`, {

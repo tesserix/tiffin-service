@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Stage the API for CloudFormation or publish the static site after stack verification
+        type: choice
+        options: [verify, stage-api, publish-site]
+        default: verify
 
 permissions:
   contents: read
@@ -39,6 +46,28 @@ jobs:
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test -race ./...
+      - name: Check initial database isolation on disposable PostgreSQL
+        env:
+          PGUSER: tiffin
+          PGPASSWORD: tiffin
+          PGHOST: localhost
+        run: |
+          psql -X -d postgres -v owner=owner@example.test -f ../deploy/bootstrap.sql
+          psql -X -d postgres -f ../deploy/check.sql
+      - run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/bootstrap" ./cmd/api
+      - name: Package Lambda
+        if: github.event_name == 'workflow_dispatch' && inputs.action == 'stage-api'
+        run: |
+          curl --fail --silent --show-error https://truststore.pki.rds.amazonaws.com/ap-south-1/ap-south-1-bundle.pem -o rds.pem
+          openssl x509 -in rds.pem -noout -checkend 86400
+          zip -jq api.zip "$RUNNER_TEMP/bootstrap" rds.pem
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'workflow_dispatch' && inputs.action == 'stage-api'
+        with:
+          name: stage-api
+          path: api/api.zip
+          retention-days: 1
+          if-no-files-found: error
 
   web:
     runs-on: ubuntu-latest
@@ -61,6 +90,52 @@ jobs:
       - run: pnpm build
         env:
           API_URL: http://localhost:8080
+      - name: Verify static production export
+        env:
+          NEXT_PUBLIC_AUTH_MODE: cognito
+        run: |
+          pnpm build
+          test -s out/index.html
+          test -s out/login.html
+          test -s out/admin.html
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'workflow_dispatch' && inputs.action == 'publish-site'
+        with:
+          name: publish-site
+          path: web/out/
+          retention-days: 1
+          if-no-files-found: error
+
+  infrastructure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: pipx run cfn-lint -i W -t deploy/*.yml
+
+  publish:
+    needs: [api, web, mobile, infrastructure]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.action != 'verify'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ inputs.action }}
+          path: release
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
+        with:
+          role-to-assume: arn:aws:iam::838547582458:role/tiffin-service-production-deploy
+          aws-region: ap-south-1
+          allowed-account-ids: '838547582458'
+      - if: inputs.action == 'stage-api'
+        run: aws s3 cp release/api.zip "s3://mothersden-releases-838547582458/api/$GITHUB_SHA.zip" --only-show-errors
+      - if: inputs.action == 'publish-site'
+        working-directory: release
+        run: |
+          aws s3 cp _next/ s3://mothersden-web-838547582458/_next/ --recursive --cache-control 'public,max-age=31536000,immutable' --only-show-errors
+          aws s3 cp . s3://mothersden-web-838547582458/ --recursive --exclude '_next/*' --cache-control 'public,max-age=60' --only-show-errors
 
   mobile:
     runs-on: ubuntu-latest

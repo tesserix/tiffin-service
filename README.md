@@ -90,7 +90,11 @@ cd mobile && npx tsc --noEmit && npx expo-doctor
 
 Mobile: `EXPO_PUBLIC_API_URL=http://<your-lan-ip>:8080 npx expo start`.
 
-## Not built yet
+## AWS release
 
-Cognito + Google sign-in (local mock login only), Stripe, AWS Location geocoding (dev postcode table), KMS-wrapped secrets key
-(env key locally), Terraform in `aws-foundation/products/tiffin-service`.
+See [the production release guide](deploy/README.md) for the proposed CloudFormation
+stacks, Google sign-in through Cognito, hosted checks and rollout prerequisites.
+Docker keeps its local test login. The production web build uses a static export
+and the Go API runs on Lambda. Production chat checks for expiry on requests.
+
+Stripe, AWS Location geocoding and mobile Cognito sign-in are still pending.

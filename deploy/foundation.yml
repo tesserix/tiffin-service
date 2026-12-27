@@ -1,0 +1,103 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Mother’s Den private networking and release access in Mumbai
+Rules:
+  Target:
+    Assertions:
+      - Assert: !And
+          - !Equals [!Ref AWS::AccountId, '838547582458']
+          - !Equals [!Ref AWS::Region, ap-south-1]
+Resources:
+  PrivateA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: vpc-025f1580efc00ec41
+      AvailabilityZone: ap-south-1a
+      CidrBlock: 10.10.23.0/26
+      MapPublicIpOnLaunch: false
+      Tags: [{Key: Name, Value: prod-mothersden-a}]
+  PrivateB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: vpc-025f1580efc00ec41
+      AvailabilityZone: ap-south-1b
+      CidrBlock: 10.10.23.64/26
+      MapPublicIpOnLaunch: false
+      Tags: [{Key: Name, Value: prod-mothersden-b}]
+  RoutesA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateA
+      RouteTableId: rtb-0b5e439258524100e
+  RoutesB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateB
+      RouteTableId: rtb-0d45935ddcbd8ec9d
+  HTTPS:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: vpc-025f1580efc00ec41
+      GroupDescription: Mothers Den outbound HTTPS via shared NAT
+      SecurityGroupEgress:
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}
+  Releases:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: mothersden-releases-838547582458
+      VersioningConfiguration: {Status: Enabled}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - {Id: old-versions, Status: Enabled, NoncurrentVersionExpirationInDays: 30}
+  Credentials:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: mothersden/production/postgres
+      GenerateSecretString: {PasswordLength: 40, ExcludePunctuation: true}
+  Publisher:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: tiffin-service-production-deploy
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal:
+              AWS: arn:aws:iam::329930151578:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_Admin_8ab69c5dd7d925bd
+          - Effect: Allow
+            Action: sts:AssumeRoleWithWebIdentity
+            Principal:
+              Federated: arn:aws:iam::838547582458:oidc-provider/token.actions.githubusercontent.com
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: repo:tesserix@263674381/tiffin-service@1503947055:ref:refs/heads/main
+      Policies:
+        - PolicyName: publish-mothersden-only
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource:
+                  - !Sub '${Releases.Arn}/api/*'
+                  - arn:aws:s3:::mothersden-web-838547582458/*
+Outputs:
+  Subnets:
+    Value: !Join [',', [!Ref PrivateA, !Ref PrivateB]]
+    Export: {Name: mothersden-subnets}
+  Egress:
+    Value: !GetAtt HTTPS.GroupId
+    Export: {Name: mothersden-https}
+  DatabasePassword:
+    Value: !Ref Credentials
+    Export: {Name: mothersden-password-arn}
