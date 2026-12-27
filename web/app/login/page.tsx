@@ -18,6 +18,14 @@ function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const next = params.get("next");
+  const [code, setCode] = useState(() => params.get("ref")?.trim().toUpperCase() ?? "");
+  const referral = code.trim();
+  const inviteField = (
+    <Field label="Referral code (optional)" hint="New customers get 100 points once delivered food from one order exceeds A$30. Delivery fees don’t count.">
+      <input className={inputCls} autoComplete="off" spellCheck={false} value={code} placeholder="MD-XXXX-XXXX"
+        onChange={(e) => setCode(e.target.value.toUpperCase())} />
+    </Field>
+  );
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -26,7 +34,7 @@ function LoginForm() {
     setError(null);
     setSwitching(true);
     try {
-      const { url } = await api<{ url: string }>("/auth/switch", { method: "POST" });
+      const { url } = await api<{ url: string }>(`/auth/switch?ref=${encodeURIComponent(referral)}`, { method: "POST" });
       window.location.assign(url);
     } catch {
       setSwitching(false);
@@ -36,7 +44,7 @@ function LoginForm() {
   const go = async (e: string, n: string) => {
     setError(null);
     try {
-      const u = await login(e, n);
+      const u = await login(e, n, referral);
       router.push(safeNext(next) ?? (u.is_admin ? "/admin" : u.is_chef ? "/admin/queue" : u.is_driver ? "/admin/deliveries" : "/"));
     } catch (err) {
       setError((err as Error).message);
@@ -49,8 +57,9 @@ function LoginForm() {
         <section className="w-full max-w-md space-y-5 rounded-3xl border border-line bg-white p-6 shadow-xl shadow-brand/5 sm:p-9">
           <div className="mb-8 border-b border-line pb-5"><Logo /></div>
           <h1 className="text-2xl font-semibold">{failure === "access" || next === "/admin" ? "Mother’s Den kitchen sign-in" : next === "/checkout" ? "Sign in to place your order" : "Sign in to Mother’s Den"}</h1>
-          {failure && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-chili">{failure === "access" ? "The selected Google account doesn’t have kitchen access. Choose an approved owner account." : "Google sign-in didn’t finish. Please try again."}</p>}
-          {failure !== "access" && <a className="block rounded-xl bg-brand px-4 py-3.5 text-center font-semibold text-white hover:bg-brand-dark" href={`/api/v1/auth/google?next=${encodeURIComponent(safeNext(next) ?? "/")}`}>Continue with Google</a>}
+          {failure && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-chili">{failure === "referral" ? "Referral code not found. Re-enter the code or leave it blank to continue without a bonus." : failure === "access" ? "The selected Google account doesn’t have kitchen access. Choose an approved owner account." : "Google sign-in didn’t finish. Please try again."}</p>}
+          {failure !== "access" && !next?.startsWith("/admin") && inviteField}
+          {failure !== "access" && <a className="block rounded-xl bg-brand px-4 py-3.5 text-center font-semibold text-white hover:bg-brand-dark" href={`/api/v1/auth/google?next=${encodeURIComponent(safeNext(next) ?? "/")}&ref=${encodeURIComponent(referral)}`}>Continue with Google</a>}
           <Button className="w-full" variant={failure === "access" ? "primary" : "soft"} disabled={switching} onClick={switchAccount}>
             {switching ? "Opening Google…" : "Use a different Google account"}
           </Button>
@@ -64,6 +73,7 @@ function LoginForm() {
     <main className="mx-auto max-w-md px-4 py-12">
       <h1 className="text-2xl font-semibold tracking-tight">{next === "/checkout" ? "Sign in to place your order" : "Sign in"}</h1>
       <p className="mt-2 text-muted">Local test login. Any email works.</p>
+      {inviteField}
       <Card className="mt-6 space-y-3">
         <p className="text-sm font-medium">Quick picks</p>
         {demos.map((d) => (

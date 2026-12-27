@@ -45,6 +45,13 @@ func TestCognitoLogin(t *testing.T) {
 	if len(cookies) != 1 || !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].Domain != "" || cookies[0].SameSite != http.SameSiteLaxMode {
 		t.Fatal("flow cookie must be private to this host")
 	}
+	invite := call("GET", "/api/v1/auth/google?ref=md-1234-5678&next=/rewards", host)
+	if !strings.HasSuffix(invite.Result().Cookies()[0].Value, "./rewards.MD-1234-5678") || strings.Contains(invite.Header().Get("Location"), "1234-5678") {
+		t.Fatal("keep referral attribution inside the private flow cookie")
+	}
+	if got := call("GET", "/api/v1/auth/google?ref=bad", host).Header().Get("Location"); got != "/login?error=referral" {
+		t.Fatal("malformed invite must allow correction before creating the account")
+	}
 	if got := call("GET", "/api/v1/auth/callback?code=x&state=bad", host).Header().Get("Location"); got != "/login?error=google" {
 		t.Fatalf("unexpected callback redirect %q", got)
 	}

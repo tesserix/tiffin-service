@@ -26,6 +26,7 @@ const (
 	cognitoURL   = "https://login.fe3dr.com"
 	flowCookie   = "__Host-md-flow"
 	sessionKey   = "__Host-md-session"
+	inviteCookie = "__Host-md-invite"
 )
 
 func portal(c *gin.Context) string {
@@ -69,6 +70,13 @@ func (s *Server) switchAccount(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
+	if code := strings.ToUpper(strings.TrimSpace(c.Query("ref"))); portal(c) == customerHost && code != "" {
+		if !loyalty.ValidID(code) {
+			s.fail(c, customers.ErrReferral)
+			return
+		}
+		cookie(c, inviteCookie, code, 120)
+	}
 	cookie(c, sessionKey, "", -1)
 	q := url.Values{
 		"client_id":  {s.CognitoID},
@@ -118,7 +126,14 @@ func (s *Server) google(c *gin.Context) {
 		provider = "MothersDenGoogle"
 	}
 	flow := state + "." + verifier + "." + destination(host, c.Query("next"))
-	if code := strings.ToUpper(strings.TrimSpace(c.Query("ref"))); host == customerHost && code != "" {
+	code := strings.ToUpper(strings.TrimSpace(c.Query("ref")))
+	if pending, err := c.Cookie(inviteCookie); err == nil {
+		cookie(c, inviteCookie, "", -1)
+		if !c.Request.URL.Query().Has("ref") {
+			code = pending
+		}
+	}
+	if host == customerHost && code != "" {
 		if !loyalty.ValidID(code) {
 			c.Redirect(http.StatusSeeOther, "/login?error=referral")
 			return

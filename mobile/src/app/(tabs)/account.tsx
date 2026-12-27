@@ -20,6 +20,7 @@ export default function Account() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [referral, setReferral] = useState("");
 
   useEffect(() => {
     if (user) setForm({ name: user.name, phone: user.phone, line1: address?.line1 ?? "", suburb: address?.suburb ?? "", postcode: address?.postcode ?? "", instructions: address?.instructions ?? "" });
@@ -47,7 +48,12 @@ export default function Account() {
             <>
               <Text style={s.title}>Welcome to Mother’s Den</Text>
               <Text style={s.sub}>Browse freely. Sign in to order, track meals or access your kitchen workspace.</Text>
-              <Button label={busy ? "Opening Google…" : "Continue with Google"} disabled={busy} onPress={() => guard(login)} />
+              <Field label="Referral code (optional)" placeholder="MD-XXXX-XXXX" value={referral} autoCapitalize="characters" autoCorrect={false} onChangeText={setReferral} />
+              <Text style={s.sub}>New customers with a code earn 100 points once delivered food from one order exceeds A$30, excluding delivery fees.</Text>
+              <Button label={busy ? "Opening Google…" : "Continue with Google"} disabled={busy} onPress={() => guard(async () => {
+                await login(referral.trim());
+                setReferral("");
+              })} />
             </>
           ) : (
             <>

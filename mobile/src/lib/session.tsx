@@ -6,7 +6,7 @@ import type { Address, PublicConfig, User } from "./types";
 
 type Session = {
   user: User | null; address: Address | null; config: PublicConfig | null; ready: boolean;
-  refresh: () => Promise<void>; login: () => Promise<void>; logout: () => Promise<void>;
+  refresh: () => Promise<void>; login: (referralCode?: string) => Promise<void>; logout: () => Promise<void>;
 };
 
 const Ctx = createContext<Session | null>(null);
@@ -42,13 +42,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  const login = useCallback(async () => {
+  const login = useCallback(async (referralCode?: string) => {
     const flow = await api<{ url: string; state: string; verifier: string }>("/auth/mobile/start", { method: "POST" });
     if (!flow.url.startsWith("https://login.fe3dr.com/oauth2/authorize?")) throw new Error("Invalid sign-in provider");
     const result = await openAuthSessionAsync(flow.url, callbackURI, { preferEphemeralSession: true });
     if (result.type !== "success") return;
     const code = callbackCode(result.url, flow.state);
-    const res = await api<{ token: string }>("/auth/mobile/exchange", { body: { code, verifier: flow.verifier } });
+    const res = await api<{ token: string }>("/auth/mobile/exchange", { body: { code, verifier: flow.verifier, referral_code: referralCode } });
     await setToken(res.token);
     await refresh();
   }, [refresh]);

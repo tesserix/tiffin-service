@@ -9,7 +9,7 @@ type Session = {
   config: PublicConfig | null;
   ready: boolean;
   refresh: () => Promise<void>;
-  login: (email: string, name: string) => Promise<User>;
+  login: (email: string, name: string, referralCode?: string) => Promise<User>;
   logout: () => void;
 };
 
@@ -75,8 +75,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("storage", syncSession);
   }, [refresh]);
 
-  const login = useCallback(async (email: string, name: string) => {
-    const res = await api<{ token: string; user: User }>("/auth/dev", { body: { email, name } });
+  const login = useCallback(async (email: string, name: string, referralCode?: string) => {
+    const res = await api<{ token: string; user: User }>("/auth/dev", { body: { email, name, referral_code: referralCode } });
     setToken(res.token);
     await refresh();
     return res.user;
