@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Plus, Search, Truck, X } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { dishDescription, portionFor } from "@/lib/dishes";
-import { api } from "@/lib/api";
+import { useStorefrontMenu } from "@/lib/useStorefrontMenu";
 import { addBulk, cartKey, parseKey, pruneCart, setQty, useCart } from "@/lib/cart";
 import { addDays, cutoffPhrase, dayParts, longDay, money, priceFor, sizeName, windowLabel } from "@/lib/format";
 import type { Item, MenuDay } from "@/lib/types";
@@ -126,17 +126,14 @@ const closedText: Record<string, string> = {
 export default function Home() {
   const { config, user, ready } = useSession();
   const cart = useCart();
-  const [days, setDays] = useState<MenuDay[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { days, error } = useStorefrontMenu();
   const [query, setQuery] = useState("");
   const dates = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<string | null>(null);
 
   useEffect(() => {
-    api<{ days: MenuDay[] }>("/menu")
-      .then((r) => { setDays(r.days); pruneCart(new Set(r.days.filter((d) => d.open).map((d) => d.date))); })
-      .catch((e: Error) => setError(e.message));
-  }, []);
+    if (days) pruneCart(new Set(days.filter(d => d.open).map(d => d.date)));
+  }, [days]);
 
   const byDate = useMemo(() => new Map((days ?? []).map((d) => [d.date, d])), [days]);
   const strip = useMemo(() => config

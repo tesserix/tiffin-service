@@ -9,7 +9,8 @@ import { notesRemaining } from "@/lib/kitchen";
 import { api, placeOrder } from "@/lib/api";
 import { cartKey, cartLines, clearCart, setQty, setRewardQty, useCart, useRewardCart } from "@/lib/cart";
 import { longDay, money, policyText, pointsLabel, priceFor, sizeName } from "@/lib/format";
-import type { MenuDay, Quote, Reward } from "@/lib/types";
+import { useStorefrontMenu } from "@/lib/useStorefrontMenu";
+import type { Quote, Reward } from "@/lib/types";
 import { Button, Card, ErrorNote, Field, Loading, Stepper, inputCls } from "@/components/ui";
 import { useSession } from "@/components/session";
 
@@ -20,7 +21,7 @@ export default function Checkout() {
   const rewardCart = useRewardCart();
   const [rewards, setRewards] = useState<Reward[]>([]);
   const router = useRouter();
-  const [days, setDays] = useState<MenuDay[] | null>(null);
+  const { days, error: menuError } = useStorefrontMenu();
   const [priced, setPriced] = useState<{ key: string; quote: Quote } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dietary, setDietary] = useState("");
@@ -28,7 +29,6 @@ export default function Checkout() {
   const [requests, setRequests] = useState("");
   const remaining = notesRemaining(dietary.trim(), spice, requests.trim());
   const [busy, setBusy] = useState(false);
-  useEffect(() => { api<{ days: MenuDay[] }>("/menu").then((r) => setDays(r.days)).catch((e: Error) => setError(e.message)); }, []);
   useEffect(() => { api<{ rewards: Reward[] }>("/rewards").then((r) => setRewards(r.rewards)).catch(() => undefined); }, []);
   const lines = useMemo(() => cartLines(cart, rewardCart), [cart, rewardCart]);
   const { method, picker } = usePayment();
@@ -58,6 +58,7 @@ export default function Checkout() {
     }
   };
 
+  if (!days && menuError) return <ErrorNote message={menuError} />;
   if (!ready || !days) return <Loading />;
   if (lines.length === 0)
     return (
@@ -152,7 +153,7 @@ export default function Checkout() {
                 <Button className="mt-4 w-full" disabled={busy || remaining < 0} onClick={place}>{busy ? "Placing order…" : `Place order · ${money(quote.total_cents)}`}</Button>
               </Card>
             )}
-            <ErrorNote message={error} />
+            <ErrorNote message={error || menuError} />
             {config && <p className="px-1 text-xs leading-relaxed text-muted">{policyText(config)}</p>}
           </>
         )}

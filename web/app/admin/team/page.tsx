@@ -10,7 +10,7 @@ type Member = { email: string; owner: boolean; chef: boolean; driver: boolean };
 const blank: Member = { email: "", owner: false, chef: false, driver: false };
 const roles = [
   ["owner", "Owner", "All areas, including team access, finances, cooking and delivery."],
-  ["chef", "Chef", "Accept orders, claim dishes and see an assigned order’s address."],
+  ["chef", "Chef", "Update portions, accept orders, claim dishes and see an assigned order’s address."],
   ["driver", "Delivery", "Pick up ready orders, view assigned delivery details and confirm receipt."],
 ] as const;
 

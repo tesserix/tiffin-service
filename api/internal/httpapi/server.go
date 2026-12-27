@@ -188,6 +188,8 @@ func New(d Deps) *gin.Engine {
 	ad.GET("/menu", s.adminMenu)
 	ad.PUT("/menu/:date", s.adminSetDay)
 	staff.GET("/order-socket", s.orderSocket)
+	cook.GET("/portions", s.portions)
+	cook.PUT("/portions/:profile", s.updatePortions)
 	cook.GET("/queue", s.adminQueue)
 	cook.POST("/queue/:id/work", s.adminWork)
 	ad.GET("/inventory", s.adminStatement)
@@ -339,7 +341,7 @@ func (s *Server) fail(c *gin.Context, err error) {
 		status, msg = http.StatusBadRequest, err.Error()
 	case errors.Is(err, loyalty.ErrInvalid), errors.Is(err, loyalty.ErrUnknownReward):
 		status, msg = http.StatusBadRequest, err.Error()
-	case errors.Is(err, orders.ErrDeliveryChanged), errors.Is(err, customers.ErrVerifyAddress), errors.Is(err, orders.ErrRequestConflict), errors.Is(err, orders.ErrLocked), errors.Is(err, orders.ErrNotCancellable), errors.Is(err, billing.ErrTooLate),
+	case errors.Is(err, menu.ErrPortionConflict), errors.Is(err, orders.ErrDeliveryChanged), errors.Is(err, customers.ErrVerifyAddress), errors.Is(err, orders.ErrRequestConflict), errors.Is(err, orders.ErrLocked), errors.Is(err, orders.ErrNotCancellable), errors.Is(err, billing.ErrTooLate),
 		errors.Is(err, kitchen.ErrBadTransition), errors.Is(err, orders.ErrNotDelivered):
 		status, msg = http.StatusConflict, err.Error()
 	case errors.Is(err, orders.ErrInvalid), errors.Is(err, orders.ErrOutsideWindow), errors.Is(err, orders.ErrNotOnMenu),
