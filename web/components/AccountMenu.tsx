@@ -34,7 +34,7 @@ export function AccountMenu({ user, staff = false }: { user: User; staff?: boole
     { href: cognito ? "https://mothersden.fe3dr.com/" : "/", label: "View customer site", icon: Store },
   ] : [
     { href: "/orders", label: "My orders", icon: ReceiptText },
-    { href: "/checkout", label: address ? `Delivery to ${address.suburb}` : "Delivery address", icon: MapPin },
+    { href: "/address", label: address ? `Delivery to ${address.suburb}` : "Delivery address", icon: MapPin },
   ];
   const avatar = <Avatar key={user.picture || user.id} user={user} />;
   const row = "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium hover:bg-brand-soft";

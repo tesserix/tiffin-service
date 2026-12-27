@@ -5,6 +5,12 @@ const require = createRequire(import.meta.url);
 const sharp = require(require.resolve("sharp", { paths: [require.resolve("next/package.json")] }));
 
 const sheets = {
+  vegPlates: ["gobi-plate", "mixveg-plate", "bhurji-plate", "mushroom-plate"],
+  chickenPlates: ["chicken-plate", "chicken-mixed", "kasha-plate", "kasha-mixed"],
+  eggPlates: ["egg-plate", "egg-mixed", "eggcurry-plate", "eggcurry-mixed"],
+  specialPlates: ["goat-plate", "goat-mixed", "masala-plate", "masala-mixed"],
+  paneerPlates: ["dum-plate", "kadai-plate", "matar-plate", "palak-plate"],
+  vegetables: ["aloogobi", "mixveg", "bhurji", "mushroom"],
   mains: ["biryani", "dal", "egg", "eggcurry"],
   curries: ["goat", "jamun", "kasha", "masala"],
   sides: ["pickle", "raita", "rice", "canb3"],

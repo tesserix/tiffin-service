@@ -1,4 +1,5 @@
 "use client";
+import { useDeliveryDetails } from "@/components/DeliveryDetails";
 import { usePayment } from "@/components/Payment";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -11,7 +12,8 @@ import { Button, Card, ErrorNote, Field, Loading, Stepper, inputCls } from "@/co
 import { useSession } from "@/components/session";
 
 export default function Checkout() {
-  const { user, address, config, ready, refresh } = useSession();
+  const { user, address, config, ready } = useSession();
+  const { details, profileReady } = useDeliveryDetails();
   const cart = useCart();
   const rewardCart = useRewardCart();
   const [rewards, setRewards] = useState<Reward[]>([]);
@@ -21,25 +23,11 @@ export default function Checkout() {
   const [error, setError] = useState<string | null>(null);
   const [dietary, setDietary] = useState("");
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({ name: "", phone: "", line1: "", suburb: "", postcode: "", instructions: "" });
-  const [seeded, setSeeded] = useState(false);
-
   useEffect(() => { api<{ days: MenuDay[] }>("/menu").then((r) => setDays(r.days)).catch((e: Error) => setError(e.message)); }, []);
   useEffect(() => { api<{ rewards: Reward[] }>("/rewards").then((r) => setRewards(r.rewards)).catch(() => undefined); }, []);
-  if (user && !seeded) {
-    setSeeded(true);
-    setForm({ name: user.name, phone: user.phone, line1: address?.line1 ?? "", suburb: address?.suburb ?? "", postcode: address?.postcode ?? "", instructions: address?.instructions ?? "" });
-  }
-
   const lines = useMemo(() => cartLines(cart, rewardCart), [cart, rewardCart]);
   const { method, picker } = usePayment();
   const body = useMemo(() => ({ payment_method: method, days: lines }), [lines, method]);
-  const validPhone = /^(0|\+61)[23478][0-9]{8}$/.test(form.phone.replace(/[ ()-]/g, ""));
-  const validAddress = !!form.line1.trim() && !!form.suburb.trim() && /^[0-9]{4}$/.test(form.postcode.trim());
-  const profileReady = !!user && !!address && validPhone && validAddress &&
-    user.phone === form.phone.trim() && user.name === form.name.trim() && address.line1 === form.line1.trim() &&
-    address.suburb === form.suburb.trim() && address.postcode === form.postcode.trim() && address.instructions === form.instructions.trim();
-
   useEffect(() => {
     if (!profileReady || lines.length === 0) return;
     const controller = new AbortController();
@@ -48,24 +36,6 @@ export default function Checkout() {
       .catch((e: Error) => { if (!controller.signal.aborted) { setQuote(null); setError(e.message); } });
     return () => controller.abort();
   }, [body, profileReady, lines.length, address?.distance_km]);
-
-  const saveProfile = async () => {
-    if (!validPhone || !validAddress) {
-      setError("Enter an Australian phone number, street, suburb and four-digit postcode.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await api("/me", { method: "PUT", body: { name: form.name, phone: form.phone } });
-      await api("/me/address", { method: "PUT", body: { line1: form.line1, suburb: form.suburb, postcode: form.postcode, instructions: form.instructions } });
-      await refresh();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const place = async () => {
     setBusy(true);
@@ -133,19 +103,7 @@ export default function Checkout() {
           <Card><h2 className="text-lg font-semibold">Sign in to place your order</h2><p className="mb-4 mt-1 text-sm text-muted">Browsing is open to everyone, but ordering needs an account with your phone and delivery address, so we can deliver and keep you updated.</p><Link href="/login?next=/checkout"><Button className="w-full">Sign in to continue</Button></Link></Card>
         ) : (
           <>
-            <Card className="space-y-3">
-              <h2 className="text-lg font-semibold">Delivery details</h2>
-              <Field label="Name"><input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
-              <Field label="Phone number (required)" hint="Include the area code or +61."><input required type="tel" autoComplete="tel" className={inputCls} inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
-              <Field label="Street address (required)"><input required autoComplete="street-address" className={inputCls} value={form.line1} onChange={(e) => setForm({ ...form, line1: e.target.value })} /></Field>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Suburb (required)"><input required autoComplete="address-level2" className={inputCls} value={form.suburb} onChange={(e) => setForm({ ...form, suburb: e.target.value })} /></Field>
-                <Field label="Postcode (required)"><input required autoComplete="postal-code" className={inputCls} inputMode="numeric" value={form.postcode} onChange={(e) => setForm({ ...form, postcode: e.target.value })} /></Field>
-              </div>
-              <Field label="Delivery notes" hint="Gate code, leave at door…"><input className={inputCls} value={form.instructions} onChange={(e) => setForm({ ...form, instructions: e.target.value })} /></Field>
-              <Button variant="ghost" className="w-full" disabled={busy} onClick={saveProfile}>{profileReady ? "Update details" : "Save details"}</Button>
-            </Card>
-
+            {details}
             <Card><Field label="Allergies or dietary requirements" hint="Applies to all meals in this order. For severe allergies, confirm with the kitchen before ordering."><textarea className={inputCls} maxLength={500} value={dietary} onChange={e=>setDietary(e.target.value)} /></Field></Card>
             {!profileReady && <p role="status" className="text-sm font-medium text-brand">Save your phone number and delivery address to continue.</p>}
             {quote && profileReady && (

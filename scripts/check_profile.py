@@ -106,7 +106,7 @@ def check(browser, staff, width, picture):
             expect(page.get_by_role("article").first).to_contain_text("Fresh")
             expect(page.get_by_text("Photo credits:", exact=False)).to_have_count(0)
             expect(page.get_by_role("article").first.locator("img")).to_have_attribute("src", "/dishes/chapati.webp")
-            assert len(list(Path("out/dishes").glob("*.webp"))) >= 36
+            assert len(list(Path("out/dishes").glob("*.webp"))) == 40
             search.fill("DAL")
             expect(page.get_by_role("article")).to_have_count(1)
             page.get_by_role("button", name="Add Dal").click()

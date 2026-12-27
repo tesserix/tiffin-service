@@ -50,7 +50,7 @@ func destination(host, next string) string {
 		return "/admin"
 	}
 	switch next {
-	case "/checkout", "/chat", "/orders", "/rewards":
+	case "/address", "/checkout", "/chat", "/orders", "/rewards":
 		return next
 	}
 	if date, ok := strings.CutPrefix(next, "/chat?date="); ok {

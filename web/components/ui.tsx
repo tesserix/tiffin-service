@@ -106,7 +106,7 @@ export const Loading = ({ label = "Loading" }: { label?: string }) => (
 export function Photo({ itemKey, name, className }: { itemKey: string; name: string; kind?: string; className?: string }) {
   if (itemKey) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={dishImage(itemKey)} alt={name} loading="lazy" className={cx("object-cover", className)} />;
+    return <img src={dishImage(itemKey, name)} alt={name} loading="lazy" className={cx("object-cover", className, name.endsWith(" Thali") && "object-contain bg-[#39261e]")} />;
   }
   return (
     <div aria-hidden className={cx("flex items-center justify-center bg-cream text-line", className)}>
