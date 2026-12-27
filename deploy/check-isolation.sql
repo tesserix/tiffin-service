@@ -1,0 +1,67 @@
+-- Only for the disposable hosted PostgreSQL service.
+\set ON_ERROR_STOP on
+\connect mothersden
+BEGIN;
+INSERT INTO users(id,email) VALUES
+ ('00000000-0000-0000-0000-000000000001','one@example.test'),
+ ('00000000-0000-0000-0000-000000000002','two@example.test'),
+ ('00000000-0000-0000-0000-000000000003','owner@example.test');
+INSERT INTO orders(id,user_id,payment_method)
+ SELECT id,id,'cod' FROM users WHERE email <> 'owner@example.test';
+INSERT INTO order_days(id,order_id,day,deliver_at,items_cents,delivery_fee_cents,total_cents,address_text,distance_km,phone)
+ SELECT id,id,current_date,now(),100,0,100,'private',1,'private' FROM orders;
+INSERT INTO items(id,name,kind,price_cents) VALUES ('00000000-0000-0000-0000-000000000004','Rice','item',100);
+INSERT INTO order_lines(order_day_id,item_id,name,unit_price_cents,qty)
+ SELECT id,'00000000-0000-0000-0000-000000000004','Rice',100,1 FROM order_days;
+INSERT INTO chat_threads(id,user_id) SELECT id,user_id FROM orders;
+INSERT INTO chat_messages(thread_id,sender_id,sender_role,body,client_msg_id)
+ SELECT id,user_id,'customer','private','fixture1' FROM orders;
+SET LOCAL ROLE mothersden_app;
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM users) OR EXISTS (SELECT FROM day_collections)
+    OR EXISTS (SELECT FROM orders) OR EXISTS (SELECT FROM admin_emails)
+    OR EXISTS (SELECT FROM chat_messages) THEN
+    RAISE EXCEPTION 'Unscoped requests can see private rows';
+  END IF;
+END $$;
+SET LOCAL md.actor = '00000000-0000-0000-0000-000000000001';
+SET LOCAL md.email = 'one@example.test';
+SET LOCAL md.scope = 'customer';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM users) <> 1 OR (SELECT count(*) FROM order_days) <> 1
+    OR (SELECT count(*) FROM day_collections) <> 1 OR (SELECT count(*) FROM chat_messages) <> 1
+    OR (SELECT count(*) FROM order_lines) <> 1 OR (SELECT count(*) FROM notifications) <> 1
+    OR (SELECT meals FROM daily_bookings WHERE day=current_date) IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'Customer scope or global capacity incorrect';
+  END IF;
+  UPDATE users SET name='unauthorized' WHERE email='two@example.test';
+  IF FOUND THEN RAISE EXCEPTION 'Updated a different profile'; END IF;
+  DELETE FROM order_lines WHERE order_day_id='00000000-0000-0000-0000-000000000002';
+  IF FOUND THEN RAISE EXCEPTION 'Deleted another order line'; END IF;
+  BEGIN
+    INSERT INTO orders(user_id,payment_method) VALUES ('00000000-0000-0000-0000-000000000002','cod');
+    RAISE EXCEPTION 'Created another customer’s order';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  UPDATE chat_threads SET ticket=1,state='waiting';
+  IF NOT FOUND THEN RAISE EXCEPTION 'Own chat unavailable'; END IF;
+  UPDATE order_days SET status='cancelled';
+  IF NOT FOUND THEN RAISE EXCEPTION 'Own order unavailable'; END IF;
+END $$;
+SET LOCAL md.scope = 'vendor';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM users) <> 1 THEN RAISE EXCEPTION 'Vendor URL bypassed allowlist'; END IF;
+END $$;
+SET LOCAL md.actor = '00000000-0000-0000-0000-000000000003';
+SET LOCAL md.email = 'owner@example.test';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM users) <> 3 OR (SELECT count(*) FROM order_days) <> 2
+    OR (SELECT count(*) FROM notifications WHERE staff) <> 4 THEN
+    RAISE EXCEPTION 'Owner access or order and chat notifications failed';
+  END IF;
+END $$;
+ROLLBACK;

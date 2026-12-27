@@ -54,6 +54,7 @@ jobs:
         run: |
           psql -X -d postgres -v owner=owner@example.test -f ../deploy/bootstrap.sql
           psql -X -d postgres -f ../deploy/check.sql
+          psql -X -d postgres -f ../deploy/check-isolation.sql
       - run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/bootstrap" ./cmd/api
       - name: Package Lambda
         if: github.event_name == 'workflow_dispatch' && inputs.action == 'stage-api'
