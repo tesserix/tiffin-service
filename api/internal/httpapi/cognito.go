@@ -244,9 +244,13 @@ func (s *Server) callback(c *gin.Context) {
 			return
 		}
 	}
-	token, err := s.Signer.IssueWithPicture(u.ID, u.Email, p.Picture, time.Hour)
+	s.startPortalSession(c, u.ID, u.Email, p.Picture, next)
+}
+
+func (s *Server) startPortalSession(c *gin.Context, id, email, picture, next string) {
+	token, err := s.Signer.IssueWithPicture(id, email, picture, time.Hour)
 	if err != nil {
-		fail()
+		c.Redirect(http.StatusSeeOther, "/login?error=google")
 		return
 	}
 	cookie(c, sessionKey, token, 3600)

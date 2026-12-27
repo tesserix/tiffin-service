@@ -12,10 +12,13 @@ def check(browser, staff, width, picture):
         page = context.new_page()
         user = dict(id="1", name="Maya Rao", email="maya@example.test", is_admin=staff)
         logout = []
+        failures = [503] if width == 320 else []
 
         def respond(route):
             path = urlsplit(route.request.url).path
             if path == "/api/v1/me":
+                if failures:
+                    return route.fulfill(status=failures.pop(), json={"error": "Temporary outage"})
                 return route.fulfill(json={"user": user, "picture": picture})
             if path == "/api/v1/auth/logout":
                 logout.append(route.request.method)
