@@ -129,6 +129,7 @@ func New(d Deps) *gin.Engine {
 	}
 	v1.GET("/config", s.publicConfig)
 	v1.GET("/menu", s.customerMenu)
+	v1.GET("/reviews", s.publicReviews)
 	v1.GET("/rewards", s.publicRewards)
 	if s.DevAuth {
 		v1.POST("/auth/dev", s.devLogin)
@@ -227,6 +228,8 @@ func New(d Deps) *gin.Engine {
 	ad.GET("/analytics", s.adminAnalytics)
 	ad.GET("/customers", s.adminCustomers)
 	ad.GET("/reviews", s.adminReviews)
+	cook.POST("/reviews/:id/reply", s.replyReview)
+	ad.POST("/reviews/:id/hide", s.hideReview)
 	ad.GET("/settings", s.adminGetSettings)
 	ad.PUT("/settings", s.adminPutSettings)
 	ad.GET("/secrets", s.adminListSecrets)

@@ -76,24 +76,33 @@ function CancelDay({ day, onDone, onClose }: { day: OrderDay; onDone: () => void
 function ReviewDay({ day, onDone, onClose }: { day: OrderDay; onDone: () => void; onClose: () => void }) {
   const todo = day.lines.filter((l) => !l.reviewed);
   const [itemId, setItemId] = useState(todo[0]?.item_id ?? "");
-  const [rating, setRating] = useState(5);
+  const [rating, setRating] = useState(0);
+  const [chef, setChef] = useState(0);
+  const [shared, setShared] = useState(false);
+  const [posting, setPosting] = useState(false);
   const [comment, setComment] = useState("");
   const [error, setError] = useState<string | null>(null);
   const send = async () => {
+    if (!rating || posting) return;
+    setPosting(true);
     try {
-      await api(`/order-days/${day.id}/review`, { body: { item_id: itemId, rating, comment } });
+      await api(`/order-days/${day.id}/review`, { body: { item_id: itemId, rating, chef_rating: chef, public: shared, comment } });
       onDone();
     } catch (e) {
+      setPosting(false);
       setError((e as Error).message);
     }
   };
   return (
-    <Modal open onClose={onClose} title="How was it?">
+    <Modal open onClose={onClose} title="Review your meal">
       <Select label="Meal" value={itemId} onChange={setItemId} options={todo.map((l) => ({ value: l.item_id, label: l.name }))} />
-      <div className="my-3"><Stars value={rating} onChange={setRating} /></div>
-      <textarea className={inputCls} rows={3} maxLength={1000} placeholder="Tell us what you liked (optional)" value={comment} onChange={(e) => setComment(e.target.value)} />
+      <div className="my-3 flex items-center justify-between"><strong>Food</strong><Stars value={rating} onChange={setRating} /></div>
+      <div className="my-3 flex items-center justify-between"><span>Chef &amp; preparation (optional)</span><Stars value={chef} onChange={setChef} /></div>
+      <textarea className={inputCls} rows={3} maxLength={1000} aria-label="Review" placeholder="How was the food and preparation? (optional)" value={comment} onChange={(e) => setComment(e.target.value)} />
       <div className="mt-3"><ErrorNote message={error} /></div>
-      <div className="mt-4 flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Not now</Button><Button onClick={send}>Send review</Button></div>
+      <label className="mt-3 flex gap-2 font-medium"><input type="checkbox" checked={shared} onChange={e => setShared(e.target.checked)} />Share on the public reviews page</label>
+      <p className="mt-1 text-sm text-muted">{shared ? "Your name is replaced with a guest alias. Anyone can read this review. Leave out names, addresses, phone numbers and order references." : "Only the owners will see your feedback."}</p>
+      <div className="mt-4 flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Not now</Button><Button disabled={!rating || posting} onClick={send}>{shared ? "Post publicly" : "Send privately"}</Button></div>
     </Modal>
   );
 }
@@ -201,7 +210,7 @@ function Orders() {
                     <span className="flex gap-2">
                       {d.can_modify && <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "edit", day: d })}>Change</Button>}
                       {d.can_cancel && <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "cancel", day: d })}>Cancel</Button>}
-                      {d.status === "delivered" && d.lines.some((l) => !l.reviewed) && <Button size="sm" variant="soft" onClick={() => setDialog({ kind: "review", day: d })}>Rate meal</Button>}
+                      {d.status === "delivered" && d.lines.some((l) => !l.reviewed) && <Button size="sm" variant="soft" onClick={() => setDialog({ kind: "review", day: d })}>Review food &amp; chef</Button>}
                     </span>
                   </div>
                   <PayIDDetails order={o} day={d} />

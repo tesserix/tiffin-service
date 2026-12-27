@@ -58,6 +58,7 @@ type CustomerRow struct {
 }
 
 type ReviewRow struct {
+	ChefRating   int       `json:"chef_rating"`
 	CustomerName string    `json:"customer_name"`
 	ItemName     string    `json:"item_name"`
 	Rating       int       `json:"rating"`
@@ -145,14 +146,11 @@ func (s *Service) Customers(ctx context.Context) ([]CustomerRow, error) {
 }
 
 func (s *Service) Reviews(ctx context.Context) ([]ReviewRow, error) {
-	rows, err := s.pool.Query(ctx, `select u.name, i.name, r.rating, r.comment, r.created_at
-		from reviews r join users u on u.id = r.user_id join items i on i.id = r.item_id order by r.created_at desc limit 200`)
+	rows, err := s.pool.Query(ctx, `select coalesce(r.chef_rating,0), 'Guest ••• '||upper(left(r.guest_code::text,8)), i.name, r.rating, r.comment, r.created_at
+		from reviews r join items i on i.id = r.item_id order by r.created_at desc limit 200`)
 	if err != nil {
 		return nil, fmt.Errorf("list reviews: %w", err)
 	}
 	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[ReviewRow])
-	for i := range out {
-		out[i].CustomerName = pii.ShortName(out[i].CustomerName)
-	}
 	return out, err
 }

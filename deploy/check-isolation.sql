@@ -127,4 +127,25 @@ BEGIN
    RAISE EXCEPTION 'customer portal inherited worker scope';
  END IF;
 END $$;
+RESET ROLE;
+INSERT INTO reviews(user_id,order_day_id,item_id,rating,comment,shared)
+ SELECT o.user_id,d.id,l.item_id,5,'fixture',false FROM orders o JOIN order_days d ON d.order_id=o.id
+ JOIN order_lines l ON l.order_day_id=d.id WHERE d.status='delivered';
+DO $$ BEGIN
+ IF EXISTS(SELECT FROM review_public) THEN RAISE EXCEPTION 'private review visible'; END IF;
+END $$;
+UPDATE reviews SET shared=true;
+SET LOCAL ROLE mothersden_app;
+SET LOCAL md.scope='fulfilment';
+INSERT INTO review_replies(review_id,actor,message) SELECT id,md_actor(),'Thank you' FROM review_public;
+SET LOCAL md.scope='customer';
+DO $$ BEGIN
+ IF (SELECT count(*) FROM review_public)<>1 OR EXISTS(SELECT FROM reviews)
+    OR (SELECT jsonb_array_length(replies) FROM review_public)<>1 THEN RAISE EXCEPTION 'review privacy'; END IF;
+ BEGIN
+   INSERT INTO review_replies(review_id,actor,message) SELECT id,md_actor(),'fake' FROM review_public;
+   RAISE EXCEPTION 'customer replied as staff';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
 ROLLBACK;

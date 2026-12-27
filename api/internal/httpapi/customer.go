@@ -222,14 +222,13 @@ func (s *Server) review(c *gin.Context) {
 		ItemID  string `json:"item_id"`
 		Rating  int    `json:"rating"`
 		Comment string `json:"comment"`
+		Chef    int    `json:"chef_rating"`
+		Public  bool   `json:"public"`
 	}
 	if !bind(c, &in) {
 		return
 	}
-	if len(in.Comment) > 1000 {
-		in.Comment = in.Comment[:1000]
-	}
-	if err := s.Orders.Review(c.Request.Context(), claims(c).Sub, c.Param("id"), in.ItemID, in.Rating, in.Comment); err != nil {
+	if err := s.Orders.SubmitReview(c.Request.Context(), claims(c).Sub, c.Param("id"), in.ItemID, in.Rating, in.Chef, in.Comment, in.Public); err != nil {
 		s.fail(c, err)
 		return
 	}
