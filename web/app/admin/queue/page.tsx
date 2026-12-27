@@ -6,8 +6,9 @@ import { Collection, advanceOrder } from "@/components/Payment";
 import { useOrderUpdates } from "@/lib/useOrderUpdates";
 import { api } from "@/lib/api";
 import { addDays, longDay, money, statusLabel } from "@/lib/format";
+import { useContact } from "@/lib/useContact";
 import { useLoad } from "@/lib/useLoad";
-import type { Card as KCard, DayContact } from "@/lib/types";
+import type { Card as KCard } from "@/lib/types";
 import { useSession } from "@/components/session";
 import { Button, Card, Chip, ErrorNote, Loading, statusTone } from "@/components/ui";
 
@@ -32,11 +33,12 @@ function Kitchen({ initial }: { initial: string | null }) {
   const [date, setDate] = useState<string | null>(null);
   const day = date ?? initial ?? config?.today ?? "";
   const [actionError, setActionError] = useState<string | null>(null);
-  const [revealed, setRevealed] = useState<Record<string, DayContact>>({});
   const queue = useLoad(() => api<{ date: string; cards: KCard[] }>(`/admin/queue?date=${day}`), day);
+  const { revealed, open, hide } = useContact(queue.error ? "" : day + user?.id);
   const { reload: reloadQ } = queue;
   const connected = useOrderUpdates("staff", !!day, reloadQ);
   const work = async (card: KCard, line: string, action: string) => {
+    hide();
     setBusy(true);
     setActionError(null);
     try {
@@ -51,6 +53,7 @@ function Kitchen({ initial }: { initial: string | null }) {
   if (!config) return <Loading />;
 
   const advance = async (card: KCard, to: string) => {
+    hide();
     setBusy(true);
     setActionError(null);
     try {
@@ -63,8 +66,7 @@ function Kitchen({ initial }: { initial: string | null }) {
   const reveal = async (id: string) => {
     setActionError(null);
     try {
-      const c = await api<DayContact>(`/admin/queue/${id}/contact`, { body: {} });
-      setRevealed((r) => ({ ...r, [id]: c }));
+      await open(id);
     } catch (e) {
       setActionError((e as Error).message);
     }
@@ -168,7 +170,7 @@ function Kitchen({ initial }: { initial: string | null }) {
               {access && revealed[c.id] ? (
                 <div className="mt-2 text-sm">
                   <p className="font-semibold">{revealed[c.id].address}</p>
-                  <button type="button" className="text-sm underline" onClick={() => setRevealed({})}>Hide address</button>
+                  <button type="button" className="text-sm underline" onClick={hide}>Hide address</button>
                   {revealed[c.id].instructions && <p className="mt-1 rounded-lg bg-cream px-2.5 py-1.5 text-muted">Note: {revealed[c.id].instructions}</p>}
                 </div>
               ) : (

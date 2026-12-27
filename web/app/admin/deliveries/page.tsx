@@ -4,8 +4,9 @@ import { useState } from "react";
 import { Collection, advanceOrder } from "@/components/Payment";
 import { api } from "@/lib/api";
 import { addDays, longDay, money, statusLabel, timeAt } from "@/lib/format";
+import { useContact } from "@/lib/useContact";
 import { useLoad } from "@/lib/useLoad";
-import type { DayContact, DeliveryRun, Stop } from "@/lib/types";
+import type { DeliveryRun, Stop } from "@/lib/types";
 import { useSession } from "@/components/session";
 import { Button, Card, Chip, ErrorNote, Loading, statusTone } from "@/components/ui";
 
@@ -17,8 +18,8 @@ export default function Deliveries() {
   const [date, setDate] = useState<string | null>(null);
   const day = date ?? config?.today ?? "";
   const [msg, setMsg] = useState<string | null>(null);
-  const [revealed, setRevealed] = useState<Record<string, DayContact>>({});
   const run = useLoad(() => api<DeliveryRun>(`/admin/deliveries?date=${day}`), day);
+  const { revealed, open, hide } = useContact(run.error ? "" : day + user?.id);
   const { reload } = run;
   useOrderUpdates("staff", !!day, reload);
   if (!config) return <Loading />;
@@ -33,8 +34,7 @@ export default function Deliveries() {
     }
   };
   const reveal = (id: string) => act(async () => {
-    const c = await api<DayContact>(`/admin/queue/${id}/contact`, { body: {} });
-    setRevealed((r) => ({ ...r, [id]: c }));
+    await open(id);
   });
   const r = run.data?.date === day ? run.data : null;
   const ready = r?.stops.filter((s) => s.status === "ready").length ?? 0;
@@ -52,7 +52,7 @@ export default function Deliveries() {
         <p className="text-xs font-semibold text-brand">#{s.order_id.slice(0, 8).toUpperCase()} {dispatch && " · " + (mine ? "My delivery" : dispatch.chef || "Assigned")}</p>
         <p className="font-medium">{s.customer_name || "Customer"} <span className="font-normal text-muted">· {contact ? <a className="underline" href={`tel:${contact.phone}`}>{contact.phone}</a> : s.phone_masked}</span></p>
         {contact ? (
-          <p className="text-sm">{contact.address} <button className="underline" onClick={() => setRevealed({})}>Hide details</button>{contact.instructions && <span className="text-muted"> · Note: {contact.instructions}</span>}</p>
+          <p className="text-sm">{contact.address} <button className="underline" onClick={hide}>Hide details</button>{contact.instructions && <span className="text-muted"> · Note: {contact.instructions}</span>}</p>
         ) : (
           <p className="text-sm text-muted">{s.area}{s.has_notes && " · has delivery notes"} · {access && <button type="button" className="font-medium text-ink underline" onClick={() => reveal(s.id)}>Show address & phone</button>}</p>
         )}

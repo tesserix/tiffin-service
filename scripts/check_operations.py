@@ -51,6 +51,9 @@ def exercise(browser, staff):
             return route.fulfill(json=dict(days=[]))
         if path.endswith("/orders"):
             return route.fulfill(json=dict(orders=[dict(id="abcd1234", created_at=date, days=[day], payment_method="cod")]))
+        if path.endswith("/contact"):
+            assert staff and request.method == "POST"
+            return route.fulfill(json=dict(address="42 Fixture Street", phone="0400111222", instructions="Gate 1"))
         if path.endswith("/queue"):
             return route.fulfill(json=dict(date=date, cards=[day]))
         return route.fulfill(status=204)
@@ -64,6 +67,12 @@ def exercise(browser, staff):
         expect(join).to_have_count(0)
         expect(page.get_by_role("button", name="Claim item")).to_be_visible()
         expect(page.get_by_text("Peanut allergy", exact=False)).to_be_visible()
+        private = page.get_by_text("42 Fixture Street", exact=False)
+        expect(private).to_have_count(0)
+        page.get_by_role("button", name="Show contact & address").click()
+        expect(private).to_be_visible()
+        page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+        expect(private).to_have_count(0)
     else:
         expect(join).to_have_attribute("href", INVITE+"?mode=gi_t")
         page.get_by_role("button", name="Show QR code").click()
