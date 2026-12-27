@@ -22,6 +22,7 @@ def exercise(browser, staff):
     page.on("pageerror", lambda error: print("Portal error", error))
     sockets = []
     progress = ["accepted"]
+    burst = [False]
     date = "2026-12-29"
 
     def respond(route):
@@ -55,7 +56,8 @@ def exercise(browser, staff):
             assert staff and request.method == "POST"
             return route.fulfill(json=dict(address="42 Fixture Street", phone="0400111222", instructions="Gate 1"))
         if path.endswith("/queue"):
-            return route.fulfill(json=dict(date=date, cards=[day]))
+            cards = [dict(day, id=str(i), order_id=f"{i:08d}", customer_name=f"Guest {i}") for i in range(1000)] if burst[0] else [day]
+            return route.fulfill(json=dict(date=date, cards=cards))
         return route.fulfill(status=204)
 
     page.route_web_socket("wss://relay.example.test/**", lambda ws: sockets.append(ws))
@@ -111,6 +113,16 @@ def exercise(browser, staff):
         with page.expect_request("**/order-days/day/review") as posted:
             dialog.get_by_role("button", name="Post publicly").click()
         assert posted.value.post_data_json == dict(item_id="dal", rating=4, chef_rating=5, public=True, comment="")
+    if staff:
+        burst[0] = True
+        sockets[-1].send("refresh")
+        expect(page.get_by_text("1–25 of 1,000")).to_be_visible()
+        expect(page.get_by_role("button", name="Out for delivery")).to_have_count(25)
+        page.get_by_role("button", name="Next orders").click()
+        expect(page.get_by_text("26–50 of 1,000")).to_be_visible()
+        page.get_by_role("searchbox", name="Search orders").fill("Guest 999")
+        expect(page.get_by_text("Guest 999", exact=True)).to_be_visible()
+        expect(page.get_by_role("button", name="Out for delivery")).to_have_count(1)
     page.close()
 
 

@@ -63,9 +63,9 @@ export function Header() {
           <MapPin size={16} className="shrink-0" />
           <span className="truncate">{address ? `${address.suburb} ${address.postcode}` : "Add delivery address"}</span>
         </Link>
-        {user && (
-          <nav aria-label="Customer" className="order-last mt-1 grid w-full grid-cols-4 gap-1 border-t border-line pt-1 lg:order-none lg:mt-0 lg:flex lg:w-auto lg:border-0 lg:pt-0">
-            {links.map(({ href, label, icon: Icon }) => (
+        {ready && (
+          <nav aria-label="Customer" className="order-last mt-1 grid w-full grid-flow-col auto-cols-fr gap-1 border-t border-line pt-1 lg:order-none lg:mt-0 lg:flex lg:w-auto lg:border-0 lg:pt-0">
+            {links.filter(({ href }) => user || href === "/" || href === "/rewards").map(({ href, label, icon: Icon }) => (
               <Link key={href} href={href} aria-current={path === href ? "page" : undefined}
                 className="flex min-h-11 flex-col items-center justify-center gap-1 rounded-xl text-xs font-medium text-muted hover:bg-cream aria-[current=page]:bg-brand-soft aria-[current=page]:font-semibold aria-[current=page]:text-brand sm:flex-row sm:gap-2 sm:px-3 sm:text-sm">
                 <Icon size={16} />{label}

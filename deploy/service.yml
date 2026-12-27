@@ -487,7 +487,7 @@ Resources:
       Handler: bootstrap
       MemorySize: 512
       Timeout: 25
-      ReservedConcurrentExecutions: 4
+      ReservedConcurrentExecutions: 16
       Code:
         S3Bucket: mothersden-releases-838547582458
         S3Key: !Sub 'api/${Release}.zip'
@@ -556,6 +556,20 @@ Resources:
           else if (!r.uri.includes('.')) r.uri = r.uri.replace(/\/$/, '') + '.html';
           return r;
         }
+  PublicCatalogueCache:
+    Type: AWS::CloudFront::CachePolicy
+    Properties:
+      CachePolicyConfig:
+        Name: mothersden-public-catalogue
+        MinTTL: 0
+        DefaultTTL: 0
+        MaxTTL: 5
+        ParametersInCacheKeyAndForwardedToOrigin:
+          CookiesConfig: {CookieBehavior: none}
+          HeadersConfig: {HeaderBehavior: none}
+          QueryStringsConfig: {QueryStringBehavior: none}
+          EnableAcceptEncodingGzip: true
+          EnableAcceptEncodingBrotli: true
   Distribution:
     Type: AWS::CloudFront::Distribution
     Properties:
@@ -585,6 +599,27 @@ Resources:
           FunctionAssociations:
             - {EventType: viewer-request, FunctionARN: !GetAtt Router.FunctionARN}
         CacheBehaviors:
+          - PathPattern: /api/v1/menu
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            Compress: true
+            CachePolicyId: !Ref PublicCatalogueCache
+            FunctionAssociations:
+              - {EventType: viewer-request, FunctionARN: !GetAtt Router.FunctionARN}
+          - PathPattern: /api/v1/config
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            Compress: true
+            CachePolicyId: !Ref PublicCatalogueCache
+            FunctionAssociations:
+              - {EventType: viewer-request, FunctionARN: !GetAtt Router.FunctionARN}
+          - PathPattern: /api/v1/rewards
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            Compress: true
+            CachePolicyId: !Ref PublicCatalogueCache
+            FunctionAssociations:
+              - {EventType: viewer-request, FunctionARN: !GetAtt Router.FunctionARN}
           - PathPattern: /api/*
             TargetOriginId: api
             ViewerProtocolPolicy: https-only

@@ -40,7 +40,8 @@ export function Notifications({ children }: { children: ReactNode }) {
         /* Resume after temporary connection failures. */
       }
       if (!ctl.signal.aborted) {
-        await waitForChange(document.hidden ? 60000 : chatting ? 2000 : cognito ? 10000 : 1500);
+        const delay = document.hidden ? 60000 : chatting ? 2000 : cognito ? 10000 : 1500;
+        await waitForChange(delay + Math.floor(Math.random() * delay * .15));
         if (!ctl.signal.aborted) void refresh();
       }
     }

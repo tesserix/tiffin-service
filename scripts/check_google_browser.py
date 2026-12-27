@@ -1,8 +1,33 @@
 """Verify public Google sign-in in fresh Chrome sessions without credentials."""
 import os
+import re
 from urllib.parse import urlsplit, parse_qs
 
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
+
+
+def check_mobile(browser):
+    with browser.new_context(viewport={"width": 375, "height": 812}, is_mobile=True, has_touch=True) as context:
+        page = context.new_page()
+        page.goto("https://mothersden.fe3dr.com/")
+        page.get_by_role("link", name="Sign in", exact=True).wait_for()
+        page.get_by_role("article").first.or_(page.get_by_text("The menu for the coming days is being planned.", exact=False)).first.wait_for()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert not page.get_by_text("Photo credits:", exact=False).count()
+        add = page.get_by_role("article").get_by_role("button", name=re.compile("^Add "))
+        if add.count():
+            add.first.tap()
+            page.get_by_role("link", name="Cart, 1 meal", exact=True).wait_for()
+            page.goto("https://mothersden.fe3dr.com/checkout")
+            page.get_by_role("heading", name="Sign in to place your order").wait_for()
+            assert not page.get_by_role("button", name=re.compile("^Place order")).count()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            print("Mobile guest cart requires sign-in", flush=True)
+        page.goto("https://admin-mothersden.fe3dr.com/admin/queue")
+        page.get_by_role("link", name="Sign in", exact=True).wait_for()
+        assert not page.get_by_role("navigation", name="Workspace").count()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        print("Mobile storefront and protected staff entry passed", flush=True)
 
 
 def check(browser, host, switch=False):
@@ -46,6 +71,7 @@ if __name__ == "__main__":
         browser = p.chromium.launch(channel="chrome", headless=False,
                                     args=["--disable-dev-shm-usage"])
         try:
+            check_mobile(browser)
             results = [check(browser, portal) for portal in
                        ["mothersden.fe3dr.com", "admin-mothersden.fe3dr.com"]]
             if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":

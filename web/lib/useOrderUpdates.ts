@@ -47,12 +47,17 @@ export function useOrderUpdates(scope: "staff" | "customer", enabled: boolean, r
       } catch { reconnect(); }
     }
     if (cognito) void connect();
-    const fallback = setInterval(schedule, 15000);
+    let fallback: ReturnType<typeof setTimeout>;
+    function reconcile() {
+      const delay = ws?.readyState === WebSocket.OPEN ? 60000 : 15000;
+      fallback = setTimeout(() => { schedule(); reconcile(); }, delay + Math.random() * 2500);
+    }
+    reconcile();
     window.addEventListener("online", schedule, { signal });
     document.addEventListener("visibilitychange", schedule, { signal });
     return () => {
       ctl.abort();
-      clearInterval(fallback);
+      clearTimeout(fallback);
       clearTimeout(pending);
       clearTimeout(retry);
       clearTimeout(expiry);

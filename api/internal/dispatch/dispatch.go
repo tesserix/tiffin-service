@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -33,39 +34,68 @@ func New(ctx context.Context, pool *pgxpool.Pool, url string) (*Service, error) 
 	return &Service{pool: pool, client: sqs.NewFromConfig(cfg), url: url}, nil
 }
 
-// Flush holds only an outbox row while awaiting SQS. A concurrent invocation
-// may dispatch unrelated streams, but cannot overtake a pending predecessor.
+type event struct {
+	id           int64
+	stream, body string
+}
+
+// Flush locks only the first unpublished row per stream. Independent sends
+// share a transaction, but only the caller uses its database connection.
 func (s *Service) Flush(ctx context.Context, limit int) error {
 	ctx = db.DeliveryWorker(ctx)
-	for range limit {
+	for limit > 0 {
+		var count int
+		var sendErr error
 		err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-			var id int64
-			var stream, body string
-			err := tx.QueryRow(ctx, `select id,stream,payload::text from delivery_outbox a
+			rows, err := tx.Query(ctx, `select id,stream,payload::text from delivery_outbox a
 				where published_at is null and not exists(select from delivery_outbox b
 				where b.stream=a.stream and b.id<a.id and b.published_at is null)
-				order by id limit 1 for update skip locked`).Scan(&id, &stream, &body)
+				order by id limit $1 for update skip locked`, min(limit, 4))
 			if err != nil {
 				return err
 			}
-			_, err = s.client.SendMessage(ctx, &sqs.SendMessageInput{
-				QueueUrl:               &s.url,
-				MessageBody:            &body,
-				MessageGroupId:         &stream,
-				MessageDeduplicationId: aws.String(stream + "-" + strconv.FormatInt(id, 10)),
+			batch, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (event, error) {
+				var e event
+				err := row.Scan(&e.id, &e.stream, &e.body)
+				return e, err
 			})
 			if err != nil {
 				return err
 			}
-			_, err = tx.Exec(ctx, "update delivery_outbox set published_at=now(),payload=null where id=$1", id)
+			count = len(batch)
+			results := make([]error, count)
+			var group sync.WaitGroup
+			for i, e := range batch {
+				group.Go(func() {
+					_, results[i] = s.client.SendMessage(ctx, &sqs.SendMessageInput{
+						QueueUrl:               &s.url,
+						MessageBody:            &e.body,
+						MessageGroupId:         &e.stream,
+						MessageDeduplicationId: aws.String(e.stream + "-" + strconv.FormatInt(e.id, 10)),
+					})
+				})
+			}
+			group.Wait()
+			var sent []int64
+			for i, err := range results {
+				if err == nil {
+					sent = append(sent, batch[i].id)
+				}
+			}
+			sendErr = errors.Join(results...)
+			if len(sent) == 0 {
+				return nil
+			}
+			_, err = tx.Exec(ctx, "update delivery_outbox set published_at=now(),payload=null where id=any($1)", sent)
 			return err
 		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
 		if err != nil {
 			return err
 		}
+		if count == 0 || sendErr != nil {
+			return sendErr
+		}
+		limit -= count
 	}
 	return nil
 }

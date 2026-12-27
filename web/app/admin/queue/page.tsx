@@ -32,6 +32,7 @@ function Kitchen({ initial }: { initial: string | null }) {
   const { config, user } = useSession();
   const decide = useDecision();
   const [query, setQuery] = useState("");
+  const [offset, setOffset] = useState(0);
   const [filter, setFilter] = useState("open");
   const [busy, setBusy] = useState(false);
   const [date, setDate] = useState<string | null>(null);
@@ -86,8 +87,9 @@ function Kitchen({ initial }: { initial: string | null }) {
         remaining.set(l.name, (remaining.get(l.name) ?? 0) + l.qty);
     }
   }
+  const search = query.trim().toLowerCase().replace(/^#/, "");
   const visible = live.filter(c => {
-    const match = [c.customer_name, c.order_id, c.dietary, c.area, ...(c.lines?.map(l => l.name) ?? [])].join(" ").toLowerCase().includes(query.trim().toLowerCase().replace(/^#/, ""));
+    const match = [c.customer_name, c.order_id, c.dietary, c.area, ...(c.lines?.map(l => l.name) ?? [])].join(" ").toLowerCase().includes(search);
     if (!match) return false;
     if (filter === "mine") return cooking(c) && c.lines?.some(l => {
       const last = c.history?.find(e => e.line === l.id);
@@ -95,6 +97,9 @@ function Kitchen({ initial }: { initial: string | null }) {
     });
     return filter === "all" || (filter === "open" ? c.status !== "delivered" : c.status === filter);
   });
+  const pageSize = 25;
+  const start = Math.min(offset, Math.max(0, Math.ceil(visible.length / pageSize) - 1) * pageSize);
+  const page = visible.slice(start, start + pageSize);
   const pending = (method: string) => live.filter(c => c.status !== "delivered" && c.payment_method === method).reduce((s, c) => s + c.collect_cents, 0);
 
   return (
@@ -102,12 +107,12 @@ function Kitchen({ initial }: { initial: string | null }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Kitchen</h1>
         {user?.is_admin && <Link className="rounded-xl border border-line bg-white px-4 py-3 text-sm font-semibold text-brand shadow-xs hover:bg-brand-soft" href="/admin/manual">Add order manually</Link>}
-        <DayNavigator day={day} today={config.today} onChange={setDate} />
+        <DayNavigator day={day} today={config.today} onChange={value => { setDate(value); setOffset(0); hide(); }} />
       </div>
       <p className="-mt-3 text-muted">{longDay(day)} · {connected ? "Live updates" : "Auto-refresh every 15 seconds"}</p>
       <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-        <input type="search" aria-label="Search orders" placeholder="Customer, order number, dish or allergy" className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-white px-3 py-2" value={query} onChange={e => setQuery(e.target.value)} />
-        <Select label="Filter kitchen" className="sm:w-64" value={filter} onChange={setFilter} options={[
+        <input type="search" aria-label="Search orders" placeholder="Customer, order number, dish or allergy" className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-white px-3 py-2" value={query} onChange={e => { setQuery(e.target.value); setOffset(0); hide(); }} />
+        <Select label="Filter kitchen" className="sm:w-64" value={filter} onChange={value => { setFilter(value); setOffset(0); hide(); }} options={[
           { value: "open", label: "Open orders" },
           { value: "mine", label: "My cooking" },
           { value: "all", label: "All active and delivered" },
@@ -129,7 +134,14 @@ function Kitchen({ initial }: { initial: string | null }) {
           {!queue.data && <Loading />}
           {queue.data && live.length === 0 && <Card className="text-muted">No orders for this day.</Card>}
           {live.length > 0 && visible.length === 0 && <Card>No matching orders. Try another filter.</Card>}
-          {visible.map((c) => {
+          {visible.length > pageSize && (
+            <nav aria-label="Kitchen orders" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-white p-2">
+              <Button variant="ghost" aria-label="Previous orders" disabled={!start} onClick={() => { hide(); setOffset(start - pageSize); }}>Previous</Button>
+              <span className="text-sm tabular-nums" aria-live="polite">{start + 1}–{start + page.length} of {visible.length.toLocaleString("en-AU")}</span>
+              <Button variant="ghost" aria-label="Next orders" disabled={start + pageSize >= visible.length} onClick={() => { hide(); setOffset(start + pageSize); }}>Next</Button>
+            </nav>
+          )}
+          {page.map((c) => {
             const access = user?.is_admin || (c.status === "preparing" && c.lines?.some(line => {
               const last = c.history?.find(e => e.line === line.id);
               return last?.action === "claim" && last.actor === user?.id;
