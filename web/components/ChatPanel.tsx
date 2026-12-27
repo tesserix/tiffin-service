@@ -1,4 +1,5 @@
 "use client";
+import { useLive } from "@/lib/live";
 import { useEffect, useRef, useState } from "react";
 import { useTyping } from "@/lib/useTyping";
 import type { Row } from "@/lib/chat";
@@ -39,6 +40,7 @@ export function ChatPanel({
   onSeen,
   empty,
 }: Props) {
+  const live = useLive(typingPath);
   const { typing, publish } = useTyping(typingPath);
   const [text, setText] = useState(draft);
   const end = useRef<HTMLDivElement>(null);
@@ -113,10 +115,12 @@ export function ChatPanel({
           {error}
         </p>
       )}
-      {typing && (
-        <p role="status" className="px-4 py-1 text-sm italic text-muted">
-          {theirName} is typing…
-        </p>
+      {typingPath && (
+        <div className="flex min-h-8 items-center gap-2 px-4 text-xs text-muted">
+          <span role="status" className="mr-auto font-medium text-brand">{typing ? theirName + " is typing…" : ""}</span>
+          <span className={`size-2 rounded-full ${live ? "bg-leaf" : "bg-amber-500"}`} />
+          <span>{live ? "Live" : "Checking for messages"}</span>
+        </div>
       )}
       {!readOnly && (
         <form

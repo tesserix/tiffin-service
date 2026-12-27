@@ -1,5 +1,6 @@
 "use client";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { pollClock } from "@/lib/live";
 import { useChime } from "@/lib/useChime";
 import { Bell, Volume2, VolumeX } from "lucide-react";
 import { usePathname } from "next/navigation";
@@ -20,7 +21,9 @@ const labels: Record<string, string> = {
 };
 export function Notifications({ children }: { children: ReactNode }) {
   const { user } = useSession();
-  const staff = usePathname().startsWith("/admin");
+  const page = usePathname();
+  const staff = page.startsWith("/admin");
+  const chatting = page === "/chat" || page === "/admin/messages";
   const enabled = user && (!staff || user.is_admin || user.is_chef);
   const path = (staff ? "/admin" : "") + "/notifications";
   const key = enabled ? user.id + path : "";
@@ -28,7 +31,7 @@ export function Notifications({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!key) return;
     const ctl = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
+    const waitForChange = pollClock(ctl.signal, "refresh");
     async function refresh() {
       try {
         const feed = await api<Feed>(path, { signal: ctl.signal });
@@ -36,14 +39,17 @@ export function Notifications({ children }: { children: ReactNode }) {
       } catch {
         /* Resume after temporary connection failures. */
       }
-      if (!ctl.signal.aborted) timer = setTimeout(refresh, cognito ? (document.hidden ? 60000 : 10000) : 1500);
+      if (!ctl.signal.aborted) {
+        await waitForChange(document.hidden ? 60000 : chatting ? 2000 : cognito ? 10000 : 1500);
+        if (!ctl.signal.aborted) void refresh();
+      }
     }
     void refresh();
     return () => {
       ctl.abort();
-      clearTimeout(timer);
+
     };
-  }, [path, key]);
+  }, [path, key, chatting]);
   return <Context.Provider value={result?.key === key ? result.feed : null}>{children}</Context.Provider>;
 }
 export function useActiveChat() {

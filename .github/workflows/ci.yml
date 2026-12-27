@@ -123,6 +123,7 @@ jobs:
           python3 -m http.server 4173 --bind 127.0.0.1 --directory out &
           trap 'kill "$!"' EXIT
           python3 ../scripts/check_profile.py
+          python3 ../scripts/check_chat.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: github.event_name == 'workflow_dispatch' && inputs.action == 'publish-site'
         with:
