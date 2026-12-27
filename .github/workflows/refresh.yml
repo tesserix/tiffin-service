@@ -13,3 +13,60 @@ jobs:
       - run: |
           grep -Fx 'go 1.27.5' api/go.mod
           grep -F 'FROM golang:1.27.5-alpine@sha256:' api/Dockerfile
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: api/go.mod
+          cache: false
+      - working-directory: api
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          go version
+          go get -u -t ./...
+          go mod tidy
+          go mod verify
+          go list -m -u all | grep '\[' || true
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+        with:
+          version: 10.34.10
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24.24.0
+      - run: |
+          pnpm -C web update --ignore-scripts
+          pnpm -C mobile update --ignore-scripts
+          cd mobile
+          pnpm exec expo install --fix --pnpm
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: manifests
+          retention-days: 1
+          path: |
+            api/go.mod
+            api/go.sum
+            web/package.json
+            web/pnpm-lock.yaml
+            mobile/package.json
+            mobile/pnpm-lock.yaml
+  record:
+    needs: versions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: manifests
+          path: updated
+      - run: |
+          for path in api/go.mod api/go.sum {mobile,web}/{package.json,pnpm-lock.yaml}; do
+            test -f "updated/$path"
+            cp "updated/$path" "$path"
+            git add -- "$path"
+          done
+          git diff --cached --stat
+          git diff --cached --quiet && exit 0
+          [[ "$(git remote get-url origin)" == *tesserix* ]]
+          git -c user.name=sam123ben -c user.email=samyak.rout@gmail.com commit -m "chore: refresh Go, Next.js and Expo dependencies"
+          git push origin HEAD:refs/heads/chore/align-toolchains-and-dependencies
