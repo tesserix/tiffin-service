@@ -84,3 +84,32 @@ func TestIndependentStreamsOverlap(t *testing.T) {
 		t.Fatal("expected exactly one event from each independent stream")
 	}
 }
+
+type partialQueue struct{}
+
+func (partialQueue) SendMessage(_ context.Context, in *sqs.SendMessageInput, _ ...func(*sqs.Options)) (*sqs.SendMessageOutput, error) {
+	if *in.MessageGroupId == "blocked" {
+		return nil, errors.New("temporarily unavailable")
+	}
+	return &sqs.SendMessageOutput{}, nil
+}
+
+func TestPartialFailureCommitsSuccessfulStreamOnly(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := t.Context()
+	if _, err := pool.Exec(ctx, `insert into delivery_outbox(stream,payload) values ('blocked','{}'),('blocked','{}'),('ok','{}')`); err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{pool: pool, client: partialQueue{}, url: "fixture"}
+	if s.Flush(ctx, 3) == nil {
+		t.Fatal("missing publish failure")
+	}
+	var pending, sent int
+	err := pool.QueryRow(ctx, `select
+		count(*) filter (where stream='blocked' and published_at is null and payload is not null),
+		count(*) filter (where stream='ok' and published_at is not null and payload is null)
+		from delivery_outbox`).Scan(&pending, &sent)
+	if err != nil || pending != 2 || sent != 1 {
+		t.Fatal("lost pending events or replayed a successful sibling")
+	}
+}
