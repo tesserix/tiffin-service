@@ -64,7 +64,7 @@ export default function MenuPlanner() {
             })}
           </ul>
         </Card>
-        <Card className="h-fit xl:sticky xl:top-6">
+        <Card className="h-fit xl:sticky xl:top-20">
           <h2 className="text-lg font-semibold">Items for the selected days</h2>
           <p className="mb-3 text-sm text-muted">{days.length ? `${days.length} day${days.length > 1 ? "s" : ""} selected` : "Tick the days you want to set."}</p>
           <ul className="max-h-96 space-y-1 overflow-y-auto">

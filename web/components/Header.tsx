@@ -74,7 +74,7 @@ export function Header() {
           </nav>
         )}
         {user && <NotificationBell />}
-        <Link href="/checkout" aria-label={`Cart, ${meals} meals`}
+        <Link href="/checkout" aria-label={`Cart, ${meals} ${meals === 1 ? "meal" : "meals"}`}
           className="flex min-h-11 items-center gap-1 rounded-xl bg-brand px-3 text-sm font-semibold text-white hover:bg-brand-dark sm:gap-2 sm:px-4">
           <ShoppingBag size={17} /><span className="hidden sm:inline">Cart</span><span className="tabular-nums">{meals}</span>
         </Link>

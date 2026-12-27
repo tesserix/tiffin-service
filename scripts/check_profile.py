@@ -27,11 +27,17 @@ def check(browser, staff, width, picture):
                            delivery_fee_cents=0, lines=[], rewards=[], cancel_fee_cents=0)
                 return route.fulfill(json={"orders": [dict(id="abc12345", created_at="2026-12-27", payment_method="cod",
                                                             days=[day], owed_applied_cents=250)]})
+            if path == "/api/v1/config" and not staff:
+                return route.fulfill(json=dict(today="2026-12-29", timezone="Australia/Melbourne",
+                    loyalty=dict(enabled=False), delivery_bands=[dict(max_km=5)], free_lead_minutes=1440))
             if path == "/api/v1/menu":
                 dishes = [dict(id=name, name=name, kind="single", sizes=[], price_cents=700,
                                description="", photo_key="") for name in ("Dal", "Rice")]
-                return route.fulfill(json=dict(days=[dict(date="2026-12-29", open=True, items=dishes,
-                    delivery_start="18:00", delivery_end="19:00", cutoff_at="2026-12-28T22:00:00Z")]))
+                delivery = dict(delivery_start="18:00", delivery_end="19:00", cutoff_at="2026-12-28T22:00:00Z")
+                return route.fulfill(json=dict(days=[
+                    dict(date="2026-12-29", open=True, items=dishes, **delivery),
+                    dict(date="2026-12-30", open=False, reason="closed_day", items=[], **delivery),
+                ]))
             if path.startswith("/api/"):
                 return route.fulfill(status=503, json={"error": "Fixture"})
             if route.request.url == PHOTO:
@@ -74,7 +80,13 @@ def check(browser, staff, width, picture):
             expect(page.get_by_text("No dishes match your search.")).to_be_visible()
             page.get_by_role("button", name="Clear search").click()
             expect(page.get_by_role("article")).to_have_count(2)
-            expect(page.get_by_role("link", name="Cart, 1 meals")).to_be_visible()
+            page.get_by_role("tab", name="Today").press("ArrowRight")
+            expect(page.get_by_role("tab", name="Tomorrow")).to_have_attribute("aria-selected", "true")
+            expect(page.get_by_text("The kitchen is closed on this day.", exact=False)).to_be_visible()
+            expect(page.get_by_role("button", name="Add Dal")).to_have_count(0)
+            page.keyboard.press("ArrowLeft")
+            expect(page.get_by_role("button", name="Fewer Dal")).to_be_visible()
+            expect(page.get_by_role("link", name="Cart, 1 meal", exact=True)).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.goto("http://localhost:4173/orders?placed=unknown")
             expect(page.get_by_text("Order #ABC12345 · Placed", exact=False)).to_be_visible()
@@ -95,6 +107,15 @@ def check(browser, staff, width, picture):
         page.wait_for_url("**/login")
         assert logout == ["POST"]
         print("Kitchen" if staff else "Customer", width, "passed")
+        if staff and width == 320:
+            user.update(is_admin=False, is_chef=True)
+            page.goto("http://localhost:4173/admin/queue")
+            toggle.click()
+            expect(nav.get_by_role("link")).to_have_text(["Kitchen", "Reviews"])
+            user.update(is_chef=False, is_driver=True)
+            page.goto("http://localhost:4173/admin/deliveries")
+            toggle.click()
+            expect(nav.get_by_role("link")).to_have_text(["Deliveries"])
 
 
 with sync_playwright() as playwright:

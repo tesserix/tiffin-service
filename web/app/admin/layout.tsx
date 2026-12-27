@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, redirect } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { Button, Loading } from "@/components/ui";
+import { Loading } from "@/components/ui";
 import { useSession } from "@/components/session";
 import { AccountMenu } from "@/components/AccountMenu";
 import { Logo } from "@/components/Logo";
@@ -46,7 +46,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const path = usePathname();
   if (!ready) return <Loading />;
   if (!user)
-    return <main className="mx-auto max-w-md px-6 py-16 text-center"><h1 className="text-xl font-semibold">Sign in</h1><p className="mt-2 text-sm text-muted">Sign in to continue.</p><Link href="/login?next=/admin"><Button className="mt-6">Sign in</Button></Link></main>;
+    return <main className="mx-auto max-w-md px-6 py-16 text-center"><h1 className="text-xl font-semibold">Sign in</h1><p className="mt-2 text-sm text-muted">Sign in to continue.</p><Link href="/login?next=/admin" className="mt-6 inline-block rounded-xl bg-brand px-5 py-3 font-semibold text-white">Sign in</Link></main>;
   const home = user.is_admin ? "/admin" : user.is_chef ? "/admin/queue" : "/admin/deliveries";
   const allowed = (href: string) => user.is_admin || (user.is_chef && ["/admin/queue", "/admin/reviews"].includes(href)) || (user.is_driver && href === "/admin/deliveries");
   if (path === "/admin" && !user.is_admin && (user.is_chef || user.is_driver)) redirect(home);
@@ -55,7 +55,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       <main className="mx-auto max-w-md px-6 py-24 text-center">
         <p className="text-sm font-medium text-muted">404</p>
         <h1 className="mt-1 text-xl font-semibold">This page could not be found</h1>
-        <Link href="/"><Button className="mt-6">Back to the menu</Button></Link>
+        <Link href="/" className="mt-6 inline-block rounded-xl bg-brand px-5 py-3 font-semibold text-white">Back to the menu</Link>
       </main>
     );
   const navigation = (

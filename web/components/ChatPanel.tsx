@@ -90,7 +90,7 @@ export function ChatPanel({
               {newDay && <p className="my-3 text-center text-xs text-muted">{dayHeading(r.created_at)}</p>}
               <div className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                 <div
-                  className={`max-w-[80%] rounded-lg px-3 py-2 text-[15px] ${mine ? "bg-brand text-white" : "bg-cream text-ink"} ${r.local === "failed" ? "opacity-70" : ""}`}
+                  className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-[15px] ${mine ? "rounded-br-sm bg-brand text-white" : "rounded-bl-sm bg-brand-soft text-ink"} ${r.local === "failed" ? "opacity-70" : ""}`}
                 >
                   {!mine && <p className="mb-0.5 text-xs font-semibold text-muted">{theirName}</p>}
                   <p className="whitespace-pre-wrap break-words">{r.body}</p>
@@ -156,7 +156,7 @@ export function ChatPanel({
                 send();
               }
             }}
-            className="max-h-32 min-h-10 min-w-0 flex-1 resize-none rounded-md border border-line bg-cream px-3 py-2 text-[15px]"
+            className="max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-xl border border-line bg-cream px-3 py-2 text-base"
           />
           <Button type="submit" disabled={!text.trim()}>
             Send
