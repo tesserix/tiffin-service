@@ -159,3 +159,15 @@ func TestDeliveringAnOrderCreditsLoyaltyPointsOnFoodSpendOnce(t *testing.T) {
 		t.Fatalf("points = %d, want 140 (5 per dollar on $28 of food, delivery excluded)", pts)
 	}
 }
+
+func TestAreaDoesNotIncludeStreetAfterUnit(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, "update order_days set address_text='Unit 5, 42 Private St, Richmond 3121'"); err != nil {
+		t.Fatal(err)
+	}
+	cards, err := f.k.Queue(ctx, "2026-12-22")
+	if err != nil || len(cards) != 2 || cards[0].Area != "Richmond 3121" {
+		t.Fatal("queue exposed part of the street address")
+	}
+}

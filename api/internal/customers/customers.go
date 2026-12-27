@@ -112,7 +112,7 @@ func (s *Service) UpdateProfile(ctx context.Context, id, name, phone string) (Us
 
 func (s *Service) SetAddress(ctx context.Context, userID string, in AddressInput) (Address, error) {
 	line1, suburb, postcode := strings.TrimSpace(in.Line1), strings.TrimSpace(in.Suburb), strings.TrimSpace(in.Postcode)
-	if line1 == "" || suburb == "" || postcode == "" {
+	if line1 == "" || suburb == "" || len(postcode) != 4 || strings.ContainsAny(suburb, ",\r\n") || strings.ContainsAny(line1, "\r\n") {
 		return Address{}, fmt.Errorf("%w: street, suburb and postcode are required", ErrInvalid)
 	}
 	pt, err := s.geo.Locate(ctx, line1, suburb, postcode)

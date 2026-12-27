@@ -96,10 +96,14 @@ SET LOCAL md.actor = '00000000-0000-0000-0000-000000000003';
 SET LOCAL md.email = 'owner@example.test';
 DO $$
 BEGIN
- IF NOT set_team_member('one@example.test',false,true,true)
-    OR set_team_member('owner@example.test',false,false,false)
-    OR (SELECT count(*) FROM team_members)<>2 THEN
-    RAISE EXCEPTION 'team permissions incorrect';
+ IF set_team_member('one@example.test',false,true,true) IS NOT TRUE THEN
+    RAISE EXCEPTION 'owner failed to assign two roles';
+ END IF;
+ IF set_team_member('owner@example.test',false,false,false) THEN
+    RAISE EXCEPTION 'owner changed own access';
+ END IF;
+ IF (SELECT count(*) FROM team_members)<>2 THEN
+    RAISE EXCEPTION 'team list incorrect';
  END IF;
 END $$;
 SET LOCAL md.scope = 'fulfilment';

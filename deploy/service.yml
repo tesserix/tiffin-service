@@ -498,7 +498,7 @@ Resources:
       Environment:
         Variables:
           LOG_KEY: !Sub '{{resolve:secretsmanager:${LogEncryption}:SecretString}}'
-          AWS_LWA_LOG_LEVEL: "off"
+          RUST_LOG: "off"
           APP_ENV: production
           AUTH_MODE: cognito
           COGNITO_CLIENT_ID: !Ref Login

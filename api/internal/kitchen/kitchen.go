@@ -228,8 +228,8 @@ func (s *Service) AdvanceBy(ctx context.Context, dayID, to, verifier, actor stri
 
 // areaOf keeps only "suburb postcode" from "street, suburb postcode".
 func areaOf(address string) string {
-	if _, area, ok := strings.Cut(address, ", "); ok {
-		return area
+	if i := strings.LastIndex(address, ", "); i >= 0 {
+		return address[i+2:]
 	}
 	return ""
 }
