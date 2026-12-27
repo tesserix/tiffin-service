@@ -5,7 +5,7 @@ import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/shadcn/popover";
 import { cn } from "@/lib/utils";
 
-export type Option = { value: string; label: string; hint?: string };
+export type Option = { value: string; label: string; hint?: string; disabled?: boolean };
 
 type Props = {
   value: string;
@@ -33,7 +33,7 @@ export function Select({ value, onChange, options, label, placeholder = "Selectâ
         <span className={cn("truncate", !current && "text-muted")}>{current?.label ?? placeholder}</span>
         <ChevronsUpDown className="size-4 shrink-0 text-muted" aria-hidden />
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] min-w-56 p-0">
+      <PopoverContent align="start" collisionPadding={10} className="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-20px)] min-w-56 overflow-hidden rounded-2xl p-1 shadow-xl">
         <Command>
           <CommandInput placeholder="Searchâ€¦" aria-label={`Search ${label}`} />
           <CommandList>
@@ -41,14 +41,17 @@ export function Select({ value, onChange, options, label, placeholder = "Selectâ
             {options.map((o) => (
               <CommandItem
                 key={o.value}
-                value={`${o.label} ${o.hint ?? ""}`}
+                value={o.value}
+                keywords={[o.label, o.hint ?? ""]}
+                disabled={o.disabled}
+                className="min-h-11 cursor-pointer rounded-xl px-3 data-[selected=true]:bg-brand-soft"
                 onSelect={() => {
                   onChange(o.value);
                   setOpen(false);
                 }}
               >
                 <Check className={cn("size-4", o.value === value ? "opacity-100" : "opacity-0")} aria-hidden />
-                <span className="flex-1 truncate">{o.label}</span>
+                <span className="min-w-0 flex-1 whitespace-normal break-words">{o.label}</span>
                 {o.hint && <span className="text-xs text-muted">{o.hint}</span>}
               </CommandItem>
             ))}

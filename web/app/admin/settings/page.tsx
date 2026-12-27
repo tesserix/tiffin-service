@@ -1,4 +1,5 @@
 "use client";
+import { TimePicker } from "@/components/DatePicker";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { useLoad } from "@/lib/useLoad";
@@ -177,13 +178,13 @@ export default function SettingsPage() {
                 <tr key={i} className="border-t border-line">
                   <td className="py-2 pr-3 font-medium">{WEEKDAYS[i]}</td>
                   <td className="py-2 pr-3"><input type="checkbox" aria-label={`${WEEKDAYS[i]} open`} checked={r.open} onChange={(e) => upd({ open: e.target.checked })} /></td>
-                  <td className="py-2 pr-3"><input type="time" className={`${inputCls} w-32 py-1.5`} aria-label={`${WEEKDAYS[i]} delivery from`} value={r.delivery_start} onChange={(e) => upd({ delivery_start: e.target.value })} /></td>
-                  <td className="py-2 pr-3"><input type="time" className={`${inputCls} w-32 py-1.5`} aria-label={`${WEEKDAYS[i]} delivery until`} value={r.delivery_end} onChange={(e) => upd({ delivery_end: e.target.value })} /></td>
+                  <td className="py-2 pr-3"><TimePicker label={`${WEEKDAYS[i]} delivery from`} value={r.delivery_start} onChange={v => upd({ delivery_start: v })} /></td>
+                  <td className="py-2 pr-3"><TimePicker label={`${WEEKDAYS[i]} delivery until`} value={r.delivery_end} onChange={v => upd({ delivery_end: v })} /></td>
                   <td className="py-2 pr-3">
                     <Select className="w-44" label={`${WEEKDAYS[i]} cut-off day`} value={String(r.cutoff_days_before)} onChange={(v) => upd({ cutoff_days_before: Number(v) })}
                       options={[{ value: "0", label: "Same day" }, ...[1, 2, 3, 4, 5, 6].map((n) => ({ value: String(n), label: `${n} day${n > 1 ? "s" : ""} before` }))]} />
                   </td>
-                  <td className="py-2"><input type="time" className={`${inputCls} w-32 py-1.5`} aria-label={`${WEEKDAYS[i]} cut-off time`} value={r.cutoff_time} onChange={(e) => upd({ cutoff_time: e.target.value })} /></td>
+                  <td className="py-2"><TimePicker label={`${WEEKDAYS[i]} cut-off time`} value={r.cutoff_time} onChange={v => upd({ cutoff_time: v })} /></td>
                 </tr>
               );
             })}</tbody>

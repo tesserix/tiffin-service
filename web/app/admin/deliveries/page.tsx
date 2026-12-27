@@ -1,9 +1,10 @@
 "use client";
+import { DayNavigator } from "@/components/DatePicker";
 import { useOrderUpdates } from "@/lib/useOrderUpdates";
 import { useState } from "react";
 import { Collection, advanceOrder } from "@/components/Payment";
 import { api } from "@/lib/api";
-import { addDays, longDay, money, statusLabel, timeAt } from "@/lib/format";
+import { longDay, money, statusLabel, timeAt } from "@/lib/format";
 import { useContact } from "@/lib/useContact";
 import { useLoad } from "@/lib/useLoad";
 import type { DeliveryRun, Stop } from "@/lib/types";
@@ -74,12 +75,7 @@ export default function Deliveries() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h1 className="text-xl font-semibold">Deliveries</h1><p className="text-sm text-muted">{longDay(day)}</p></div>
-        <div className="flex items-center gap-2">
-          <Button size="sm" variant="ghost" aria-label="Previous day" onClick={() => setDate(addDays(day, -1))}>←</Button>
-          <input type="date" value={day} onChange={(e) => e.target.value && setDate(e.target.value)} className="rounded-md border border-line bg-white px-3 py-1.5 text-sm" aria-label="Day" />
-          <Button size="sm" variant="ghost" aria-label="Next day" onClick={() => setDate(addDays(day, 1))}>→</Button>
-          <Button size="sm" variant="soft" onClick={() => setDate(config.today)}>Today</Button>
-        </div>
+        <DayNavigator day={day} today={config.today} onChange={setDate} />
       </div>
       <ErrorNote message={run.error ?? msg} />
       {!r ? <Loading /> : (

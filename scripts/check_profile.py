@@ -33,7 +33,7 @@ def check(browser, staff, width, picture):
                     cancellation_tiers=[dict(lead_minutes=120, percent=50)]))
             if path == "/api/v1/menu":
                 dishes = [dict(id=name, name=name, kind="single", sizes=[], price_cents=700,
-                               description="", photo_key="") for name in ("Dal", "Rice")]
+                               description="Fresh · Photo credits: /media/md27-credits.txt", photo_key="md27-chapati-0-7d01819526.jpg") for name in ("Dal", "Rice")]
                 delivery = dict(delivery_start="18:00", delivery_end="19:00", cutoff_at="2026-12-28T22:00:00Z")
                 return route.fulfill(json=dict(days=[
                     dict(date="2026-12-29", open=True, items=dishes, **delivery),
@@ -43,7 +43,7 @@ def check(browser, staff, width, picture):
                 return route.fulfill(status=503, json={"error": "Fixture"})
             if route.request.url == PHOTO:
                 return route.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36"/>')
-            if path.startswith("/_next/"):
+            if path.startswith(("/_next/", "/dishes/")):
                 return route.continue_()
             if route.request.is_navigation_request():
                 return route.fulfill(path=Path("out") / ((path.strip("/") or "index") + ".html"))
@@ -74,6 +74,10 @@ def check(browser, staff, width, picture):
                 expect(nav).to_be_hidden()
         else:
             search = page.get_by_role("searchbox", name="Search dishes")
+            expect(page.get_by_role("article").first).to_contain_text("Fresh")
+            expect(page.get_by_text("Photo credits:", exact=False)).to_have_count(0)
+            expect(page.get_by_role("article").first.locator("img")).to_have_attribute("src", "/dishes/chapati.webp")
+            assert len(list(Path("out/dishes").glob("*.webp"))) == 16
             search.fill("DAL")
             expect(page.get_by_role("article")).to_have_count(1)
             page.get_by_role("button", name="Add Dal").click()

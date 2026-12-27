@@ -81,8 +81,9 @@ def check(browser):
     print("Handoff, concurrent service, bells, chef and transcript reload passed")
     alex.get_by_role("button", name=re.compile("Mia P")).click()
     alex.get_by_text("Add order manually").click()
-    expect(alex.locator("select").first).not_to_have_value("")
-    alex.locator("select").last.select_option(value=closed["date"])
+    expect(alex.get_by_role("combobox", name="Customer")).to_contain_text("Mia P")
+    alex.get_by_role("combobox", name="Delivery day").click()
+    alex.locator('[role="option"][data-value="' + closed["date"] + '"]').click()
     alex.get_by_role("spinbutton").first.fill("2")
     note = "Peanut allergy " + RUN
     alex.locator("textarea").fill(note)
