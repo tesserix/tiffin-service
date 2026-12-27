@@ -54,7 +54,7 @@ function Jobs({user, day, kitchen}: {user: User; day: string; kitchen: boolean})
         ? (await api<{cards: Job[]}>("/admin/queue?date=" + day)).cards
         : (await api<{stops: Job[]}>("/admin/deliveries?date=" + day)).stops;
       if (request !== version.current) return;
-      setJobs(rows.filter(row => !["delivered", "cancelled"].includes(row.status)));
+      setJobs((rows ?? []).filter(row => !["delivered", "cancelled"].includes(row.status)));
       setError("");
     } catch (e) {
       if (request === version.current) {
@@ -72,7 +72,7 @@ function Jobs({user, day, kitchen}: {user: User; day: string; kitchen: boolean})
       setJobs(undefined);
       if (active.current) void load();
     };
-    change(AppState.currentState);
+    change(AppState.currentState ?? "inactive");
     const listener = AppState.addEventListener("change", change);
     const timer = setInterval(() => { if (active.current && !lock.current) void load(); }, 15000);
     return () => { listener.remove(); clearInterval(timer); change("inactive"); };
