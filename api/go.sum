@@ -22,6 +22,10 @@ github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.19 h1:+pAMqlvn
 github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.19/go.mod h1:POkO2BzXkgOkN5PZpsxwx49C1ivEZIVZvbUvAIPXhGo=
 github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.21.1 h1:YHa55VEST44T/kK7DQV1WVH50g79kjm3SwOddFgd0sQ=
 github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.21.1/go.mod h1:e2avU4sku31Fd81PAyi7mZ5cE6QomvW4pROC+OlpWUY=
+github.com/aws/aws-sdk-go-v2/service/geoplaces v1.20.0 h1:X0xQuoXZJ3BI4g5Zcw1auyxXaiZmSlXvRfCj2PQNUAE=
+github.com/aws/aws-sdk-go-v2/service/geoplaces v1.20.0/go.mod h1:E2oEtpdYR4v48hUJqm3jiXr4Gf9JyZAnZI1NAFfjZ4I=
+github.com/aws/aws-sdk-go-v2/service/georoutes v1.22.0 h1:x4WhYK24gAFArTcAcXJmGEqQy0Ja3ZEei60gSsPO7o4=
+github.com/aws/aws-sdk-go-v2/service/georoutes v1.22.0/go.mod h1:QjtR7ewGA6VJRNtfA8U0O5a0bdju4dMOoTwOany866s=
 github.com/aws/aws-sdk-go-v2/service/s3 v1.119.2 h1:jO7hvXoAXf6woah01UPuZLRGGokzwtgl3/nEQUP64yc=
 github.com/aws/aws-sdk-go-v2/service/s3 v1.119.2/go.mod h1:zS8vAaB0Krd3q9F6Rx4q7IQD62w3vc/FBLK++tjXaSM=
 github.com/aws/aws-sdk-go-v2/service/signin v1.16.2 h1:MG3WCNKQcQtY36lc/gNTcqjzRcMoa/7y65X2BRaXF6Q=

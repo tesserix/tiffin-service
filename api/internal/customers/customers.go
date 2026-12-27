@@ -38,6 +38,7 @@ type Address struct {
 	Suburb       string  `json:"suburb"`
 	Postcode     string  `json:"postcode"`
 	Instructions string  `json:"instructions"`
+	Fee          int     `json:"delivery_fee_cents,omitempty"`
 	DistanceKm   float64 `json:"distance_km"`
 	Lat          float64 `json:"-"`
 	Lng          float64 `json:"-"`
@@ -51,6 +52,7 @@ type AddressInput struct {
 }
 
 type Geocoder interface {
+	DriveKm(ctx context.Context, from, to billing.Point) (float64, error)
 	Locate(ctx context.Context, line1, suburb, postcode string) (billing.Point, error)
 }
 
@@ -110,12 +112,18 @@ func (s *Service) UpdateProfile(ctx context.Context, id, name, phone string) (Us
 	return s.Get(ctx, id)
 }
 
-func (s *Service) SetAddress(ctx context.Context, userID string, in AddressInput) (Address, error) {
+func (s *Service) Locate(ctx context.Context, in AddressInput) (billing.Point, error) {
 	line1, suburb, postcode := strings.TrimSpace(in.Line1), strings.TrimSpace(in.Suburb), strings.TrimSpace(in.Postcode)
-	if line1 == "" || suburb == "" || len(postcode) != 4 || strings.ContainsAny(suburb, ",\r\n") || strings.ContainsAny(line1, "\r\n") {
-		return Address{}, fmt.Errorf("%w: street, suburb and postcode are required", ErrInvalid)
+	if line1 == "" || len(line1) > 180 || suburb == "" || len(suburb) > 100 || !auPostcode.MatchString(postcode) || strings.ContainsAny(suburb, ",\r\n") || strings.ContainsAny(line1, "\r\n") {
+		return billing.Point{}, fmt.Errorf("%w: street, suburb and postcode are required", ErrInvalid)
 	}
-	pt, err := s.geo.Locate(ctx, line1, suburb, postcode)
+	return s.geo.Locate(ctx, line1, suburb, postcode)
+}
+
+var auPostcode = regexp.MustCompile(`^[0-9]{4}$`)
+
+func (s *Service) Estimate(ctx context.Context, in AddressInput) (Address, error) {
+	pt, err := s.Locate(ctx, in)
 	if err != nil {
 		return Address{}, err
 	}
@@ -123,8 +131,19 @@ func (s *Service) SetAddress(ctx context.Context, userID string, in AddressInput
 	if err != nil {
 		return Address{}, err
 	}
-	a := Address{Line1: line1, Suburb: suburb, Postcode: postcode, Instructions: strings.TrimSpace(in.Instructions),
-		Lat: pt.Lat, Lng: pt.Lng, DistanceKm: billing.DistanceKm(cfg.Kitchen, pt)}
+	km, err := s.geo.DriveKm(ctx, cfg.Kitchen, pt)
+	if err != nil {
+		return Address{}, err
+	}
+	return Address{Line1: strings.TrimSpace(in.Line1), Suburb: strings.TrimSpace(in.Suburb), Postcode: strings.TrimSpace(in.Postcode),
+		Instructions: strings.TrimSpace(in.Instructions), Lat: pt.Lat, Lng: pt.Lng, DistanceKm: km, Fee: billing.DeliveryFee(cfg.DeliveryBands(), km)}, nil
+}
+
+func (s *Service) SetAddress(ctx context.Context, userID string, in AddressInput) (Address, error) {
+	a, err := s.Estimate(ctx, in)
+	if err != nil {
+		return Address{}, err
+	}
 	_, err = s.pool.Exec(ctx, `insert into addresses (user_id, line1, suburb, postcode, lat, lng, distance_km, instructions)
 		values ($1,$2,$3,$4,$5,$6,$7,$8)
 		on conflict (user_id) do update set line1=excluded.line1, suburb=excluded.suburb, postcode=excluded.postcode,
@@ -184,6 +203,10 @@ var devPostcodes = map[string]billing.Point{
 	"3150": {Lat: -37.8960, Lng: 145.1670},
 	"3064": {Lat: -37.5970, Lng: 144.9400},
 	"3977": {Lat: -38.1130, Lng: 145.2830},
+}
+
+func (DevGeocoder) DriveKm(_ context.Context, from, to billing.Point) (float64, error) {
+	return billing.DistanceKm(from, to), nil
 }
 
 func (DevGeocoder) Locate(_ context.Context, _, _, postcode string) (billing.Point, error) {

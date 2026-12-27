@@ -457,6 +457,12 @@ Resources:
                 Action: [logs:CreateLogStream, logs:PutLogEvents]
                 Resource: !GetAtt Logs.Arn
               - Effect: Allow
+                Action: geo-places:Geocode
+                Resource: !Sub 'arn:${AWS::Partition}:geo-places:${AWS::Region}::provider/default'
+              - Effect: Allow
+                Action: geo-routes:CalculateRoutes
+                Resource: !Sub 'arn:${AWS::Partition}:geo-routes:${AWS::Region}::provider/default'
+              - Effect: Allow
                 Action: sqs:SendMessage
                 Resource: !GetAtt DeliveryQueue.Arn
               - Effect: Allow
