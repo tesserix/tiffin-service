@@ -23,7 +23,7 @@ export function useDeliveryDetails() {
 
   const validPhone = /^(0|\+61)[23478][0-9]{8}$/.test(form.phone.replace(/[ ()-]/g, ""));
   const validAddress = !!form.line1.trim() && !!form.suburb.trim() && /^[0-9]{4}$/.test(form.postcode.trim());
-  const profileReady = !!user && !!address && validPhone && validAddress &&
+  const profileReady = !!user && !!address && !address.needs_check && validPhone && validAddress &&
     user.phone === form.phone.trim() && user.name === form.name.trim() && address.line1 === form.line1.trim() &&
     address.suburb === form.suburb.trim() && address.postcode === form.postcode.trim() && address.instructions === form.instructions.trim();
 
@@ -73,6 +73,7 @@ export function useDeliveryDetails() {
       <h2 className="text-lg font-semibold">Delivery details</h2>
       <Field label="Name"><input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
       <Field label="Phone number (required)" hint="Include the area code or +61."><input required type="tel" autoComplete="tel" className={inputCls} inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
+      {address?.needs_check && <p className="text-sm text-brand">Please verify your street and save it again for accurate delivery pricing.</p>}
       <AddressLookup value={form.line1}
         onChange={(line1) => { setForm({ ...form, line1 }); setError(null); setSaved(false); }}
         onPick={({ line1, suburb, postcode }) => setForm({ ...form, line1, suburb, postcode })} />

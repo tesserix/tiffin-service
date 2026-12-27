@@ -35,6 +35,8 @@ var (
 	ErrNotDelivered       = errors.New("only delivered meals can be reviewed")
 )
 
+var ErrDeliveryChanged = errors.New("delivery details changed, refresh checkout to review the new fee")
+
 var ErrRequestConflict = errors.New("checkout already used for a different order")
 
 const maxQty = 20
@@ -52,10 +54,11 @@ type DayReq struct {
 }
 
 type CreateReq struct {
-	RequestID     string   `json:"request_id,omitempty"`
-	Dietary       string   `json:"dietary"`
-	PaymentMethod string   `json:"payment_method"`
-	Days          []DayReq `json:"days"`
+	ExpectedDelivery *int     `json:"expected_delivery_cents,omitempty"`
+	RequestID        string   `json:"request_id,omitempty"`
+	Dietary          string   `json:"dietary"`
+	PaymentMethod    string   `json:"payment_method"`
+	Days             []DayReq `json:"days"`
 }
 
 type DayQuote struct {
@@ -121,7 +124,12 @@ type CancelResult struct {
 	RefundCents int `json:"refund_cents"`
 }
 
+type Router interface {
+	DriveKm(context.Context, billing.Point, billing.Point) (float64, error)
+}
+
 type Service struct {
+	Router        Router
 	pool          *pgxpool.Pool
 	settings      *settings.Store
 	av            *availability.Service
@@ -336,12 +344,25 @@ func (s *Service) priceOrder(ctx context.Context, q queryer, cfg settings.Config
 	return days, nil
 }
 
+func (s *Service) routedProfile(ctx context.Context, userID string, kitchen billing.Point) (profile, error) {
+	p, err := s.loadProfile(ctx, s.pool, userID, false)
+	if err != nil || s.Router == nil {
+		return p, err
+	}
+	point := billing.Point{Lat: p.lat, Lng: p.lng}
+	if customers.LegacyPoint(point) {
+		return profile{}, customers.ErrVerifyAddress
+	}
+	p.distanceKm, err = s.Router.DriveKm(ctx, kitchen, point)
+	return p, err
+}
+
 func (s *Service) Quote(ctx context.Context, userID string, req CreateReq) (Quote, error) {
 	cfg, err := s.settings.Get(ctx)
 	if err != nil {
 		return Quote{}, err
 	}
-	p, err := s.loadProfile(ctx, s.pool, userID, false)
+	p, err := s.routedProfile(ctx, userID, cfg.Kitchen)
 	if err != nil {
 		return Quote{}, err
 	}
@@ -402,6 +423,13 @@ func (s *Service) create(ctx context.Context, userID string, req CreateReq, acto
 		sum := sha256.Sum256(data)
 		fingerprint = sum[:]
 	}
+	// Network calls must not hold the date or profile locks. A completed
+	// idempotent retry still wins if the route is temporarily unavailable.
+	var routed profile
+	var routeErr error
+	if s.Router != nil {
+		routed, routeErr = s.routedProfile(ctx, userID, cfg.Kitchen)
+	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := lockDates(ctx, tx, req.Days); err != nil {
 			return err
@@ -424,6 +452,18 @@ func (s *Service) create(ctx context.Context, userID string, req CreateReq, acto
 			}
 			if !errors.Is(err, pgx.ErrNoRows) {
 				return err
+			}
+		}
+		if routeErr != nil {
+			return routeErr
+		}
+		if s.Router != nil {
+			if routed.lat != p.lat || routed.lng != p.lng || routed.addressText != p.addressText {
+				return ErrDeliveryChanged
+			}
+			p.distanceKm = routed.distanceKm
+			if actor == "" && (req.ExpectedDelivery == nil || *req.ExpectedDelivery != billing.DeliveryFee(cfg.DeliveryBands(), p.distanceKm)) {
+				return ErrDeliveryChanged
 			}
 		}
 		days, err := s.priceOrder(ctx, tx, cfg, p, req, actor != "")

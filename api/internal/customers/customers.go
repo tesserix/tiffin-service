@@ -34,6 +34,7 @@ type User struct {
 }
 
 type Address struct {
+	NeedsCheck   bool    `json:"needs_check,omitempty"`
 	Line1        string  `json:"line1"`
 	Suburb       string  `json:"suburb"`
 	Postcode     string  `json:"postcode"`
@@ -164,6 +165,9 @@ func (s *Service) Address(ctx context.Context, userID string) (Address, error) {
 	}
 	if err != nil {
 		return Address{}, fmt.Errorf("get address: %w", err)
+	}
+	if _, live := s.geo.(*Location); live {
+		a.NeedsCheck = LegacyPoint(billing.Point{Lat: a.Lat, Lng: a.Lng})
 	}
 	return a, nil
 }

@@ -160,3 +160,15 @@ func (l *Location) DriveKm(ctx context.Context, from, to billing.Point) (float64
 	l.mu.Unlock()
 	return km, nil
 }
+
+var ErrVerifyAddress = errors.New("save your delivery address again to verify the street location")
+
+// Legacy addresses were all assigned one of nine exact postcode centres.
+func LegacyPoint(pt billing.Point) bool {
+	for _, centre := range devPostcodes {
+		if pt == centre {
+			return true
+		}
+	}
+	return false
+}
