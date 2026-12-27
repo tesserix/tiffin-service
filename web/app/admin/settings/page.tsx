@@ -8,10 +8,65 @@ import { Select } from "@/components/Select";
 import { Button, Card, Chip, ErrorNote, Field, Loading, inputCls } from "@/components/ui";
 
 const known = [
-  { name: "stripe_secret_key", label: "Stripe secret key" },
-  { name: "stripe_webhook_secret", label: "Stripe webhook signing secret" },
   { name: "google_client_secret", label: "Google sign-in client secret" },
 ];
+
+type StripeStatus = {
+  configured: boolean;
+  connected: boolean;
+  id?: string;
+  charges_enabled?: boolean;
+  payouts_enabled?: boolean;
+  problem?: string;
+};
+
+function StripeCard() {
+  const { data, error, reload } = useLoad(() => api<StripeStatus>("/admin/stripe"), "stripe");
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const connect = async () => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await api<StripeStatus>("/admin/stripe", { method: "PUT", body: { key } });
+      reload();
+    } catch (e) {
+      setFailure((e as Error).message);
+    } finally {
+      setKey("");
+      setBusy(false);
+    }
+  };
+  return (
+    <Card className="space-y-3">
+      <h2 className="text-xl font-semibold">Mother’s Den Stripe account</h2>
+      <ErrorNote message={failure ?? error ?? data?.problem ?? null} />
+      {error && <Button variant="soft" onClick={reload}>Retry verification</Button>}
+      {!data && !error && <p role="status">Checking account…</p>}
+      {data && !data.configured && <p>Stripe linking is available on the configured production portal.</p>}
+      {data?.configured && !error && (
+        <>
+          <div className="flex flex-wrap items-center gap-3">
+            <Chip tone={data.connected ? "good" : undefined}>{data.connected ? "Verified" : "Not connected"}</Chip>
+            <a className="underline" target="_blank" rel="noopener noreferrer" href={`https://dashboard.stripe.com/${data.id}/dashboard`}>Open Stripe dashboard</a>
+          </div>
+          {data.connected && <p role="status">Charges {data.charges_enabled ? "enabled" : "disabled"} in Stripe · Payouts {data.payouts_enabled ? "enabled" : "disabled"}</p>}
+          <p className="text-sm text-muted">Account verification leaves customer checkout on cash and PayID where available.</p>
+          {!data.connected && (
+            <>
+              <Field label="Restricted live key with read access to account details">
+                <input type="password" autoComplete="off" className={inputCls} value={key} onChange={(e) => setKey(e.target.value)} placeholder="rk_live_…" />
+              </Field>
+              <Button disabled={!key.trim() || busy} onClick={connect}>{busy ? "Verifying…" : "Verify and connect"}</Button>
+            </>
+          )}
+          {data.connected && <Button variant="soft" onClick={reload}>Check again</Button>}
+        </>
+      )}
+    </Card>
+  );
+}
 
 function SecretsCard() {
   const { data, error, reload } = useLoad(() => api<{ secrets: { name: string; updated_at: string }[] }>("/admin/secrets"), "secrets");
@@ -171,6 +226,7 @@ export default function SettingsPage() {
         </table>
       </Card>
       <Button onClick={save}>Save settings</Button>
+      <StripeCard />
       <SecretsCard />
     </div>
   );

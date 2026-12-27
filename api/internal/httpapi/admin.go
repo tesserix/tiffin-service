@@ -299,6 +299,10 @@ func (s *Server) adminListSecrets(c *gin.Context) {
 }
 
 func (s *Server) adminPutSecret(c *gin.Context) {
+	if c.Param("name") == vendorKey || (!s.DevAuth && c.Param("name") == "stripe_secret_key") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Use Stripe account verification in Settings."})
+		return
+	}
 	var in struct {
 		Value string `json:"value"`
 	}

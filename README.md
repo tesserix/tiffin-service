@@ -97,4 +97,6 @@ stacks, Google sign-in through Cognito, hosted checks and rollout prerequisites.
 Docker keeps its local test login. The production web build uses a static export
 and the Go API runs on Lambda. Production chat checks for expiry on requests.
 
-Stripe, AWS Location geocoding and mobile Cognito sign-in are still pending.
+Vendor Settings verifies the designated Stripe account using a restricted
+read-only key. Customer card payments, AWS Location geocoding and mobile
+Cognito sign-in are still pending.

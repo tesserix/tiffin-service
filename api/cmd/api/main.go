@@ -58,7 +58,13 @@ func run(log *slog.Logger) error {
 	origin := os.Getenv("ORIGIN_KEY")
 	dsn := env("DATABASE_URL", "postgres://tiffin:tiffin@localhost:55440/tiffin?sslmode=disable")
 	key := os.Getenv("SECRETS_KEY")
+	var stripeID string
 	if !local {
+		account, err := os.ReadFile("/var/task/stripe-account")
+		if err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("read Stripe account configuration: %w", err)
+		}
+		stripeID = strings.TrimSpace(string(account))
 		if appEnv != "production" || authMode != "cognito" || client == "" || os.Getenv("PGHOST") == "" ||
 			os.Getenv("PGPASSWORD") == "" || len(key) != 32 || len(origin) < 32 || os.Getenv("SEED") == "true" {
 			return fmt.Errorf("invalid production environment or authentication configuration")
@@ -132,7 +138,7 @@ func run(log *slog.Logger) error {
 		Menu: menuSvc, Customers: cust, Orders: orders.NewService(pool, st, time.Now), Kitchen: kit, Availability: availability.NewService(pool, time.Now), Loyalty: loy,
 		Delivery: delivery.NewService(pool, st, kit, time.Now), Chat: chats,
 		Analytics: analytics.NewService(pool), Secrets: secrets.NewStore(pool, box), Settings: st, Photos: photos,
-		Signer: signer, DevAuth: local, CognitoID: client, OriginKey: origin, Now: time.Now, Log: log,
+		Signer: signer, DevAuth: local, CognitoID: client, OriginKey: origin, StripeID: stripeID, Now: time.Now, Log: log,
 	})
 	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: handler,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}

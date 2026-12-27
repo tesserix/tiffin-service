@@ -124,6 +124,14 @@ jobs:
         with:
           name: ${{ inputs.action }}
           path: release
+      - name: Bind the private Lambda package to the vendor account
+        if: inputs.action == 'stage-api'
+        env:
+          ACCOUNT_ID: ${{ secrets.MOTHERSDEN_STRIPE_ACCOUNT }}
+        run: |
+          [[ "$ACCOUNT_ID" =~ ^acct_[A-Za-z0-9]+$ ]]
+          printf '%s' "$ACCOUNT_ID" > "$RUNNER_TEMP/stripe-account"
+          zip -jq release/api.zip "$RUNNER_TEMP/stripe-account"
       - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
         with:
           role-to-assume: arn:aws:iam::838547582458:role/tiffin-service-production-deploy

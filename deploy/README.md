@@ -65,3 +65,14 @@ No automatic rollback or cleanup of live resources.
 The current address lookup still uses the local Melbourne postcode table.
 Confirm the delivery area and charges before accepting real orders. Review
 customer-data retention and kitchen settings. Mobile sign-in is separate.
+
+## Stripe vendor verification
+
+Set the repository Actions secret MOTHERSDEN_STRIPE_ACCOUNT to the designated
+Stripe account ID. The publish job adds only this identifier to the private
+API zip after downloading the hosted artifact. Never store a Stripe API key
+in this setting. On the production kitchen host, sign in as an owner and open
+Settings. Follow the account-specific dashboard link, then use a restricted
+live key with read access to account details. Verification calls GET /v1/account
+and requires an exact account match before encrypted storage. Verify charges
+and payouts status. This does not activate checkout or create charges.

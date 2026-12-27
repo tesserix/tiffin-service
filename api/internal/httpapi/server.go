@@ -52,6 +52,7 @@ type Deps struct {
 	DevAuth      bool
 	CognitoID    string
 	OriginKey    string
+	StripeID     string
 	Now          func() time.Time
 	Log          *slog.Logger
 }
@@ -167,6 +168,8 @@ func New(d Deps) *gin.Engine {
 	ad.GET("/settings", s.adminGetSettings)
 	ad.PUT("/settings", s.adminPutSettings)
 	ad.GET("/secrets", s.adminListSecrets)
+	ad.GET("/stripe", s.vendorStripe)
+	ad.PUT("/stripe", s.vendorStripe)
 	ad.PUT("/secrets/:name", s.adminPutSecret)
 	return r
 }
