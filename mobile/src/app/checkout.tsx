@@ -1,3 +1,4 @@
+import { parseItem, mealPrice } from "@/lib/portal";
 import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -18,7 +19,7 @@ export default function Checkout() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const lines = useMemo(() => Object.entries(cart).sort(([a], [b]) => a.localeCompare(b)).map(([date, items]) => ({ date, lines: Object.entries(items).map(([item_id, qty]) => ({ item_id, qty })) })), [cart]);
+  const lines = useMemo(() => Object.entries(cart).sort(([a], [b]) => a.localeCompare(b)).map(([date, items]) => ({ date, lines: Object.entries(items).map(([key, qty]) => ({ ...parseItem(key), qty })) })), [cart]);
   const [cash, setCash] = useState(false);
   const method = config?.payid_enabled && !cash ? "payid" : "cod";
   const body = useMemo(() => ({ payment_method: method, days: lines }), [lines, method]);
@@ -27,7 +28,10 @@ export default function Checkout() {
   useEffect(() => { api<{ days: MenuDay[] }>("/menu").then((r) => setDays(r.days)).catch((e: Error) => setError(e.message)); }, []);
   useEffect(() => {
     if (!profileReady || lines.length === 0) return;
-    api<Quote>("/orders/quote", { body }).then((q) => { setQuote(q); setError(null); }).catch((e: Error) => { setQuote(null); setError(e.message); });
+    let current = true;
+    setQuote(null);
+    api<Quote>("/orders/quote", { body }).then((q) => { if (!current) return; setQuote(q); setError(null); }).catch((e: Error) => { if (!current) return; setQuote(null); setError(e.message); });
+    return () => { current = false; };
   }, [body, profileReady, lines.length]);
 
   const attempt = useRef({ basket: "", id: "" });
@@ -60,11 +64,12 @@ export default function Checkout() {
           <View key={date} style={s.card}>
             <Text style={s.day}>{longDay(date)}</Text>
             {ls.map((l) => {
+              const key = l.size ? l.item_id + "@" + l.size : l.item_id;
               const it = itemOf(date, l.item_id);
               return (
-                <View key={l.item_id} style={s.row}>
-                  <View style={{ flex: 1 }}><Text style={{ fontSize: 16 }}>{it?.name ?? "Unavailable item"}</Text><Text style={{ color: color.muted }}>{it ? money(it.price_cents) : "No longer on the menu"}</Text></View>
-                  <Stepper qty={l.qty} label={it?.name ?? "item"} onChange={(n) => setQty(date, l.item_id, n)} />
+                <View key={key} style={s.row}>
+                  <View style={{ flex: 1 }}><Text style={{ fontSize: 16 }}>{it?.name ?? "Unavailable item"}{l.size && " · " + l.size}</Text><Text style={{ color: color.muted }}>{it ? money(mealPrice(it, l.size)) : "No longer on the menu"}</Text></View>
+                  <Stepper qty={l.qty} label={it?.name ?? "item"} onChange={(n) => setQty(date, key, n)} />
                 </View>
               );
             })}
