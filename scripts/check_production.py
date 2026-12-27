@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import os
 from urllib.parse import parse_qs, urlsplit
 
 
@@ -43,9 +44,21 @@ def check(host, vendor):
     assert target.path == "/oauth2/authorize"
     query = parse_qs(target.query)
     assert query["redirect_uri"] == ["https://" + host + "/api/v1/auth/callback"]
-    assert query["code_challenge_method"] == ["S256"] and query["identity_provider"] == ["Google"]
+    assert query["code_challenge_method"] == ["S256"]
+    dedicated = query["identity_provider"] == ["MothersDenGoogle"]
+    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        assert dedicated, "Production must request the dedicated provider"
+    assert dedicated or query["identity_provider"] == ["Google"]
     headers, _ = request(target.netloc, target.path + "?" + target.query, [302, 303])
     provider = urlsplit(headers["location"])
+    if dedicated:
+        assert provider.scheme == "https" and provider.netloc == "mothersden.fe3dr.com"
+        assert provider.path == "/api/v1/auth/choose"
+        headers, _ = request(provider.netloc, provider.path + "?" + provider.query, [302])
+        provider = urlsplit(headers["location"])
+        google = parse_qs(provider.query)
+        assert google["prompt"] == ["select_account"]
+        assert google["redirect_uri"] == ["https://login.fe3dr.com/oauth2/idpresponse"]
     assert provider.scheme == "https" and provider.netloc == "accounts.google.com"
     print("Google account selector requested:", "select_account" in parse_qs(provider.query).get("prompt", []))
 

@@ -99,3 +99,22 @@ Test with the hosted ci job, which uses a disposable database and a single
 connection shared across multiple customer identities. Never run the fixture
 scripts against production. After deployment, run the hosted portal check
 and verify that unscoped reads as the application role return zero private rows.
+
+## Google account selection
+
+Cognito Classic omits prompt when forwarding to the built-in Google provider.
+The Mother’s Den app client uses MothersDenGoogle, an OIDC provider dedicated
+to this client. Its authorization endpoint accepts only the configured client
+and the exact Cognito callback. The browser goes to Google with select_account.
+Cognito handles the Google code, token exchange, signature and verified email.
+The kitchen portal still requires explicit, database-backed owner membership.
+The two portals link app records by verified email as before. A new federated
+Cognito profile can appear on first sign-in with the dedicated provider.
+
+For the service change set supply GoogleClientId and GoogleClientSecret from
+the existing production Google SecureStrings under /fe3dr/production/auth/google/
+using a protected in-memory parameter stream. Never pass them on the command
+line, print the provider configuration, or store them in GitHub artifacts.
+Reuse previous values for unrelated deployments. Run the production portal
+workflow after publishing both the Lambda and web release. It requires the
+picker on regular sign-in and vendor recovery, and stops before credentials.

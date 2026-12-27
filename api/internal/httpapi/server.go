@@ -52,6 +52,7 @@ type Deps struct {
 	Signer       *auth.Signer
 	DevAuth      bool
 	CognitoID    string
+	GoogleID     string
 	OriginKey    string
 	StripeID     string
 	Now          func() time.Time
@@ -90,6 +91,7 @@ func New(d Deps) *gin.Engine {
 		v1.POST("/auth/dev", s.devLogin)
 	} else if s.CognitoID != "" {
 		v1.GET("/auth/google", s.google)
+		v1.GET("/auth/choose", s.chooseGoogle)
 		v1.POST("/auth/switch", s.switchAccount)
 		v1.GET("/auth/callback", s.callback)
 		v1.POST("/auth/logout", func(c *gin.Context) {

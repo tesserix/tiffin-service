@@ -139,6 +139,7 @@ func run(log *slog.Logger) error {
 		Delivery: delivery.NewService(pool, st, kit, time.Now), Chat: chats,
 		Analytics: analytics.NewService(pool), Secrets: secrets.NewStore(pool, box), Settings: st, Photos: photos,
 		Signer: signer, DevAuth: local, CognitoID: client, OriginKey: origin, StripeID: stripeID, Now: time.Now, Log: log,
+		GoogleID: os.Getenv("GOOGLE_CLIENT_ID"),
 	})
 	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: handler,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}

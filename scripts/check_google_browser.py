@@ -1,10 +1,11 @@
 """Verify public Google sign-in in fresh Chrome sessions without credentials."""
+import os
 from urllib.parse import urlsplit, parse_qs
 
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
 
 
-def check(browser, host):
+def check(browser, host, switch=False):
     with browser.new_context(locale="en-US") as context:
         page = context.new_page()
         google_requests = []
@@ -15,8 +16,11 @@ def check(browser, host):
                 google_requests.append(parse_qs(target.query))
 
         page.on("request", observe)
-        page.goto(f"https://{host}/login")
-        page.get_by_role("link", name="Continue with Google").click()
+        page.goto(f"https://{host}/login" + ("?error=access" if switch else ""))
+        if switch:
+            page.get_by_role("button", name="Use a different Google account").click()
+        else:
+            page.get_by_role("link", name="Continue with Google").click()
         page.wait_for_url("https://accounts.google.com/**", timeout=30000)
         if not google_requests:
             raise RuntimeError("Missing Google navigation")
@@ -34,7 +38,7 @@ def check(browser, host):
                   "path category:", urlsplit(page.url).path.split("/")[1][:16], flush=True)
             return False
         print(host, "visible Google sign-in or account selection", flush=True)
-        return True
+        return prompt or os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
 
 
 if __name__ == "__main__":
@@ -44,6 +48,8 @@ if __name__ == "__main__":
         try:
             results = [check(browser, portal) for portal in
                        ["mothersden.fe3dr.com", "admin-mothersden.fe3dr.com"]]
+            if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+                results.append(check(browser, "admin-mothersden.fe3dr.com", switch=True))
             if not all(results):
                 raise SystemExit(1)
         finally:

@@ -1,6 +1,14 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: Mother’s Den production API and static storefront
 Parameters:
+  GoogleClientId:
+    Type: String
+    NoEcho: true
+    AllowedPattern: '[0-9]+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com'
+  GoogleClientSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 16
   Release:
     Type: String
     AllowedPattern: '[a-f0-9]{40}'
@@ -14,13 +22,35 @@ Parameters:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::SecurityGroup::Id>
     Default: /platform/postgres/clients/fe3dr/security-group-id
 Resources:
+  MothersDenGoogle:
+    Type: AWS::Cognito::UserPoolIdentityProvider
+    Properties:
+      UserPoolId: ap-south-1_oPD9yBUzP
+      ProviderName: MothersDenGoogle
+      ProviderType: OIDC
+      ProviderDetails:
+        client_id: !Ref GoogleClientId
+        client_secret: !Ref GoogleClientSecret
+        authorize_scopes: openid email profile
+        oidc_issuer: https://accounts.google.com
+        authorize_url: https://mothersden.fe3dr.com/api/v1/auth/choose
+        token_url: https://oauth2.googleapis.com/token
+        attributes_url: https://openidconnect.googleapis.com/v1/userinfo
+        attributes_request_method: GET
+        jwks_uri: https://www.googleapis.com/oauth2/v3/certs
+      AttributeMapping:
+        username: sub
+        email: email
+        email_verified: email_verified
+        name: name
   Login:
     Type: AWS::Cognito::UserPoolClient
+    DependsOn: MothersDenGoogle
     Properties:
       UserPoolId: ap-south-1_oPD9yBUzP
       ClientName: mothersden-production
       GenerateSecret: false
-      SupportedIdentityProviders: [Google]
+      SupportedIdentityProviders: [Google, MothersDenGoogle]
       AllowedOAuthFlowsUserPoolClient: true
       AllowedOAuthFlows: [code]
       AllowedOAuthScopes: [openid, email, profile]
@@ -126,6 +156,7 @@ Resources:
           APP_ENV: production
           AUTH_MODE: cognito
           COGNITO_CLIENT_ID: !Ref Login
+          GOOGLE_CLIENT_ID: !Ref GoogleClientId
           AWS_LWA_READINESS_CHECK_PATH: /healthz
           S3_BUCKET: !Ref Media
           PGHOST: !Ref Database
