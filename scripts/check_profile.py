@@ -29,7 +29,8 @@ def check(browser, staff, width, picture):
                                                             days=[day], owed_applied_cents=250)]})
             if path == "/api/v1/config" and not staff:
                 return route.fulfill(json=dict(today="2026-12-29", timezone="Australia/Melbourne",
-                    loyalty=dict(enabled=False), delivery_bands=[dict(max_km=5)], free_lead_minutes=1440))
+                    loyalty=dict(enabled=False), delivery_bands=[dict(max_km=5)], free_lead_minutes=1440,
+                    cancellation_tiers=[dict(lead_minutes=120, percent=50)]))
             if path == "/api/v1/menu":
                 dishes = [dict(id=name, name=name, kind="single", sizes=[], price_cents=700,
                                description="", photo_key="") for name in ("Dal", "Rice")]
