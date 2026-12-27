@@ -18,6 +18,7 @@ def check(browser, staff, width, picture):
                                                            [1200, 400, 700, 900]))]
         address = {}
         logout = []
+        submitted = []
         failures = {320: [503], 768: [503, 503]}.get(width, [])
 
         def respond(route):
@@ -43,7 +44,13 @@ def check(browser, staff, width, picture):
                 return route.fulfill(status=204)
             if path.endswith("/notifications"):
                 return route.fulfill(json={"events": []})
+            if path == "/api/v1/orders/quote":
+                return route.fulfill(json=dict(distance_km=5, total_cents=1750, owed_cents=0,
+                    days=[dict(date="2026-12-29", items_cents=1400, delivery_fee_cents=350)]))
             if path == "/api/v1/orders":
+                if route.request.method == "POST":
+                    submitted.append(route.request.post_data_json)
+                    return route.fulfill(status=201, json={"id": "abc12345"})
                 day = dict(status="placed", id="day", date="2026-12-29", total_cents=1400,
                            delivery_fee_cents=0, lines=[], rewards=[], cancel_fee_cents=0)
                 return route.fulfill(json={"orders": [dict(id="abc12345", created_at="2026-12-27", payment_method="cod",
@@ -80,6 +87,9 @@ def check(browser, staff, width, picture):
             if path == "/api/v1/menu":
                 dishes = [dict(id=name, name=name, kind="single", sizes=[], price_cents=700,
                                description="Fresh · Photo credits: /media/md27-credits.txt", photo_key="md27-chapati-0-7d01819526.jpg") for name in ("Dal", "Rice")]
+                dishes[1].update(name="Chicken Curry Thali", kind="thali", sizes=[
+                    dict(size="small", price_cents=700, portion="2 chicken pieces", components=[]),
+                    dict(size="large", price_cents=900, portion="5 chicken pieces", components=[])])
                 delivery = dict(delivery_start="18:00", delivery_end="19:00", cutoff_at="2026-12-28T22:00:00Z")
                 return route.fulfill(json=dict(days=[
                     dict(date="2026-12-29", open=True, items=dishes, **delivery),
@@ -173,6 +183,24 @@ def check(browser, staff, width, picture):
             expect(page.get_by_role("button", name="Fewer Dal")).to_be_visible()
             expect(page.get_by_role("link", name="Cart, 1 meal", exact=True)).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            if width == 1280:
+                expect(page.get_by_text("2 chicken pieces per serving")).to_be_visible()
+                page.get_by_role("button", name="Large", exact=True).click()
+                expect(page.get_by_text("5 chicken pieces per serving")).to_be_visible()
+                page.get_by_role("button", name="Add Chicken Curry Thali (Large)").click()
+                page.goto("http://localhost:4173/checkout")
+                expect(page.get_by_text("5 chicken pieces per serving")).to_be_visible()
+                page.get_by_label("Spice level").select_option("medium")
+                page.get_by_label("Allergies or dietary requirements", exact=False).fill("Peanut allergy")
+                requests = page.get_by_label("Special requests")
+                requests.fill("x" * 500)
+                place = page.get_by_role("button", name="Place order", exact=False)
+                expect(place).to_be_disabled()
+                requests.fill("No onion")
+                place.click()
+                page.wait_for_url("**/orders?placed=abc12345", timeout=5000)
+                assert len(submitted) == 1 and submitted[0]["spice_level"] == "medium"
+                assert submitted[0]["dietary"] == "Peanut allergy" and submitted[0]["kitchen_notes"] == "No onion"
             page.goto("http://localhost:4173/orders?placed=unknown")
             expect(page.get_by_text("Order #ABC12345 · Placed", exact=False)).to_be_visible()
             expect(page.get_by_text("Order received", exact=True)).to_have_count(0)

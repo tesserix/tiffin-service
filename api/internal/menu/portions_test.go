@@ -44,3 +44,24 @@ func TestCustomerPortions(t *testing.T) {
 		t.Errorf("mixed thali: %q", got)
 	}
 }
+
+func TestCatalogueServings(t *testing.T) {
+	for _, tc := range []struct{ name, want string }{
+		{"Chicken Dum Biryani · 350 g", "Chicken Dum Biryani · 350 g · 2 chicken pieces"},
+		{"Chicken Dum Biryani · 500 g", "Chicken Dum Biryani · 500 g · 3 chicken pieces"},
+		{"Goat Dum Biryani · 650 g", "Goat Dum Biryani · 650 g · 4 goat pieces"},
+		{"Egg Curry · 2 eggs", "Egg Curry · 2 eggs"},
+		{"Egg Masala · 4 eggs", "Egg Masala · 3 eggs"},
+		{"Egg Curry · 6 eggs", "Egg Curry · 5 eggs"},
+		{"Rice · 500 g", "Rice · 500 g"},
+	} {
+		if got := OrderName(tc.name, ""); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+	items := []Item{{Name: "Egg Curry Thali", Sizes: []Size{{Size: "large", Components: []Component{{Name: "Egg Curry · 4 eggs"}}}}}}
+	addPortions(items)
+	if items[0].Sizes[0].Components[0].Name != "Egg Curry · 5 eggs" {
+		t.Fatal("conflicting egg count on large thali")
+	}
+}

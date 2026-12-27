@@ -19,6 +19,7 @@ import (
 	"github.com/tesserix/tiffin-service/api/internal/billing"
 	"github.com/tesserix/tiffin-service/api/internal/customers"
 	"github.com/tesserix/tiffin-service/api/internal/loyalty"
+	"github.com/tesserix/tiffin-service/api/internal/menu"
 	"github.com/tesserix/tiffin-service/api/internal/settings"
 )
 
@@ -261,11 +262,11 @@ func (s *Service) priceLines(ctx context.Context, q queryer, day string, reqs []
 			if !ok {
 				return nil, 0, fmt.Errorf("%w: choose a size for %s", ErrInvalid, r.name)
 			}
-			r.price, r.name = price, r.name+" ("+strings.ToUpper(l.Size[:1])+l.Size[1:]+")"
+			r.price = price
 		} else if l.Size != "" {
 			return nil, 0, fmt.Errorf("%w: %s has no sizes", ErrInvalid, r.name)
 		}
-		out = append(out, pricedLine{itemID: l.ItemID, name: r.name, unit: r.price, qty: l.Qty})
+		out = append(out, pricedLine{itemID: l.ItemID, name: menu.OrderName(r.name, l.Size), unit: r.price, qty: l.Qty})
 		total += r.price * l.Qty
 	}
 	return out, total, nil
