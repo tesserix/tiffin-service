@@ -61,6 +61,48 @@ func destination(host, next string) string {
 	return "/"
 }
 
+func (s *Server) switchAccount(c *gin.Context) {
+	if !samePortal(c) {
+		c.AbortWithStatus(http.StatusForbidden)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	cookie(c, sessionKey, "", -1)
+	q := url.Values{
+		"client_id":  {s.CognitoID},
+		"logout_uri": {"https://" + portal(c) + "/api/v1/auth/google"},
+	}
+	c.JSON(http.StatusOK, gin.H{"url": cognitoURL + "/logout?" + q.Encode()})
+}
+
+// Cognito Classic drops prompt on the built-in Google provider. The dedicated
+// OIDC provider routes only its outbound authorization request here. Google
+// sends codes directly to Cognito, which still verifies the identity.
+func (s *Server) chooseGoogle(c *gin.Context) {
+	const callback = cognitoURL + "/oauth2/idpresponse"
+	if portal(c) != customerHost || s.GoogleID == "" || c.Query("client_id") != s.GoogleID ||
+		c.Query("redirect_uri") != callback || c.Query("response_type") != "code" || c.Query("state") == "" {
+		c.AbortWithStatus(http.StatusBadRequest)
+		return
+	}
+	q := url.Values{
+		"client_id":     {s.GoogleID},
+		"response_type": {"code"},
+		"redirect_uri":  {callback},
+		"scope":         {"openid email profile"},
+		"prompt":        {"select_account"},
+		"state":         {c.Query("state")},
+	}
+	for _, key := range []string{"nonce", "code_challenge", "code_challenge_method"} {
+		if value := c.Query(key); value != "" {
+			q.Set(key, value)
+		}
+	}
+	c.Header("Cache-Control", "no-store")
+	c.Header("Referrer-Policy", "no-referrer")
+	c.Redirect(http.StatusFound, "https://accounts.google.com/o/oauth2/v2/auth?"+q.Encode())
+}
+
 func (s *Server) google(c *gin.Context) {
 	host := portal(c)
 	if host == "" {
@@ -69,11 +111,15 @@ func (s *Server) google(c *gin.Context) {
 	}
 	state, verifier := rand.Text(), rand.Text()+rand.Text()
 	challenge := sha256.Sum256([]byte(verifier))
+	provider := "Google"
+	if s.GoogleID != "" {
+		provider = "MothersDenGoogle"
+	}
 	cookie(c, flowCookie, state+"."+verifier+"."+destination(host, c.Query("next")), 600)
 	q := url.Values{
 		"client_id":             {s.CognitoID},
 		"response_type":         {"code"},
-		"identity_provider":     {"Google"},
+		"identity_provider":     {provider},
 		"prompt":                {"select_account"},
 		"redirect_uri":          {"https://" + host + "/api/v1/auth/callback"},
 		"scope":                 {"openid email profile"},
