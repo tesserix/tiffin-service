@@ -48,7 +48,7 @@ export function ReviewFeed({ staff = false, owner = false }: { staff?: boolean; 
   if (!data) return error ? <ErrorNote message={error} /> : <Loading />;
   return <section className="space-y-4" aria-label="Public reviews">
     <ErrorNote message={error} />
-    <div className="grid grid-cols-3 gap-3 rounded-2xl bg-cream p-4 text-center">
+    <div className="grid grid-cols-3 divide-x divide-brand/15 rounded-2xl bg-brand-soft py-5 text-center tabular-nums">
       {[["Reviews", data.total], ["Food", data.food ? data.food.toFixed(1) + " / 5" : "—"], ["Chef", data.chef ? data.chef.toFixed(1) + " / 5" : "—"]].map(([name, value]) =>
         <div key={name}><p className="text-sm text-muted">{name}</p><strong className="text-lg">{value}</strong></div>)}
     </div>

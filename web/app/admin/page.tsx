@@ -1,4 +1,5 @@
 "use client";
+import { ArrowUpRight, ChefHat } from "lucide-react";
 import Link from "next/link";
 import { useOrderUpdates } from "@/lib/useOrderUpdates";
 import type { AvailabilityDay, Card as KitchenCard } from "@/lib/types";
@@ -11,7 +12,7 @@ import { useSession } from "@/components/session";
 import { Button, Card, ErrorNote, Loading, Stars } from "@/components/ui";
 
 const Kpi = ({ label, value, sub }: { label: string; value: string; sub?: string }) => (
-  <Card className="p-4"><p className="text-sm text-muted">{label}</p><p className="mt-1 font-semibold tracking-tight text-2xl font-semibold">{value}</p>{sub && <p className="mt-0.5 text-xs text-muted">{sub}</p>}</Card>
+  <Card className="flex flex-col p-3 sm:p-4"><p className="text-sm text-muted">{label}</p><p className="mt-auto pt-2 text-xl font-semibold tracking-tight tabular-nums sm:text-2xl">{value}</p>{sub && <p className="mt-0.5 text-xs text-muted">{sub}</p>}</Card>
 );
 
 export default function Dashboard() {
@@ -34,13 +35,20 @@ export default function Dashboard() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Dashboard</h1>
-        <div className="flex gap-2" role="group" aria-label="Range">
-          {[7, 30, 90].map((r) => <Button key={r} size="sm" variant={range === r ? "primary" : "ghost"} onClick={() => setRange(r)}>Last {r} days</Button>)}
-        </div>
+        <p className="text-sm font-medium text-muted">{dayLabel(to)}</p>
       </div>
       <ErrorNote message={error ?? queue.error ?? ledger.error ?? upcoming.error} />
-      <Card>
-        <div className="flex flex-wrap justify-between gap-2"><h2 className="font-semibold">Today in the kitchen · {live ? "Live" : "Auto-refresh"}</h2><Link className="font-semibold text-brand underline" href="/admin/queue">Open kitchen →</Link></div>
+      <Card className="bg-brand-soft/70 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <ChefHat size={21} className="text-brand" />
+            <h2 className="text-lg">Today in the kitchen</h2>
+            <span className="rounded-full bg-white px-3 py-1 text-xs font-medium text-brand">{live ? "Live" : "Auto-refresh"}</span>
+          </div>
+          <Link className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark" href="/admin/queue">
+            Open kitchen <ArrowUpRight size={16} />
+          </Link>
+        </div>
         {queue.data && <div className="my-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
           <Kpi label="Awaiting acceptance" value={String(open.filter(c => c.status === "placed").length)} />
           <Kpi label="Portions unclaimed" value={String(unclaimed.reduce((sum, l) => sum + l.qty, 0))} />
@@ -59,10 +67,18 @@ export default function Dashboard() {
         </div>}
         {ledger.data && <Link className="mt-3 block rounded-lg bg-cream p-3 text-sm font-semibold" href="/admin/inventory">Delivered sales {money(ledger.data.sales)} · Expenses {money(ledger.data.costs)} · Operating result {money(ledger.data.profit)} →</Link>}
       </Card>
-      <h2 className="text-lg font-semibold">Last {range} days</h2>
-      {!data ? <Loading /> : (
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+        <h2 className="text-xl">Last {range} days</h2>
+        <div className="flex rounded-xl border border-line bg-white p-1 shadow-xs" role="group" aria-label="Range">
+          {[7, 30, 90].map((r) => (
+            <Button key={r} size="sm" aria-pressed={range === r} className={range === r ? "" : "border-transparent shadow-none"}
+              variant={range === r ? "primary" : "ghost"} onClick={() => setRange(r)}>{r} days</Button>
+          ))}
+        </div>
+      </div>
+      {!data ? (error ? <Button variant="ghost" onClick={reload}>Retry report</Button> : <Loading />) : (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
             <Kpi label="Meal days delivered or booked" value={String(data.orders)} />
             <Kpi label="Booked value" value={money(data.revenue_cents)} />
             <Kpi label="Customers" value={String(data.customers)} sub={`${data.new_customers} new · ${data.returning_customers} returning`} />
@@ -84,7 +100,7 @@ export default function Dashboard() {
             )}
           </Card>
           <Card className="overflow-x-auto">
-            <h2 className="mb-3 text-lg font-semibold">What sells, and what comes back</h2>
+            <h2 className="mb-3 text-lg font-semibold">Popular dishes and repeat orders</h2>
             <table className="w-full min-w-[34rem] text-left text-[15px]">
               <thead className="text-sm text-muted"><tr><th className="py-2 font-medium">Meal</th><th className="font-medium">Orders</th><th className="font-medium">Customers</th><th className="font-medium">Reordered</th><th className="font-medium">Rating</th></tr></thead>
               <tbody className="divide-y divide-line">

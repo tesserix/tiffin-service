@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Plus, Search, Truck, X } from "lucide-react";
+import { Tabs } from "radix-ui";
 import { api } from "@/lib/api";
 import { addBulk, cartKey, parseKey, pruneCart, setQty, useCart } from "@/lib/cart";
 import { addDays, cutoffPhrase, dayParts, longDay, money, priceFor, sizeName, windowLabel } from "@/lib/format";
@@ -11,10 +13,10 @@ import { useSession } from "@/components/session";
 
 function SizePicker({ item, size, onChange }: { item: Item; size: string; onChange: (s: string) => void }) {
   return (
-    <div className="mt-2 inline-flex rounded-md border border-line p-0.5" role="group" aria-label={`Size of ${item.name}`}>
+    <div className="mt-3 flex w-fit flex-wrap rounded-xl bg-cream p-1" role="group" aria-label={`Size of ${item.name}`}>
       {item.sizes.map((z) => (
         <button key={z.size} type="button" aria-pressed={size === z.size} onClick={() => onChange(z.size)}
-          className={`rounded px-2.5 py-1 text-xs font-medium ${size === z.size ? "bg-ink text-white" : "text-muted hover:text-ink"}`}>{sizeName(z.size)}</button>
+          className={`rounded-lg px-2.5 py-2 text-sm font-medium ${size === z.size ? "bg-white text-brand shadow-sm" : "text-muted hover:text-ink"}`}>{sizeName(z.size)}</button>
       ))}
     </div>
   );
@@ -28,17 +30,17 @@ function ItemCard({ item, date, cart, closed }: { item: Item; date: string; cart
   const parts = item.sizes.find((z) => z.size === size)?.components ?? [];
   const label = sized ? `${item.name} (${sizeName(size)})` : item.name;
   return (
-    <article className="flex flex-col overflow-hidden rounded-lg border border-line bg-white">
+    <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-paper shadow-panel transition-shadow hover:shadow-lift">
       <Photo itemKey={item.photo_key} name={item.name} className="aspect-[16/10] w-full" />
-      <div className="flex flex-1 flex-col p-3">
-        <h3 className="text-[15px] font-semibold leading-snug">{item.name}</h3>
-        <p className="mt-0.5 line-clamp-2 text-[13px] text-muted">{item.description}</p>
+      <div className="flex flex-1 flex-col p-4">
+        <h3 className="text-lg font-semibold leading-snug">{item.name}</h3>
+        <p className="mt-1 text-sm text-muted">{item.description}</p>
         {sized && <SizePicker item={item} size={size} onChange={setSize} />}
         {parts.length > 0 && <p className="mt-2 flex-1 text-[13px] text-muted">{parts.map((c) => `${c.qty} × ${c.name}`).join(" · ")}</p>}
-        <div className="mt-3 flex items-center justify-between">
-          <span className="font-semibold tabular-nums">{money(priceFor(item, size))}</span>
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4">
+          <span className="text-lg font-semibold tabular-nums">{money(priceFor(item, size))}</span>
           {closed ? null : qty === 0 ? (
-            <Button size="sm" variant="ghost" onClick={() => setQty(date, key, 1)} aria-label={`Add ${label}`}>Add</Button>
+            <Button onClick={() => setQty(date, key, 1)} aria-label={`Add ${label}`}><Plus size={16} aria-hidden />Add</Button>
           ) : (
             <Stepper qty={qty} label={label} onChange={(n) => setQty(date, key, n)} />
           )}
@@ -67,9 +69,9 @@ function BulkPanel({ days: allDays }: { days: MenuDay[] }) {
   const toggle = (d: string) => setPicked(chosen.includes(d) ? chosen.filter((x) => x !== d) : [...chosen, d]);
   const weekdays = dates.filter((d) => !dayParts(d).weekend);
   return (
-    <div className="rounded-lg border border-line bg-cream p-4">
+    <div className="rounded-2xl border border-line bg-brand-soft p-5">
       <h2 className="text-2xl font-semibold tracking-tight">Plan your week</h2>
-      <p className="mt-1 text-muted">Pick one meal, choose the days, and we add it to your cart in one go.</p>
+      <p className="mt-1 text-muted">Choose a meal and set the quantity for each selected date.</p>
       <div className="mt-4 flex flex-wrap items-end gap-3">
         <div className="min-w-48 flex-1">
           <span className="mb-1 block text-sm font-medium">Meal</span>
@@ -118,6 +120,8 @@ export default function Home() {
   const cart = useCart();
   const [days, setDays] = useState<MenuDay[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const dates = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<string | null>(null);
 
   useEffect(() => {
@@ -127,7 +131,9 @@ export default function Home() {
   }, []);
 
   const byDate = useMemo(() => new Map((days ?? []).map((d) => [d.date, d])), [days]);
-  const strip = useMemo(() => (config ? Array.from({ length: 14 }, (_, i) => addDays(config.today, i)) : []), [config]);
+  const strip = useMemo(() => config
+    ? Array.from({ length: 14 }, (_, i) => addDays(config.today, i))
+    : days?.map((day) => day.date) ?? [], [config, days]);
   const active = selected && byDate.has(selected) ? selected : (days?.find((d) => d.open) ?? days?.[0])?.date ?? null;
   const activeDay = active ? byDate.get(active) : undefined;
 
@@ -139,28 +145,39 @@ export default function Home() {
       return s + q * (it ? priceFor(it, size) : 0);
     }, 0), 0);
 
-  const label = (date: string) => {
-    if (config && date === config.today) return "Today";
-    if (config && date === addDays(config.today, 1)) return "Tomorrow";
-    const p = dayParts(date);
-    return `${p.dow} ${p.dom}`;
-  };
-  const thalis = activeDay?.items.filter((i) => i.kind === "thali") ?? [];
-  const singles = activeDay?.items.filter((i) => i.kind !== "thali") ?? [];
+  useEffect(() => {
+    const current = dates.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    const row = dates.current;
+    if (!row || !current) return;
+    const offset = current.getBoundingClientRect().left - row.getBoundingClientRect().left;
+    if (offset < 0 || offset + current.offsetWidth > row.clientWidth) {
+      row.scrollBy({ left: offset - (row.clientWidth - current.offsetWidth) / 2 });
+    }
+  }, [active, strip]);
+
+  const term = query.trim().toLowerCase();
+  const matches = activeDay?.items.filter((item) =>
+    [item.name, item.description].some((text) => text?.toLowerCase().includes(term))) ?? [];
+  const thalis = matches.filter((i) => i.kind === "thali");
+  const singles = matches.filter((i) => i.kind !== "thali");
   const grid = (list: Item[], d: MenuDay) => (
-    <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-      {list.map((it) => <ItemCard key={it.id} item={it} date={d.date} cart={cart[d.date]} closed={!d.open} />)}
+    <div className="grid gap-5 min-[540px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      {list.map((it) => <ItemCard key={d.date + it.id} item={it} date={d.date} cart={cart[d.date]} closed={!d.open} />)}
     </div>
   );
 
   return (
-    <main className="mx-auto max-w-7xl px-6 pb-28 pt-5">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-2xl bg-brand-soft p-5 sm:p-7">
+    <main className="mx-auto max-w-7xl px-4 pb-28 pt-5 sm:px-6 sm:pt-8">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-brand px-5 py-6 text-white sm:px-8 sm:py-8">
         <div>
-          <h1 className="mb-2 text-2xl font-semibold tracking-tight text-brand sm:text-3xl">Home-cooked meals, delivered</h1>
-          <p className="text-sm text-muted">Order up to 14 days ahead. Free delivery within {config?.delivery_bands[0]?.max_km ?? 7} km. Free changes until 24 hours before.</p>
+          <h1 className="font-display text-3xl tracking-tight sm:text-4xl">Home-cooked meals, delivered</h1>
+          <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm text-white/95">
+            <li className="flex items-center gap-2"><CalendarDays size={17} />Order up to 14 days ahead</li>
+            <li className="flex items-center gap-2"><Truck size={17} />Free delivery within {config?.delivery_bands?.[0]?.max_km ?? 5} km</li>
+            <li className="flex items-center gap-2"><Clock3 size={17} />Free changes until 24 hours before</li>
+          </ul>
         </div>
-        {config?.loyalty.enabled && <Link href="/rewards" className="rounded-full bg-white px-4 py-2 text-sm font-medium text-brand shadow-sm hover:underline">Earn points on every order</Link>}
+        {config?.loyalty?.enabled && <Link href="/rewards" className="rounded-full bg-white/10 px-4 py-2 text-sm font-medium ring-1 ring-white/30 hover:bg-white/20">Earn points on every order →</Link>}
       </div>
 
       {config?.paused && <p role="status" className="mt-4 rounded-md border border-line bg-cream px-4 py-2.5 text-sm">{closedText.paused}</p>}
@@ -171,37 +188,65 @@ export default function Home() {
 
       {days && days.length > 0 && (
         <>
-          <div className="no-scrollbar -mx-6 mt-4 flex gap-1.5 overflow-x-auto px-6" role="tablist" aria-label="Days">
-            {strip.map((date) => {
-              const d = byDate.get(date);
-              const on = active === date;
-              const count = Object.values(cart[date] ?? {}).reduce((a, b) => a + b, 0);
-              return (
-                <button key={date} role="tab" aria-selected={on} disabled={!d} onClick={() => setSelected(date)}
-                  className={`shrink-0 rounded-xl border px-3.5 py-3 text-sm font-medium transition-colors ${on ? "border-brand bg-brand text-white" : d ? "border-line bg-white hover:bg-cream" : "border-transparent text-muted/50"} ${d && !d.open && !on ? "text-muted" : ""}`}>
-                  {label(date)}
-                  {count > 0 && <span className="ml-1.5 rounded bg-brand px-1.5 text-xs text-white">{count}</span>}
+          <div className="mt-6 mb-3 flex items-center justify-between">
+            <h2 className="text-lg">Delivery date</h2>
+            <div className="flex gap-2">
+              {([-1, 1] as const).map((direction) => (
+                <button key={direction} aria-label={direction < 0 ? "Earlier dates" : "Later dates"}
+                  className="grid size-10 place-items-center rounded-full border border-line bg-white hover:bg-brand-soft"
+                  onClick={() => dates.current?.scrollBy({ left: direction * dates.current.clientWidth * .85 })}>
+                  {direction < 0 ? <ChevronLeft size={18} /> : <ChevronRight size={18} />}
                 </button>
-              );
-            })}
+              ))}
+            </div>
           </div>
-
-          {activeDay && (
-            <section className="mt-5" aria-label={`Menu for ${longDay(activeDay.date)}`}>
-              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-2">
-                <h2 className="text-lg font-semibold">{longDay(activeDay.date)}</h2>
-                <p className="text-sm text-muted">
-                  Delivery {windowLabel(activeDay.delivery_start, activeDay.delivery_end)}
-                  {activeDay.open && config && <> · Order by {cutoffPhrase(activeDay.cutoff_at, config.timezone, config.today)}</>}
-                  {activeDay.open && activeDay.left !== undefined && <> · <span className={activeDay.left <= 5 ? "font-medium text-chili" : ""}>{activeDay.left} meals left</span></>}
-                </p>
-              </div>
-              {activeDay.note && <p className="mb-3 text-sm"><Chip>Note</Chip> {activeDay.note}</p>}
-              {!activeDay.open && <p role="status" className="mb-4 rounded-md border border-line bg-cream px-4 py-2.5 text-sm">{closedText[activeDay.reason ?? "cutoff"]} <Link className="font-semibold underline" href={`/chat?date=${activeDay.date}`}>Ask the kitchen</Link> or pick another day.</p>}
-              {thalis.length > 0 && <><h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Thalis</h3>{grid(thalis, activeDay)}</>}
-              {singles.length > 0 && <><h3 className="mb-2 mt-6 text-sm font-semibold uppercase tracking-wide text-muted">À la carte</h3>{grid(singles, activeDay)}</>}
-            </section>
-          )}
+          <Tabs.Root value={active ?? ""} onValueChange={(date) => { setSelected(date); setQuery(""); }}>
+            <Tabs.List ref={dates} aria-label="Days" className="no-scrollbar flex gap-2 overflow-x-auto p-1">
+              {strip.map((date, i) => {
+                const d = byDate.get(date);
+                const count = Object.values(cart[date] ?? {}).reduce((a, b) => a + b, 0);
+                const { dow, dom, mon } = dayParts(date);
+                return (
+                  <Tabs.Trigger key={date} value={date} disabled={!d}
+                    className="relative flex min-w-20 flex-1 flex-col items-center gap-1 rounded-2xl border border-line bg-white px-2 py-3 text-xs font-medium text-muted hover:border-brand disabled:opacity-50 data-[state=active]:border-brand data-[state=active]:bg-brand data-[state=active]:text-white">
+                    <span>{config && i === 0 ? "Today" : config && i === 1 ? "Tomorrow" : dow}</span>
+                    <strong className="text-sm">{dom} {mon}</strong>
+                    {d && !d.open && <span>Closed</span>}
+                    {count > 0 && <span className="absolute top-0 right-0 rounded-full bg-amber-200 px-1.5 text-xs text-ink">{count}</span>}
+                  </Tabs.Trigger>
+                );
+              })}
+            </Tabs.List>
+            {activeDay && (
+              <Tabs.Content value={activeDay.date} className="mt-6">
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-2xl">{longDay(activeDay.date)}</h2>
+                    <p className="mt-1 text-sm text-muted">
+                      Delivery {windowLabel(activeDay.delivery_start, activeDay.delivery_end)}
+                      {activeDay.open && config && <> · Order by {cutoffPhrase(activeDay.cutoff_at, config.timezone, config.today)}</>}
+                      {activeDay.open && activeDay.left !== undefined && <> · <span className={activeDay.left <= 5 ? "font-medium text-chili" : ""}>{activeDay.left} meals left</span></>}
+                    </p>
+                  </div>
+                  {activeDay.items.length > 0 && (
+                    <div className="flex w-full items-center rounded-xl border border-line bg-white pl-3 shadow-xs focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20 sm:w-72">
+                      <Search size={18} aria-hidden className="text-muted" />
+                      <input type="search" aria-label="Search dishes" placeholder="Search dishes" value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        className="min-h-11 min-w-0 flex-1 px-3 text-base focus-visible:outline-none! [&::-webkit-search-cancel-button]:hidden" />
+                      {query && <button aria-label="Clear search" className="grid size-11 place-items-center" onClick={() => setQuery("")}><X size={17} /></button>}
+                    </div>
+                  )}
+                </div>
+                {term && !matches.length && <Card><p role="status">No dishes match your search.</p></Card>}
+                {activeDay.open && !activeDay.items.length && <Card>No dishes scheduled yet. Choose another date.</Card>}
+                {activeDay.note && <p className="mb-3 text-sm"><Chip>Note</Chip> {activeDay.note}</p>}
+                {!activeDay.open && <p role="status" className="mb-4 rounded-md border border-line bg-cream px-4 py-2.5 text-sm">{closedText[activeDay.reason ?? "cutoff"]} <Link className="font-semibold underline" href={`/chat?date=${activeDay.date}`}>Ask the kitchen</Link> or pick another day.</p>}
+                {thalis.length > 0 && <><h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Thalis</h3>{grid(thalis, activeDay)}</>}
+                {singles.length > 0 && <><h3 className="mb-2 mt-6 text-sm font-semibold uppercase tracking-wide text-muted">À la carte</h3>{grid(singles, activeDay)}</>}
+              </Tabs.Content>
+            )}
+          </Tabs.Root>
 
           <div className="mt-8"><BulkPanel days={days} /></div>
         </>
@@ -209,7 +254,7 @@ export default function Home() {
 
       {meals > 0 && (
         <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 px-6">
-          <Link href="/checkout" className="pointer-events-auto mx-auto flex max-w-xl items-center justify-between rounded-md bg-ink px-5 py-3 text-white shadow-lg hover:bg-black">
+          <Link href="/checkout" className="pointer-events-auto mx-auto flex max-w-xl items-center justify-between rounded-2xl bg-brand-dark px-5 py-4 text-white shadow-lg hover:bg-black">
             <span className="rounded bg-white/15 px-2 py-0.5 text-sm font-semibold tabular-nums">{meals}</span>
             <span className="font-semibold">{user ? "View cart" : "Sign in to order"}</span>
             <span className="font-semibold tabular-nums">{money(itemsCents)}</span>

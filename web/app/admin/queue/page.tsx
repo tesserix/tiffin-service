@@ -97,7 +97,7 @@ function Kitchen({ initial }: { initial: string | null }) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Kitchen</h1>
-        {user?.is_admin && <Link className="font-semibold underline" href="/admin/manual">Add order manually</Link>}
+        {user?.is_admin && <Link className="rounded-xl border border-line bg-white px-4 py-3 text-sm font-semibold text-brand shadow-xs hover:bg-brand-soft" href="/admin/manual">Add order manually</Link>}
         <div className="flex items-center gap-2">
           <Button size="sm" variant="ghost" aria-label="Previous day" onClick={() => setDate(addDays(day, -1))}>←</Button>
           <input type="date" value={day} onChange={(e) => e.target.value && setDate(e.target.value)} className="rounded-md border border-line bg-white px-3 py-1.5" aria-label="Day" />
@@ -106,16 +106,16 @@ function Kitchen({ initial }: { initial: string | null }) {
         </div>
       </div>
       <p className="-mt-3 text-muted">{longDay(day)} · {connected ? "Live updates" : "Auto-refresh every 15 seconds"}</p>
-      <div className="flex flex-wrap gap-2">
-        <input type="search" aria-label="Search orders" placeholder="Customer, order number, dish or allergy" className="min-w-0 flex-1 rounded-lg border border-line bg-white px-3 py-2" value={query} onChange={e => setQuery(e.target.value)} />
-        <select aria-label="Filter kitchen" className="rounded-lg border border-line bg-white px-3" value={filter} onChange={e => setFilter(e.target.value)}>
+      <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+        <input type="search" aria-label="Search orders" placeholder="Customer, order number, dish or allergy" className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-white px-3 py-2" value={query} onChange={e => setQuery(e.target.value)} />
+        <select aria-label="Filter kitchen" className="min-h-11 rounded-xl border border-line bg-white px-3" value={filter} onChange={e => setFilter(e.target.value)}>
           <option value="open">Open orders</option><option value="mine">My cooking</option><option value="all">All active and delivered</option>
           {Object.keys(statusLabel).filter(k => k !== "cancelled").map(k => <option key={k} value={k}>{statusLabel[k]}</option>)}
         </select>
       </div>
       <ErrorNote message={queue.error ?? actionError} />
 
-      <div className="grid gap-4 md:grid-cols-[18rem_1fr]">
+      <div className="grid gap-4 md:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[18rem_minmax(0,1fr)]">
         <Card className="h-fit bg-brand-soft/50">
           <h2 className="text-lg font-semibold">Still to prepare</h2>
           {remaining.size ? (

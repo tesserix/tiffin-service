@@ -1,25 +1,39 @@
 @import "tailwindcss";
 
 @theme {
-  --color-cream: #faf9f5;
+  --color-cream: #f8f8f4;
   --color-paper: #ffffff;
-  --color-ink: #182b23;
-  --color-muted: #54635c;
+  --color-ink: #182922;
+  --color-muted: #56655e;
   --color-line: #e2e7e1;
-  --color-brand: #1f4d3a;
+  --color-brand: #164d3b;
   --color-brand-dark: #163a2b;
-  --color-brand-soft: #eef3f0;
+  --color-brand-soft: #e6f2ea;
   --color-leaf: #1f6f4a;
   --color-leaf-soft: #edf5f0;
   --color-chili: #a32a1f;
   --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-display: var(--font-sans);
+  --font-display: Georgia, "Times New Roman", serif;
+  --shadow-panel: 0 1px 2px #163a2b08, 0 4px 16px #163a2b04;
+  --shadow-lift: 0 8px 26px #163a2b12;
+}
+@layer base {
+  html { scroll-padding-block: 8rem 6rem; }
+  body { background: var(--color-cream); }
+  h1 { text-wrap: balance; }
+  :where(main, article, [data-slot="card"]) { overflow-wrap: anywhere; }
+  main :where(table) { font-variant-numeric: tabular-nums; }
+  main :where(thead) { background: var(--color-cream); }
+  main :where(th, td) { padding-inline: .625rem; }
+  main :where(tbody tr:hover) { background: var(--color-cream); }
+  @media (width < 48rem) {
+    input, textarea, select { font-size: 1rem; }
+  }
 }
 
 html { background: #ffffff; color: var(--color-ink); }
-body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; letter-spacing: -0.005em; }
-h1, h2, h3 { font-weight: 600; letter-spacing: -0.01em; }
-body { font-size: 15px; }
+body { font-size: 15px; font-family: var(--font-sans); -webkit-font-smoothing: antialiased; letter-spacing: -0.005em; }
+h1, h2, h3 { font-weight: 600; letter-spacing: -0.025em; }
 button:enabled { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
 [cmdk-input]:focus-visible { outline: none; }

@@ -35,16 +35,16 @@ function CustomerChat() {
   });
   if (!user) return <Loading />;
   return (
-    <main className="mx-auto flex h-[calc(100dvh-7rem)] min-h-96 lg:h-[calc(100dvh-4rem)] max-w-2xl flex-col px-4 py-4">
+    <main className="mx-auto flex h-[calc(100dvh-10.25rem)] min-h-96 lg:h-[calc(100dvh-6.75rem)] max-w-2xl flex-col px-4 py-4">
       <div className="mb-3">
-        <h1 className="text-xl font-semibold">Chat with Mother&apos;s Den</h1>
+        <h1 className="font-display text-2xl">Chat with Mother&apos;s Den</h1>
         <p className="text-sm text-muted">
           Ask about an order, a late request, or anything else. Replies appear here.
         </p>
         {request && <p className="text-sm">Send your request below. An order needs kitchen confirmation.</p>}
         <QueueStatus />
       </div>
-      <div className="min-h-0 flex-1 overflow-hidden rounded-lg border border-line bg-white">
+      <div className="min-h-0 flex-1 overflow-hidden rounded-2xl border border-line bg-white shadow-panel">
         <ChatPanel
           key={user.id + request}
           typingPath={active ? "/chat/typing" : undefined}

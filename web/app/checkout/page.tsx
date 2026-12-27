@@ -94,9 +94,9 @@ export default function Checkout() {
   const itemOf = (date: string, id: string) => days.find((d) => d.date === date)?.items.find((i) => i.id === id);
 
   return (
-    <main className="mx-auto grid max-w-7xl gap-8 px-6 py-6 lg:grid-cols-[1fr_22rem]">
+    <main className="mx-auto grid max-w-7xl gap-8 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="space-y-5">
-        <h1 className="text-xl font-semibold">Checkout</h1>
+        <h1 className="font-display text-3xl">Checkout</h1>
         {lines.map(({ date, lines: ls }) => (
           <Card key={date}>
             <h2 className="mb-2 text-lg font-semibold">{longDay(date)}</h2>
