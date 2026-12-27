@@ -28,6 +28,7 @@ function Archive() {
         {data.reviews.map((r, i) => (
           <Card key={i}>
             <div className="flex items-center justify-between"><h2 className="font-semibold">{r.item_name}</h2><Stars value={r.rating} /></div>
+            {r.chef_rating > 0 && <p className="text-sm text-muted">Chef · {r.chef_rating} / 5</p>}
             {r.comment && <p className="mt-2 text-[15px]">“{r.comment}”</p>}
             <p className="mt-2 text-sm text-muted">{r.customer_name || "A customer"} · {new Date(r.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "short" })}</p>
           </Card>

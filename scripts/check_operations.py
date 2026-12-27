@@ -86,6 +86,19 @@ def exercise(browser, staff):
         expect(page.get_by_role("button", name="Out for delivery")).to_be_visible(timeout=3000)
     else:
         expect(page.locator('[aria-current="step"]')).to_have_text("Ready", timeout=3000)
+    if not staff:
+        progress[0] = "delivered"
+        sockets[-1].send("refresh")
+        page.get_by_role("button", name="Review food & chef").click()
+        dialog = page.get_by_role("dialog", name="Review your meal")
+        expect(dialog.get_by_role("checkbox")).not_to_be_checked()
+        expect(dialog.get_by_role("button", name="Send privately")).to_be_disabled()
+        dialog.get_by_role("button", name="4 stars").first.click()
+        dialog.get_by_role("button", name="5 stars").last.click()
+        dialog.get_by_role("checkbox").check()
+        with page.expect_request("**/order-days/day/review") as posted:
+            dialog.get_by_role("button", name="Post publicly").click()
+        assert posted.value.post_data_json == dict(item_id="dal", rating=4, chef_rating=5, public=True, comment="")
     page.close()
 
 

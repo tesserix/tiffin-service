@@ -70,7 +70,7 @@ export type CustomerRow = {
   id: string; email_masked: string; name: string; phone_masked: string; orders: number; cancelled: number;
   spent_cents: number; owed_cents: number; last_order: string | null; joined_at: string;
 };
-export type ReviewRow = { customer_name: string; item_name: string; rating: number; comment: string; created_at: string };
+export type ReviewRow = { chef_rating: number; customer_name: string; item_name: string; rating: number; comment: string; created_at: string };
 export type Settings = {
   payid: string; payid_name: string;
   timezone: string; schedule: DayRule[]; max_meals_per_day: number; pause_orders: boolean;

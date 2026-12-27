@@ -32,6 +32,7 @@ func TestPublicReviewAndKitchenReply(t *testing.T) {
 	id := feed[0].(map[string]any)["id"].(string)
 	reply := "/api/v1/admin/reviews/" + id + "/reply"
 	message := map[string]string{"message": "Thank you!"}
+	a.must("POST", reply, cook, map[string]string{"message": "Email cook@example.test"}, 400)
 	a.must("POST", reply, customer, message, 403)
 	a.must("POST", reply, cook, message, 204)
 	a.must("POST", reply, owner, map[string]string{"message": "Glad you enjoyed it"}, 204)

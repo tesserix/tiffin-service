@@ -22,13 +22,14 @@ function WhatsAppGroup() {
   const dialog = useRef<HTMLDialogElement>(null);
   return (
     <aside aria-label="Mother’s Den menu group" className="border-b border-emerald-100 bg-emerald-50 text-emerald-950">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-5 px-2 text-sm">
-        <span className="hidden sm:inline">Get weekly menus from Mother’s Den</span>
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-3 px-1 text-xs sm:gap-x-5 sm:px-2 sm:text-sm">
+        <Link href="/reviews" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Reviews</Link>
+        <span className="hidden md:inline">Get weekly menus from Mother’s Den</span>
         <a href={group.invite} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 font-semibold underline underline-offset-4">
           <MessageCircle size={17} aria-hidden />Join WhatsApp group
         </a>
-        <button type="button" onClick={() => dialog.current?.showModal()} className="inline-flex min-h-11 items-center gap-1 font-medium">
-          <QrCode size={17} aria-hidden />Show QR code
+        <button type="button" aria-label="Show QR code" onClick={() => dialog.current?.showModal()} className="inline-flex min-h-11 items-center gap-1 font-medium">
+          <QrCode size={17} aria-hidden /><span className="sr-only sm:not-sr-only">Show </span>QR code
         </button>
       </div>
       <dialog ref={dialog} aria-labelledby="menu-group-title" className="m-auto max-h-[90dvh] w-[min(92vw,22rem)] rounded-2xl bg-white p-5 text-center text-ink backdrop:bg-black/50">
@@ -72,7 +73,6 @@ export function Header() {
             ))}
           </nav>
         )}
-        <Link href="/reviews" className="rounded-lg px-2 py-2 text-sm font-semibold text-brand hover:bg-cream" aria-current={path === "/reviews" ? "page" : undefined}>Reviews</Link>
         {user && <NotificationBell />}
         <Link href="/checkout" aria-label={`Cart, ${meals} meals`}
           className="flex min-h-11 items-center gap-1 rounded-full bg-brand px-3 text-sm font-semibold text-white hover:bg-brand-dark sm:gap-2 sm:px-4">
