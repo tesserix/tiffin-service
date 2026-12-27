@@ -40,3 +40,29 @@ button:enabled { cursor: pointer; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+@layer base {
+  input:is([type="checkbox"], [type="radio"]) {
+    appearance: none;
+    width: 1.15rem;
+    height: 1.15rem;
+    flex-shrink: 0;
+    border: 1px solid var(--color-muted);
+    border-radius: .35rem;
+    background: white;
+    cursor: pointer;
+  }
+  input[type="radio"] { border-radius: 50%; }
+  input:is([type="checkbox"], [type="radio"]):checked {
+    background-color: var(--color-brand);
+    border-color: var(--color-brand);
+  }
+  input[type="checkbox"]:checked {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m4 10 4 4 8-8' fill='none' stroke='white' stroke-width='2.5'/%3E%3C/svg%3E");
+  }
+  input[type="radio"]:checked { box-shadow: inset 0 0 0 3px white; }
+  input:is([type="checkbox"], [type="radio"]):disabled { opacity: .55; cursor: not-allowed; }
+  @media (forced-colors: active) {
+    input:is([type="checkbox"], [type="radio"]) { appearance: auto; }
+  }
+}

@@ -1,4 +1,5 @@
 "use client";
+import { useDecision } from "@/components/Decision";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { useLoad } from "@/lib/useLoad";
@@ -11,11 +12,12 @@ type Review = {
 type Page = { total: number; food: number | null; chef: number | null; reviews: Review[] };
 
 function Reply({ id, owner, refresh }: { id: string; owner: boolean; refresh: () => void }) {
+  const decide = useDecision();
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function act(action: "reply" | "hide") {
-    if (action === "hide" && !window.confirm("Hide this review and its replies from the public page?")) return;
+    if (action === "hide" && !await decide({ title: "Hide review?", message: "This review and its replies will disappear from the public page.", action: "Hide review", danger: true })) return;
     setBusy(true);
     setError("");
     try {

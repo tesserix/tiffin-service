@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Plus, Search, Truck, X } from "lucide-react";
 import { Tabs } from "radix-ui";
+import { dishDescription } from "@/lib/dishes";
 import { api } from "@/lib/api";
 import { addBulk, cartKey, parseKey, pruneCart, setQty, useCart } from "@/lib/cart";
 import { addDays, cutoffPhrase, dayParts, longDay, money, priceFor, sizeName, windowLabel } from "@/lib/format";
@@ -34,7 +35,7 @@ function ItemCard({ item, date, cart, closed }: { item: Item; date: string; cart
       <Photo itemKey={item.photo_key} name={item.name} className="aspect-[16/10] w-full" />
       <div className="flex flex-1 flex-col p-4">
         <h3 className="text-lg font-semibold leading-snug">{item.name}</h3>
-        <p className="mt-1 text-sm text-muted">{item.description}</p>
+        <p className="mt-1 text-sm text-muted">{dishDescription(item.description)}</p>
         {sized && <SizePicker item={item} size={size} onChange={setSize} />}
         {parts.length > 0 && <p className="mt-2 flex-1 text-[13px] text-muted">{parts.map((c) => `${c.qty} × ${c.name}`).join(" · ")}</p>}
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4">
@@ -157,7 +158,7 @@ export default function Home() {
 
   const term = query.trim().toLowerCase();
   const matches = activeDay?.items.filter((item) =>
-    [item.name, item.description].some((text) => text?.toLowerCase().includes(term))) ?? [];
+    [item.name, dishDescription(item.description)].some((text) => text?.toLowerCase().includes(term))) ?? [];
   const thalis = matches.filter((i) => i.kind === "thali");
   const singles = matches.filter((i) => i.kind !== "thali");
   const grid = (list: Item[], d: MenuDay) => (

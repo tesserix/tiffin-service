@@ -1,4 +1,7 @@
 "use client";
+import { useDecision } from "@/components/Decision";
+import { Select } from "@/components/Select";
+import { DatePicker } from "@/components/DatePicker";
 import { useRef, useState, type FormEvent } from "react";
 import { useSession } from "@/components/session";
 import { Button, Card, ErrorNote, Field, inputCls, Loading } from "@/components/ui";
@@ -19,8 +22,10 @@ export default function Inventory() {
 }
 
 function Ledger({ today, zone }: { today: string; zone: string }) {
+  const decide = useDecision();
   const [date, setDate] = useState(today);
   const [span, setSpan] = useState(10);
+  const [unit, setUnit] = useState("kg");
   const [kind, setKind] = useState("purchase");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -43,6 +48,7 @@ function Ledger({ today, zone }: { today: string; zone: string }) {
       await api("/admin/inventory", { body });
       retry.current = { key: "", id: "" };
       form?.reset();
+      if (form) setUnit("kg");
       setNotice(form ? "Entry saved" : "Entry voided and retained for audit");
       ledger.reload();
     } catch (e) {
@@ -56,7 +62,7 @@ function Ledger({ today, zone }: { today: string; zone: string }) {
     const values = new FormData(form);
     const entry = {
       day: date, kind, label: values.get("label"), note: values.get("note"),
-      unit: stock ? values.get("unit") : "", milli: stock ? Math.round(Number(values.get("quantity")) * 1000) : 0,
+      unit: stock ? unit : "", milli: stock ? Math.round(Number(values.get("quantity")) * 1000) : 0,
       cents: paid ? Math.round(Number(values.get("amount")) * 100) : 0,
     };
     const key = JSON.stringify(entry);
@@ -67,7 +73,7 @@ function Ledger({ today, zone }: { today: string; zone: string }) {
   return <div className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h1 className="text-2xl font-semibold">Inventory &amp; P&amp;L</h1><p className="text-sm text-muted">{zone} · {live ? "Live updates" : "Auto-refresh"}</p></div>
-      <input aria-label="Reporting and entry date" className="rounded-lg border border-line bg-white p-2" type="date" max={today} min="2000-01-01" value={date} onChange={e => { if (e.target.value && e.target.value <= today) setDate(e.target.value); }} />
+      <DatePicker label="Reporting and entry date" min="2000-01-01" max={today} value={date} onChange={setDate} />
     </div>
     <div className="flex flex-wrap items-center gap-2">
       {[[10, "Day"], [7, "Month"], [4, "Year"]].map(([n, title]) => <Button key={n} size="sm" aria-pressed={span === n} variant={span === n ? "primary" : "ghost"} onClick={() => setSpan(Number(n))}>{title}</Button>)}
@@ -88,12 +94,12 @@ function Ledger({ today, zone }: { today: string; zone: string }) {
       <Card>
         <h2 className="mb-3 font-semibold">New entry · {date}</h2>
         <form className="space-y-3" onSubmit={submit}>
-          <Field label="Activity"><select className={inputCls} value={kind} onChange={e => setKind(e.target.value)}>{Object.entries(kinds).map(([k, v]) => <option value={k} key={k}>{v}</option>)}</select></Field>
+          <Field label="Activity"><Select label="Activity" value={kind} onChange={setKind} options={Object.entries(kinds).map(([value, label]) => ({ value, label }))} /></Field>
           <Field label={stock ? "Ingredient or supply" : "Expense category"}><input name="label" className={inputCls} required list={stock ? "products" : undefined} maxLength={100} placeholder={stock ? "Basmati rice" : "Packaging, wages or fuel"} /></Field>
           <datalist id="products">{report?.stock.map(s => <option value={s.label} key={s.label}>{s.unit}</option>)}</datalist>
           {stock && <div className="grid grid-cols-2 gap-3">
             <Field label="Quantity"><input type="number" name="quantity" step="0.001" min="0.001" max="1000000" required className={inputCls} /></Field>
-            <Field label="Unit"><select name="unit" className={inputCls}><option>kg</option><option>L</option><option>each</option></select></Field>
+            <Field label="Unit"><Select label="Unit" value={unit} onChange={setUnit} options={["kg", "L", "each"].map(value => ({ value, label: value }))} /></Field>
           </div>}
           {paid && <Field label="Total paid (AUD)"><input name="amount" className={inputCls} required type="number" min="0.01" max="1000000" step="0.01" /></Field>}
           <Field label="Supplier, receipt number or notes"><input className={inputCls} name="note" maxLength={400} /></Field>
@@ -115,8 +121,8 @@ function Ledger({ today, zone }: { today: string; zone: string }) {
           <p className="text-muted">{e.author} · {stamp(e.created_at)} · {e.note}</p>
           {e.reason && <p>Voided by {e.voided_by} · {e.voided_at && stamp(e.voided_at)} · {e.reason}</p>}
         </div>
-        {!e.reason && <Button size="sm" disabled={busy} variant="ghost" onClick={() => {
-          const note = window.prompt("Why void this entry for " + e.label + "? The original will remain in the audit history.");
+        {!e.reason && <Button size="sm" disabled={busy} variant="ghost" onClick={async () => {
+          const note = await decide({ title: "Void entry?", message: "Explain why you are voiding " + e.label + ". The original will remain in the audit history.", reason: true, danger: true, action: "Void entry" });
           if (note?.trim()) void save({ id: e.id, kind: "void", note });
         }}>Void</Button>}
       </div>)}

@@ -24,6 +24,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [address, setAddress] = useState<Address | null>(null);
   const [config, setConfig] = useState<PublicConfig | null>(null);
+  const [logoutError, setLogoutError] = useState(false);
   const [ready, setReady] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -65,7 +66,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       void api("/auth/logout", { method: "POST" }).then(() => {
         window.localStorage.setItem("tiffin.logout", String(Date.now()));
         window.location.replace("/login");
-      }).catch(() => window.alert("Sign out failed. Please try again."));
+      }).catch(() => setLogoutError(true));
       return;
     }
     setToken(null);
@@ -74,5 +75,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(() => ({ user, address, config, ready, refresh, login, logout }), [user, address, config, ready, refresh, login, logout]);
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={value}>
+    {children}
+    {logoutError && <div role="alert" className="fixed inset-x-4 bottom-5 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-line bg-white p-4 shadow-xl">
+      Sign out failed. You’re still signed in.
+      <button className="min-h-11 font-semibold text-brand" onClick={() => { setLogoutError(false); logout(); }}>Retry</button>
+      <button className="min-h-11 text-muted" onClick={() => setLogoutError(false)}>Dismiss</button>
+    </div>}
+  </Ctx.Provider>;
 }

@@ -1,4 +1,5 @@
 "use client";
+import { Select } from "@/components/Select";
 import { usePayment } from "@/components/Payment";
 import { Suspense, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
@@ -71,41 +72,17 @@ function Form() {
       </p>
       <Card className="space-y-4">
         <Field label="Customer" hint="Customers need a mobile number and saved delivery address.">
-          <select
-            required
-            className={inputCls}
-            value={customer}
-            onChange={(e) => {
-              setCustomer(e.target.value);
-              setDietary("");
-              setQty({});
-            }}
-          >
-            <option value="">Choose a customer</option>
-            {customers.data.customers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} · {c.phone_masked} · {c.email_masked}
-              </option>
-            ))}
-          </select>
+          <Select label="Customer" placeholder="Choose a customer" value={customer}
+            onChange={id => { setCustomer(id); setDietary(""); setQty({}); }}
+            options={customers.data.customers.map(c => ({ value: c.id, label: `${c.name} · ${c.phone_masked} · ${c.email_masked}` }))} />
         </Field>
         <Field label="Delivery day">
-          <select
-            required
-            className={inputCls}
-            value={date}
-            onChange={(e) => {
-              setDate(e.target.value);
-              setQty({});
-            }}
-          >
-            <option value="">Choose a day</option>
-            {menu.data.days.map((d) => (
-              <option key={d.date} value={d.date} disabled={d.reason === "paused" || d.reason === "closed_day"}>
-                {longDay(d.date)} {d.open ? "" : " · " + d.reason?.replaceAll("_", " ")}
-              </option>
-            ))}
-          </select>
+          <Select label="Delivery day" placeholder="Choose a day" value={date}
+            onChange={value => { setDate(value); setQty({}); }}
+            options={menu.data.days.map(d => ({
+              value: d.date, label: longDay(d.date), hint: d.open ? undefined : d.reason?.replaceAll("_", " "),
+              disabled: d.reason === "paused" || d.reason === "closed_day",
+            }))} />
         </Field>
         {items.map((i) => (
           <label key={i.key} className="flex items-center justify-between gap-3">
@@ -131,7 +108,7 @@ function Form() {
         </Field>
         {picker}
         <ErrorNote message={error} />
-        <Button disabled={busy || !lines.length || !customer} type="submit">
+        <Button disabled={busy || !lines.length || !customers.data.customers.some(c => c.id === customer)} type="submit">
           Place {method === "payid" ? "PayID" : "cash"} order · {money(items.reduce((n, i) => n + i.price * (qty[i.key] || 0), 0))} plus fees
         </Button>
       </Card>

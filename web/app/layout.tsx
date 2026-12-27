@@ -1,3 +1,4 @@
+import { DecisionProvider } from "@/components/Decision";
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Notifications } from "@/components/Notifications";
@@ -17,7 +18,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <SessionProvider>
           <Notifications>
             <Header />
-            {children}
+            <DecisionProvider>{children}</DecisionProvider>
           </Notifications>
         </SessionProvider>
       </body>

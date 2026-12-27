@@ -1,11 +1,14 @@
 "use client";
+import { useDecision } from "@/components/Decision";
+import { Select } from "@/components/Select";
+import { DayNavigator } from "@/components/DatePicker";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { Collection, advanceOrder } from "@/components/Payment";
 import { useOrderUpdates } from "@/lib/useOrderUpdates";
 import { api } from "@/lib/api";
-import { addDays, longDay, money, statusLabel } from "@/lib/format";
+import { longDay, money, statusLabel } from "@/lib/format";
 import { useContact } from "@/lib/useContact";
 import { useLoad } from "@/lib/useLoad";
 import type { Card as KCard } from "@/lib/types";
@@ -27,6 +30,7 @@ function KitchenRoute() {
 
 function Kitchen({ initial }: { initial: string | null }) {
   const { config, user } = useSession();
+  const decide = useDecision();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("open");
   const [busy, setBusy] = useState(false);
@@ -57,7 +61,7 @@ function Kitchen({ initial }: { initial: string | null }) {
     setBusy(true);
     setActionError(null);
     try {
-      await advanceOrder(card, to);
+      await advanceOrder(card, to, decide);
       reloadQ();
     } catch (e) {
       setActionError((e as Error).message);
@@ -98,20 +102,17 @@ function Kitchen({ initial }: { initial: string | null }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Kitchen</h1>
         {user?.is_admin && <Link className="rounded-xl border border-line bg-white px-4 py-3 text-sm font-semibold text-brand shadow-xs hover:bg-brand-soft" href="/admin/manual">Add order manually</Link>}
-        <div className="flex items-center gap-2">
-          <Button size="sm" variant="ghost" aria-label="Previous day" onClick={() => setDate(addDays(day, -1))}>←</Button>
-          <input type="date" value={day} onChange={(e) => e.target.value && setDate(e.target.value)} className="rounded-md border border-line bg-white px-3 py-1.5" aria-label="Day" />
-          <Button size="sm" variant="ghost" aria-label="Next day" onClick={() => setDate(addDays(day, 1))}>→</Button>
-          <Button size="sm" variant="soft" onClick={() => setDate(config.today)}>Today</Button>
-        </div>
+        <DayNavigator day={day} today={config.today} onChange={setDate} />
       </div>
       <p className="-mt-3 text-muted">{longDay(day)} · {connected ? "Live updates" : "Auto-refresh every 15 seconds"}</p>
       <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
         <input type="search" aria-label="Search orders" placeholder="Customer, order number, dish or allergy" className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-white px-3 py-2" value={query} onChange={e => setQuery(e.target.value)} />
-        <select aria-label="Filter kitchen" className="min-h-11 rounded-xl border border-line bg-white px-3" value={filter} onChange={e => setFilter(e.target.value)}>
-          <option value="open">Open orders</option><option value="mine">My cooking</option><option value="all">All active and delivered</option>
-          {Object.keys(statusLabel).filter(k => k !== "cancelled").map(k => <option key={k} value={k}>{statusLabel[k]}</option>)}
-        </select>
+        <Select label="Filter kitchen" className="sm:w-64" value={filter} onChange={setFilter} options={[
+          { value: "open", label: "Open orders" },
+          { value: "mine", label: "My cooking" },
+          { value: "all", label: "All active and delivered" },
+          ...Object.entries(statusLabel).filter(([value]) => value !== "cancelled").map(([value, label]) => ({ value, label })),
+        ]} />
       </div>
       <ErrorNote message={queue.error ?? actionError} />
 
