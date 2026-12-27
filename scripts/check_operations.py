@@ -19,6 +19,7 @@ print("Verified WhatsApp QR and invite", flush=True)
 
 def exercise(browser, staff):
     page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.on("pageerror", lambda error: print("Portal error", error))
     sockets = []
     progress = ["accepted"]
     date = "2026-12-29"
@@ -39,7 +40,8 @@ def exercise(browser, staff):
         if path.endswith("/me"):
             return route.fulfill(json=dict(user=dict(id="chef", name="Sam", email="sam@example.test", is_admin=staff)))
         if path.endswith("/config"):
-            return route.fulfill(json=dict(today=date, timezone="Australia/Melbourne"))
+            return route.fulfill(json=dict(today=date, timezone="Australia/Melbourne", free_lead_minutes=1440,
+                                           cancellation_tiers=[dict(lead_minutes=120, percent=50)]))
         if path.endswith("/notifications"):
             return route.fulfill(json=dict(events=[]))
         if path.endswith("/order-socket"):
