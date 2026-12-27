@@ -28,7 +28,10 @@ def check(browser, staff, width, picture):
                 return route.fulfill(json={"orders": [dict(id="abc12345", created_at="2026-12-27", payment_method="cod",
                                                             days=[day], owed_applied_cents=250)]})
             if path == "/api/v1/menu":
-                return route.fulfill(json={"days": []})
+                dishes = [dict(id=name, name=name, kind="single", sizes=[], price_cents=700,
+                               description="", photo_key="") for name in ("Dal", "Rice")]
+                return route.fulfill(json=dict(days=[dict(date="2026-12-29", open=True, items=dishes,
+                    delivery_start="18:00", delivery_end="19:00", cutoff_at="2026-12-28T22:00:00Z")]))
             if path.startswith("/api/"):
                 return route.fulfill(status=503, json={"error": "Fixture"})
             if route.request.url == PHOTO:
@@ -51,7 +54,28 @@ def check(browser, staff, width, picture):
             expect(trigger.locator("img")).to_have_attribute("referrerpolicy", "no-referrer")
         else:
             expect(trigger.get_by_text("MR", exact=True)).to_be_visible()
-        if not staff:
+        if staff:
+            toggle = page.get_by_role("button", name="Open navigation")
+            if width < 1024:
+                toggle.press("Enter")
+            nav = page.get_by_role("navigation", name="Workspace")
+            expect(nav.get_by_role("link", name="Dashboard")).to_have_attribute("aria-current", "page")
+            expect(nav.get_by_role("link", name="Team access")).to_have_attribute("href", "/admin/team")
+            if width < 1024:
+                page.keyboard.press("Escape")
+                expect(toggle).to_be_focused()
+                expect(nav).to_be_hidden()
+        else:
+            search = page.get_by_role("searchbox", name="Search dishes")
+            search.fill("DAL")
+            expect(page.get_by_role("article")).to_have_count(1)
+            page.get_by_role("button", name="Add Dal").click()
+            search.fill("missing")
+            expect(page.get_by_text("No dishes match your search.")).to_be_visible()
+            page.get_by_role("button", name="Clear search").click()
+            expect(page.get_by_role("article")).to_have_count(2)
+            expect(page.get_by_role("link", name="Cart, 1 meals")).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.goto("http://localhost:4173/orders?placed=unknown")
             expect(page.get_by_text("Order #ABC12345 · Placed", exact=False)).to_be_visible()
             expect(page.get_by_text("Order received", exact=True)).to_have_count(0)
