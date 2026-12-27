@@ -72,6 +72,9 @@ BEGIN
   END IF;
 END $$;
 SET CONSTRAINTS ALL IMMEDIATE;
+INSERT INTO inventory_entries(id,actor,day,kind,label,unit,milli,cents,note)
+VALUES(gen_random_uuid(),md_actor(),current_date,'purchase','Rice','kg',1000,250,'fixture');
+INSERT INTO kitchen_events(day_id,actor,action) SELECT id,md_actor(),'delivered' FROM order_days WHERE status='delivered';
 INSERT INTO order_exports(action) VALUES ('report');
 DO $$
 BEGIN
@@ -82,6 +85,10 @@ SET LOCAL md.actor = '00000000-0000-0000-0000-000000000001';
 SET LOCAL md.email = 'one@example.test';
 DO $$
 BEGIN
+  IF EXISTS (SELECT FROM inventory_live) OR EXISTS (SELECT FROM kitchen_events)
+     OR has_table_privilege(current_user,'inventory_entries','UPDATE') THEN
+    RAISE EXCEPTION 'Kitchen history or inventory exposed';
+  END IF;
   IF EXISTS (SELECT FROM order_audit) OR EXISTS (SELECT FROM order_exports) OR EXISTS (SELECT FROM invoices) THEN RAISE EXCEPTION 'Another customer invoice visible'; END IF;
 END $$;
 ROLLBACK;

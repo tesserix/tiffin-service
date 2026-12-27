@@ -1,7 +1,9 @@
 "use client";
+import { useRef } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Gift, MapPin, MessageCircle, ReceiptText, ShoppingBag, Utensils } from "lucide-react";
+import { QrCode, X, Gift, MapPin, MessageCircle, ReceiptText, ShoppingBag, Utensils } from "lucide-react";
 import { NotificationBell } from "./Notifications";
 import { useCart } from "@/lib/cart";
 import { Logo } from "./Logo";
@@ -15,6 +17,34 @@ const links = [
   { href: "/chat", label: "Chat", icon: MessageCircle },
 ];
 
+const invite = "https://chat.whatsapp.com/JqrrcBezeERE9EOUuLaQZN?mode=gi_t";
+
+function WhatsAppGroup() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  return (
+    <aside aria-label="Mother’s Den menu group" className="border-b border-emerald-100 bg-emerald-50 text-emerald-950">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-5 px-2 text-sm">
+        <span className="hidden sm:inline">Get weekly menus from Mother’s Den</span>
+        <a href={invite} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 font-semibold underline underline-offset-4">
+          <MessageCircle size={17} aria-hidden />Join WhatsApp group
+        </a>
+        <button type="button" onClick={() => dialog.current?.showModal()} className="inline-flex min-h-11 items-center gap-1 font-medium">
+          <QrCode size={17} aria-hidden />Show QR code
+        </button>
+      </div>
+      <dialog ref={dialog} aria-labelledby="menu-group-title" className="m-auto max-h-[90dvh] w-[min(92vw,22rem)] rounded-2xl bg-white p-5 text-center text-ink backdrop:bg-black/50">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="menu-group-title" className="font-semibold">Mother’s Den menu group</h2>
+          <button aria-label="Close QR code" className="rounded-lg p-2 hover:bg-cream" onClick={() => dialog.current?.close()}><X size={20} /></button>
+        </div>
+        <Image unoptimized src="/mothers-den-whatsapp.png" width={221} height={294} className="mx-auto my-3 rounded-xl" alt="Scan to join Mother’s Den Menu Groups on WhatsApp" />
+        <p className="mb-4 text-sm text-muted">Scan with your phone or open the invitation below. Group members may see your phone number.</p>
+        <a className="block rounded-lg bg-emerald-800 p-3 font-semibold text-white" href={invite} target="_blank" rel="noopener noreferrer">Open WhatsApp</a>
+      </dialog>
+    </aside>
+  );
+}
+
 export function Header() {
   const { user, address, ready } = useSession();
   const cart = useCart();
@@ -22,6 +52,7 @@ export function Header() {
   const meals = Object.values(cart).reduce((n, d) => n + Object.values(d).reduce((a, b) => a + b, 0), 0);
   if (path.startsWith("/admin") || path === "/login") return null;
   return (
+    <>
     <header className="sticky top-0 z-30 border-b border-line bg-white/95 backdrop-blur">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-1 px-2 py-2 sm:gap-x-3 sm:px-6">
         <Link href="/" aria-label="Mother's Den Tiffin Service home" className="mr-auto flex">
@@ -51,5 +82,7 @@ export function Header() {
           <Link href="/login" className="rounded-full px-2 py-3 text-sm font-semibold text-brand hover:bg-brand-soft">Sign in</Link>)}
       </div>
     </header>
+    <WhatsAppGroup />
+    </>
   );
 }
