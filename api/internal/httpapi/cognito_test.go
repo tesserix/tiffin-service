@@ -228,6 +228,7 @@ func TestPortalSessionLifetime(t *testing.T) {
 	s := &Server{Deps: Deps{Signer: signer}}
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("GET", "/api/v1/auth/callback", nil)
 	s.startPortalSession(c, "fixture", "customer@example.test", "", "/")
 	cookies := w.Result().Cookies()
 	if len(cookies) != 1 || cookies[0].Name != sessionKey {
