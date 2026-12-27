@@ -24,7 +24,14 @@ func TestOrderBurst(t *testing.T) {
 	if os.Getenv("ORDER_LOAD") != "isolated" {
 		t.Skip("hosted isolated load job only")
 	}
-	const users = 1000
+	for _, users := range []int{50, 100, 1000} {
+		t.Run(fmt.Sprint(users), func(t *testing.T) {
+			runOrderBurst(t, users)
+		})
+	}
+}
+
+func runOrderBurst(t *testing.T, users int) {
 	a := newApp(t, true)
 	owner := a.login("samyak.rout@gmail.com")
 	item := a.liveItem(owner, map[string]any{"name": "Rice", "kind": "item", "price_cents": 450, "active": true})
@@ -74,6 +81,11 @@ func TestOrderBurst(t *testing.T) {
 	if len(unique) != users || len(queue["cards"].([]any)) != users {
 		t.Fatal("order or queue count mismatch")
 	}
+	queueTime := time.Since(start)
 	sort.Slice(elapsed, func(i, j int) bool { return elapsed[i] < elapsed[j] })
-	t.Logf("1000 checkouts + 100 retries: total=%s p50=%s p95=%s p99=%s queue=%s", total, elapsed[499], elapsed[949], elapsed[989], time.Since(start))
+	percentile := func(p int) time.Duration {
+		return elapsed[(users*p+99)/100-1]
+	}
+	t.Logf("%d checkouts + %d retries: total=%s p50=%s p95=%s p99=%s queue=%s",
+		users, (users+9)/10, total, percentile(50), percentile(95), percentile(99), queueTime)
 }

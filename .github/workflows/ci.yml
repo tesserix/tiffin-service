@@ -70,7 +70,7 @@ jobs:
         env:
           ISOLATION_DATABASE_URL: postgres://mothersden_app:fixture@localhost:5432/mothersden?sslmode=disable&pool_max_conns=1
         run: go test -race -tags productiondb ./internal/db
-      - name: Measure 1000 synthetic checkouts on disposable PostgreSQL
+      - name: Measure 50, 100 and 1000 synthetic checkouts on disposable PostgreSQL
         run: ORDER_LOAD=isolated go test -timeout 3m -v -count=1 -run ^TestOrderBurst$ ./internal/httpapi
       - run: INVOICE_FIXTURE="$RUNNER_TEMP/invoice.pdf" go test -count=1 -race ./...
       - name: Verify rendered invoice and reconciled totals
