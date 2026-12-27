@@ -42,6 +42,7 @@ func (s *Server) publicConfig(c *gin.Context) {
 		return
 	}
 	today, _ := cfg.Today(s.Now())
+	c.Header("Cache-Control", "public, max-age=0, s-maxage=5")
 	c.JSON(http.StatusOK, gin.H{
 		"timezone": cfg.Timezone, "today": today, "schedule": cfg.Schedule, "paused": cfg.PauseOrders,
 		"delivery_bands": cfg.Bands, "cancellation_tiers": cfg.Tiers, "free_lead_minutes": cfg.FreeLeadMinutes,
@@ -81,6 +82,7 @@ func (s *Server) customerMenu(c *gin.Context) {
 		rule, _ := cfg.Rule(d.Date)
 		out = append(out, openDay{Day: d, Status: status[d.Date], DeliveryStart: rule.DeliveryStart, DeliveryEnd: rule.DeliveryEnd})
 	}
+	c.Header("Cache-Control", "public, max-age=0, s-maxage=3")
 	c.JSON(http.StatusOK, gin.H{"days": out})
 }
 

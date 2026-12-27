@@ -542,7 +542,7 @@ func (s *Service) list(ctx context.Context, userID, onlyOrder string) ([]Order, 
 		return out, nil
 	}
 	drows, err := s.pool.Query(ctx, `select order_id::text, id, day::text, deliver_at, coalesce(deliver_until, deliver_at), status, items_cents, delivery_fee_cents, total_cents, cancel_fee_cents, p.payment_reference,p.collect_cents,address_text
- from order_days join day_collections p on p.day_id=order_days.id where order_id::text = any($1) order by day, created_at`, ids)
+ from order_days join day_collections p on p.day_id=order_days.id where order_id = any($1::text[]::uuid[]) order by day, created_at`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("list days: %w", err)
 	}
@@ -570,7 +570,7 @@ func (s *Service) list(ctx context.Context, userID, onlyOrder string) ([]Order, 
 	if len(dayIDs) > 0 {
 		lrows, err := s.pool.Query(ctx, `select l.order_day_id::text, l.item_id::text, l.name, l.unit_price_cents, l.qty,
 			exists(select 1 from reviews r where r.order_day_id = l.order_day_id and r.item_id = l.item_id)
-			from order_lines l where l.order_day_id::text = any($1) order by l.name`, dayIDs)
+			from order_lines l where l.order_day_id = any($1::text[]::uuid[]) order by l.name`, dayIDs)
 		if err != nil {
 			return nil, fmt.Errorf("list lines: %w", err)
 		}
@@ -590,7 +590,7 @@ func (s *Service) list(ctx context.Context, userID, onlyOrder string) ([]Order, 
 	}
 	rewards := map[string][]loyalty.Redeemed{}
 	if len(dayIDs) > 0 {
-		rrows, err := s.pool.Query(ctx, `select order_day_id::text, reward_id::text, name, points_cost, qty from order_rewards where order_day_id::text = any($1) order by name`, dayIDs)
+		rrows, err := s.pool.Query(ctx, `select order_day_id::text, reward_id::text, name, points_cost, qty from order_rewards where order_day_id = any($1::text[]::uuid[]) order by name`, dayIDs)
 		if err != nil {
 			return nil, fmt.Errorf("list rewards: %w", err)
 		}

@@ -107,15 +107,28 @@ func NewService(pool *pgxpool.Pool, now func() time.Time) *Service {
 	return &Service{pool: pool, now: now}
 }
 
-// ForDays reports the status of each day using one query for overrides and one for meals already booked.
+// ForDays counts bookings only for days with a capacity limit.
 func (s *Service) ForDays(ctx context.Context, q Queryer, c settings.Config, days []string) (map[string]Status, error) {
 	ov, err := Overrides(ctx, q, days)
 	if err != nil {
 		return nil, err
 	}
-	used, err := Booked(ctx, q, days)
-	if err != nil {
-		return nil, err
+	var capped []string
+	for _, day := range days {
+		limit := c.MaxMealsPerDay
+		if o := ov[day]; o != nil && o.MaxMeals != nil {
+			limit = *o.MaxMeals
+		}
+		if limit > 0 {
+			capped = append(capped, day)
+		}
+	}
+	var used map[string]int
+	if len(capped) > 0 {
+		used, err = Booked(ctx, q, capped)
+		if err != nil {
+			return nil, err
+		}
 	}
 	out := make(map[string]Status, len(days))
 	for _, d := range days {

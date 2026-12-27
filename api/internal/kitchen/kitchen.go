@@ -111,7 +111,7 @@ func (s *Service) Queue(ctx context.Context, day string) ([]Card, error) {
 		ids[i] = c.ID
 		idx[c.ID] = i
 	}
-	lrows, err := s.pool.Query(ctx, `select order_day_id::text, id, name, qty from kitchen_lines where order_day_id::text = any($1) order by name`, ids)
+	lrows, err := s.pool.Query(ctx, `select order_day_id::text, id, name, qty from kitchen_lines where order_day_id = any($1::text[]::uuid[]) order by name`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("load queue lines: %w", err)
 	}
@@ -128,7 +128,7 @@ func (s *Service) Queue(ctx context.Context, day string) ([]Card, error) {
 		return nil, err
 	}
 	events, err := s.pool.Query(ctx, `select day_id::text,coalesce(line_id::text,''),actor,u.name,action,e.created_at
-		from kitchen_events e join users u on u.id=e.actor where day_id::text=any($1) order by seq desc`, ids)
+		from kitchen_events e join users u on u.id=e.actor where day_id = any($1::text[]::uuid[]) order by seq desc`, ids)
 	if err != nil {
 		return nil, err
 	}
