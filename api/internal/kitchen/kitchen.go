@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/tesserix/tiffin-service/api/internal/db"
 	"github.com/tesserix/tiffin-service/api/internal/loyalty"
 	"github.com/tesserix/tiffin-service/api/internal/pii"
 	"github.com/tesserix/tiffin-service/api/internal/settings"
@@ -200,6 +201,13 @@ func (s *Service) AdvanceBy(ctx context.Context, dayID, to, verifier, actor stri
 				return err
 			}
 		}
+		if to == "delivered" && db.WorkerScoped(ctx) {
+			var assigned bool
+			err := tx.QueryRow(ctx, `select exists(select from kitchen_events where day_id=$1 and actor=$2 and action='out_for_delivery')`, dayID, actor).Scan(&assigned)
+			if err != nil || !assigned {
+				return ErrBadTransition
+			}
+		}
 		if to == "delivered" && method == "payid" {
 			if verifier == "" {
 				return fmt.Errorf("%w: verify the PayID receipt before marking delivered", ErrBadTransition)
@@ -220,8 +228,8 @@ func (s *Service) AdvanceBy(ctx context.Context, dayID, to, verifier, actor stri
 
 // areaOf keeps only "suburb postcode" from "street, suburb postcode".
 func areaOf(address string) string {
-	if _, area, ok := strings.Cut(address, ", "); ok {
-		return area
+	if i := strings.LastIndex(address, ", "); i >= 0 {
+		return address[i+2:]
 	}
 	return ""
 }
@@ -235,8 +243,27 @@ type Contact struct {
 
 // Contact returns a delivery's full contact details and records who looked.
 func (s *Service) Contact(ctx context.Context, adminID, dayID string) (Contact, error) {
+	return s.AssignedContact(ctx, adminID, dayID, true, false, false)
+}
+
+var ErrNotAssigned = errors.New("not assigned")
+
+func (s *Service) AssignedContact(ctx context.Context, adminID, dayID string, owner, chef, driver bool) (Contact, error) {
 	var c Contact
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if !owner {
+			var assigned, delivering bool
+			err := tx.QueryRow(ctx, `with latest as (
+				select distinct on (line_id) actor,action from kitchen_events
+				where day_id::text=$1 and line_id is not null order by line_id,seq desc)
+				select exists(select from latest where actor=$2 and action='claim') and d.status='preparing',
+					exists(select from kitchen_events where day_id=d.id and actor=$2 and action='out_for_delivery') and d.status='out_for_delivery'
+				from order_days d where d.id::text=$1 for share of d`, dayID, adminID).Scan(&assigned, &delivering)
+			if err != nil || !(chef && assigned || driver && delivering) {
+				return ErrNotAssigned
+			}
+			driver = driver && delivering
+		}
 		err := tx.QueryRow(ctx, `select u.name, d.phone, d.address_text, d.instructions from order_days d
 			join orders o on o.id = d.order_id join users u on u.id = o.user_id where d.id::text = $1`, dayID).
 			Scan(&c.Name, &c.Phone, &c.Address, &c.Instructions)
@@ -251,5 +278,8 @@ func (s *Service) Contact(ctx context.Context, adminID, dayID string) (Contact, 
 		}
 		return nil
 	})
+	if !owner && !driver {
+		c.Name, c.Phone, c.Instructions = "", "", ""
+	}
 	return c, err
 }

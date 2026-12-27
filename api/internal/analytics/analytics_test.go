@@ -33,7 +33,7 @@ func TestOverviewCustomerAuditAndReviews(t *testing.T) {
 	}
 	place := func(email string, item menu.Item, dates ...string) orders.Order {
 		u, _ := c.Upsert(ctx, email, email)
-		_, _ = c.UpdateProfile(ctx, u.ID, email, "0400")
+		_, _ = c.UpdateProfile(ctx, u.ID, email, "0400555123")
 		_, _ = c.SetAddress(ctx, u.ID, customers.AddressInput{Line1: "1", Suburb: "X", Postcode: "3121"})
 		req := orders.CreateReq{PaymentMethod: "cod"}
 		for _, d := range dates {

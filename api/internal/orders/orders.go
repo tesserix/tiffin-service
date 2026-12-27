@@ -17,6 +17,7 @@ import (
 
 	"github.com/tesserix/tiffin-service/api/internal/availability"
 	"github.com/tesserix/tiffin-service/api/internal/billing"
+	"github.com/tesserix/tiffin-service/api/internal/customers"
 	"github.com/tesserix/tiffin-service/api/internal/loyalty"
 	"github.com/tesserix/tiffin-service/api/internal/settings"
 )
@@ -84,6 +85,7 @@ type Line struct {
 }
 
 type Day struct {
+	Address           string             `json:"address"`
 	PaymentReference  string             `json:"payment_reference"`
 	CollectCents      int                `json:"collect_cents"`
 	ID                string             `json:"id"`
@@ -161,7 +163,7 @@ type profile struct {
 
 func (s *Service) loadProfile(ctx context.Context, q queryer, userID string, lock bool) (profile, error) {
 	sql := `select u.phone, a.line1 || ', ' || a.suburb || ' ' || a.postcode, a.instructions, a.distance_km, a.lat, a.lng, u.owed_cents
-		from users u join addresses a on a.user_id = u.id where u.id = $1`
+		from users u join addresses a on a.user_id = u.id where u.id = $1 and btrim(a.line1)<>'' and btrim(a.suburb)<>'' and a.postcode ~ '^[0-9]{4}$'`
 	if lock {
 		sql += ` for update of u`
 	}
@@ -173,7 +175,7 @@ func (s *Service) loadProfile(ctx context.Context, q queryer, userID string, loc
 	if err != nil {
 		return profile{}, fmt.Errorf("load profile: %w", err)
 	}
-	if p.phone == "" {
+	if !customers.ValidPhone(p.phone) {
 		return profile{}, ErrProfileIncomplete
 	}
 	return p, nil
@@ -539,7 +541,7 @@ func (s *Service) list(ctx context.Context, userID, onlyOrder string) ([]Order, 
 	if len(ids) == 0 {
 		return out, nil
 	}
-	drows, err := s.pool.Query(ctx, `select order_id::text, id, day::text, deliver_at, coalesce(deliver_until, deliver_at), status, items_cents, delivery_fee_cents, total_cents, cancel_fee_cents, p.payment_reference,p.collect_cents
+	drows, err := s.pool.Query(ctx, `select order_id::text, id, day::text, deliver_at, coalesce(deliver_until, deliver_at), status, items_cents, delivery_fee_cents, total_cents, cancel_fee_cents, p.payment_reference,p.collect_cents,address_text
  from order_days join day_collections p on p.day_id=order_days.id where order_id::text = any($1) order by day, created_at`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("list days: %w", err)
@@ -553,7 +555,7 @@ func (s *Service) list(ctx context.Context, userID, onlyOrder string) ([]Order, 
 	for drows.Next() {
 		var oid string
 		var d Day
-		if err := drows.Scan(&oid, &d.ID, &d.Date, &d.DeliverAt, &d.DeliverUntil, &d.Status, &d.ItemsCents, &d.DeliveryFeeCents, &d.TotalCents, &d.CancelFeeCents, &d.PaymentReference, &d.CollectCents); err != nil {
+		if err := drows.Scan(&oid, &d.ID, &d.Date, &d.DeliverAt, &d.DeliverUntil, &d.Status, &d.ItemsCents, &d.DeliveryFeeCents, &d.TotalCents, &d.CancelFeeCents, &d.PaymentReference, &d.CollectCents, &d.Address); err != nil {
 			drows.Close()
 			return nil, fmt.Errorf("scan day: %w", err)
 		}

@@ -6,8 +6,9 @@ import { Collection, advanceOrder } from "@/components/Payment";
 import { useOrderUpdates } from "@/lib/useOrderUpdates";
 import { api } from "@/lib/api";
 import { addDays, longDay, money, statusLabel } from "@/lib/format";
+import { useContact } from "@/lib/useContact";
 import { useLoad } from "@/lib/useLoad";
-import type { Card as KCard, DayContact } from "@/lib/types";
+import type { Card as KCard } from "@/lib/types";
 import { useSession } from "@/components/session";
 import { Button, Card, Chip, ErrorNote, Loading, statusTone } from "@/components/ui";
 
@@ -32,11 +33,12 @@ function Kitchen({ initial }: { initial: string | null }) {
   const [date, setDate] = useState<string | null>(null);
   const day = date ?? initial ?? config?.today ?? "";
   const [actionError, setActionError] = useState<string | null>(null);
-  const [revealed, setRevealed] = useState<Record<string, DayContact>>({});
   const queue = useLoad(() => api<{ date: string; cards: KCard[] }>(`/admin/queue?date=${day}`), day);
+  const { revealed, open, hide } = useContact(queue.error ? "" : day + user?.id);
   const { reload: reloadQ } = queue;
   const connected = useOrderUpdates("staff", !!day, reloadQ);
   const work = async (card: KCard, line: string, action: string) => {
+    hide();
     setBusy(true);
     setActionError(null);
     try {
@@ -51,6 +53,7 @@ function Kitchen({ initial }: { initial: string | null }) {
   if (!config) return <Loading />;
 
   const advance = async (card: KCard, to: string) => {
+    hide();
     setBusy(true);
     setActionError(null);
     try {
@@ -63,8 +66,7 @@ function Kitchen({ initial }: { initial: string | null }) {
   const reveal = async (id: string) => {
     setActionError(null);
     try {
-      const c = await api<DayContact>(`/admin/queue/${id}/contact`, { body: {} });
-      setRevealed((r) => ({ ...r, [id]: c }));
+      await open(id);
     } catch (e) {
       setActionError((e as Error).message);
     }
@@ -95,7 +97,7 @@ function Kitchen({ initial }: { initial: string | null }) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Kitchen</h1>
-        <Link className="font-semibold underline" href="/admin/manual">Add order manually</Link>
+        {user?.is_admin && <Link className="font-semibold underline" href="/admin/manual">Add order manually</Link>}
         <div className="flex items-center gap-2">
           <Button size="sm" variant="ghost" aria-label="Previous day" onClick={() => setDate(addDays(day, -1))}>←</Button>
           <input type="date" value={day} onChange={(e) => e.target.value && setDate(e.target.value)} className="rounded-md border border-line bg-white px-3 py-1.5" aria-label="Day" />
@@ -119,20 +121,25 @@ function Kitchen({ initial }: { initial: string | null }) {
           {remaining.size ? (
             <ul className="mt-2 space-y-1">{[...remaining].map(([name, qty]) => <li key={name} className="flex justify-between"><span>{name}</span><strong className="tabular-nums">{qty}</strong></li>)}</ul>
           ) : <p className="mt-2 text-sm text-muted">Nothing to cook for this day.</p>}
-          <p className="mt-4 border-t border-brand/20 pt-3 text-sm text-muted">{live.length} deliveries · {money(pending("cod"))} cash · {money(pending("payid"))} PayID to collect</p>
+          <p className="mt-4 border-t border-brand/20 pt-3 text-sm text-muted">{live.length} deliveries{user?.is_admin && <> · {money(pending("cod"))} cash · {money(pending("payid"))} PayID to collect</>}</p>
         </Card>
 
         <div className="space-y-3">
           {!queue.data && <Loading />}
           {queue.data && live.length === 0 && <Card className="text-muted">No orders for this day.</Card>}
           {live.length > 0 && visible.length === 0 && <Card>No matching orders. Try another filter.</Card>}
-          {visible.map((c) => (
+          {visible.map((c) => {
+            const access = user?.is_admin || (c.status === "preparing" && c.lines?.some(line => {
+              const last = c.history?.find(e => e.line === line.id);
+              return last?.action === "claim" && last.actor === user?.id;
+            }));
+            return (
             <Card key={c.id}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <p className="text-xs font-semibold text-brand">#{c.order_id.slice(0, 8).toUpperCase()} · {new Date(c.deliver_at).toLocaleTimeString("en-AU", { timeZone: config.timezone, hour: "numeric", minute: "2-digit" })} · {c.area}</p>
                   <h3 className="text-lg font-semibold">{c.customer_name || "Customer"}</h3>
-                  <p className="text-sm text-muted">{revealed[c.id] ? <a className="underline" href={`tel:${revealed[c.id].phone}`}>{revealed[c.id].phone}</a> : c.phone_masked} · {c.distance_km.toFixed(1)} km</p>
+                  <p className="text-sm text-muted">{user?.is_admin && revealed[c.id] ? <a className="underline" href={`tel:${revealed[c.id].phone}`}>{revealed[c.id].phone}</a> : c.phone_masked} · {c.distance_km.toFixed(1)} km</p>
                 </div>
                 <Chip tone={statusTone(c.status)}>{statusLabel[c.status]}</Chip>
               </div>
@@ -160,21 +167,22 @@ function Kitchen({ initial }: { initial: string | null }) {
                   {new Date(e.at).toLocaleString("en-AU", { timeZone: config.timezone })} · {e.chef || "Staff"} ({e.actor.slice(0, 8)}) · {statusLabel[e.action] ?? e.action} {c.lines?.find(l => l.id === e.line)?.name}
                 </p>)}
               </details>
-              {revealed[c.id] ? (
+              {access && revealed[c.id] ? (
                 <div className="mt-2 text-sm">
-                  <p>{revealed[c.id].address}</p>
+                  <p className="font-semibold">{revealed[c.id].address}</p>
+                  <button type="button" className="text-sm underline" onClick={hide}>Hide address</button>
                   {revealed[c.id].instructions && <p className="mt-1 rounded-lg bg-cream px-2.5 py-1.5 text-muted">Note: {revealed[c.id].instructions}</p>}
                 </div>
               ) : (
                 <p className="mt-2 flex flex-wrap items-center gap-2 text-sm"><span>{c.area}</span>{c.has_notes && <Chip>Has delivery notes</Chip>}
-                  <button type="button" onClick={() => reveal(c.id)} className="font-semibold underline">Show contact &amp; address</button></p>
+                  {access ? <button type="button" onClick={() => reveal(c.id)} className="font-semibold underline">{user?.is_admin ? "Show contact & address" : "Show delivery address"}</button> : cooking(c) && "Claim an item to see the address."}</p>
               )}
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
-                <span className="text-sm"><Collection card={c} /></span>
-                {next[c.status] && !["accepted", "preparing"].includes(c.status) && <Button disabled={busy} size="sm" onClick={() => advance(c, next[c.status])}>{verb[next[c.status]]}</Button>}
+                <span className="text-sm">{user?.is_admin && <Collection card={c} />}</span>
+                {next[c.status] && (c.status === "placed" || user?.is_admin && ["ready", "out_for_delivery"].includes(c.status)) && <Button disabled={busy} size="sm" onClick={() => advance(c, next[c.status])}>{verb[next[c.status]]}</Button>}
               </div>
             </Card>
-          ))}
+          ); })}
           {cancelled.length > 0 && (
             <details className="rounded-lg border border-line px-4 py-3 text-sm text-muted">
               <summary className="cursor-pointer">{cancelled.length} cancelled</summary>

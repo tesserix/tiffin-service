@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -26,6 +27,7 @@ type User struct {
 	Name       string `json:"name"`
 	Phone      string `json:"phone"`
 	OwedCents  int    `json:"owed_cents"`
+	IsDriver   bool   `json:"is_driver"`
 	IsChef     bool   `json:"is_chef"`
 	IsAdmin    bool   `json:"is_admin"`
 	HasAddress bool   `json:"has_address"`
@@ -81,8 +83,8 @@ func (s *Service) Get(ctx context.Context, id string) (User, error) {
 	var u User
 	err := s.pool.QueryRow(ctx, `select u.id, u.email, u.name, u.phone, u.owed_cents,
 		exists(select 1 from admin_emails a where a.email = u.email),
-		exists(select 1 from chef_emails c where c.email=u.email),exists(select 1 from addresses d where d.user_id = u.id)
-		from users u where u.id = $1`, id).Scan(&u.ID, &u.Email, &u.Name, &u.Phone, &u.OwedCents, &u.IsAdmin, &u.IsChef, &u.HasAddress)
+		exists(select 1 from chef_emails c where c.email=u.email),exists(select from driver_emails where email=u.email),exists(select 1 from addresses d where d.user_id = u.id)
+		from users u where u.id = $1`, id).Scan(&u.ID, &u.Email, &u.Name, &u.Phone, &u.OwedCents, &u.IsAdmin, &u.IsChef, &u.IsDriver, &u.HasAddress)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
@@ -92,7 +94,16 @@ func (s *Service) Get(ctx context.Context, id string) (User, error) {
 	return u, nil
 }
 
+var auPhone = regexp.MustCompile(`^(0|\+61)[23478][0-9]{8}$`)
+
+func ValidPhone(phone string) bool {
+	return auPhone.MatchString(strings.NewReplacer(" ", "", "-", "", "(", "", ")", "").Replace(phone))
+}
+
 func (s *Service) UpdateProfile(ctx context.Context, id, name, phone string) (User, error) {
+	if !ValidPhone(phone) {
+		return User{}, fmt.Errorf("%w: enter an Australian contact number including area code", ErrInvalid)
+	}
 	if _, err := s.pool.Exec(ctx, `update users set name = $2, phone = $3 where id = $1`, id, strings.TrimSpace(name), strings.TrimSpace(phone)); err != nil {
 		return User{}, fmt.Errorf("update profile: %w", err)
 	}
@@ -101,7 +112,7 @@ func (s *Service) UpdateProfile(ctx context.Context, id, name, phone string) (Us
 
 func (s *Service) SetAddress(ctx context.Context, userID string, in AddressInput) (Address, error) {
 	line1, suburb, postcode := strings.TrimSpace(in.Line1), strings.TrimSpace(in.Suburb), strings.TrimSpace(in.Postcode)
-	if line1 == "" || suburb == "" || postcode == "" {
+	if line1 == "" || suburb == "" || len(postcode) != 4 || strings.ContainsAny(suburb, ",\r\n") || strings.ContainsAny(line1, "\r\n") {
 		return Address{}, fmt.Errorf("%w: street, suburb and postcode are required", ErrInvalid)
 	}
 	pt, err := s.geo.Locate(ctx, line1, suburb, postcode)

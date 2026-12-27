@@ -38,7 +38,7 @@ func (s *Server) orderSocket(c *gin.Context) {
 		c.Status(404)
 		return
 	}
-	if c.GetBool(ctxAdmin) {
+	if c.GetBool(ctxAdmin) || c.GetBool("chef") || c.GetBool("driver") {
 		s.issueTicket(c, "kitchen", "staff")
 		return
 	}

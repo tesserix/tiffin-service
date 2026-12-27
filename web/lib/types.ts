@@ -9,12 +9,13 @@ export type MenuDay = {
 export type User = {
   picture?: string;
   id: string; email: string; name: string; phone: string; owed_cents: number;
-  is_admin: boolean; is_chef: boolean; has_address: boolean;
+  is_admin: boolean; is_chef: boolean; is_driver?: boolean; has_address: boolean;
 };
 export type Address = { line1: string; suburb: string; postcode: string; instructions: string; distance_km: number };
 export type Line = { item_id: string; name: string; unit_price_cents: number; qty: number; reviewed: boolean };
 export type RewardLine = { reward_id: string; name: string; points_cost: number; qty: number };
 export type OrderDay = {
+  address?: string;
   collect_cents: number; payment_reference: string;
   id: string; date: string; deliver_at: string; deliver_until: string; status: string; items_cents: number;
   delivery_fee_cents: number; total_cents: number; cancel_fee_cents: number; lines: Line[];

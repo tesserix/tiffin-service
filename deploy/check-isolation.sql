@@ -91,4 +91,40 @@ BEGIN
   END IF;
   IF EXISTS (SELECT FROM order_audit) OR EXISTS (SELECT FROM order_exports) OR EXISTS (SELECT FROM invoices) THEN RAISE EXCEPTION 'Another customer invoice visible'; END IF;
 END $$;
+SET LOCAL md.scope = 'vendor';
+SET LOCAL md.actor = '00000000-0000-0000-0000-000000000003';
+SET LOCAL md.email = 'owner@example.test';
+DO $$
+BEGIN
+ IF set_team_member('one@example.test',false,true,true) IS NOT TRUE THEN
+    RAISE EXCEPTION 'owner failed to assign two roles';
+ END IF;
+ IF set_team_member('owner@example.test',false,false,false) THEN
+    RAISE EXCEPTION 'owner changed own access';
+ END IF;
+ IF (SELECT count(*) FROM team_members)<>2 THEN
+    RAISE EXCEPTION 'team list incorrect';
+ END IF;
+END $$;
+SET LOCAL md.scope = 'fulfilment';
+SET LOCAL md.actor = '00000000-0000-0000-0000-000000000001';
+SET LOCAL md.email = 'one@example.test';
+DO $$
+BEGIN
+ IF md_worker('chef') IS NOT TRUE OR md_worker('driver') IS NOT TRUE
+    OR EXISTS (SELECT FROM inventory_live) OR EXISTS(SELECT FROM team_members)
+    OR set_team_member('one@example.test',true,true,true)
+    OR NOT EXISTS(SELECT FROM kitchen_lines WHERE order_day_id='00000000-0000-0000-0000-000000000002') THEN
+    RAISE EXCEPTION 'worker scope incorrect';
+ END IF;
+ PERFORM id FROM users WHERE id='00000000-0000-0000-0000-000000000002' FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'driver cannot lock customer for points'; END IF;
+END $$;
+SET LOCAL md.scope = 'customer';
+DO $$
+BEGIN
+ IF md_worker('either') OR (SELECT count(*) FROM order_days)<>1 OR EXISTS(SELECT FROM kitchen_events) THEN
+   RAISE EXCEPTION 'customer portal inherited worker scope';
+ END IF;
+END $$;
 ROLLBACK;
