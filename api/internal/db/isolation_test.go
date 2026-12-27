@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/tesserix/tiffin-service/api/internal/chat"
 	"github.com/tesserix/tiffin-service/api/internal/customers"
 	"github.com/tesserix/tiffin-service/api/internal/db"
 	"github.com/tesserix/tiffin-service/api/internal/settings"
@@ -32,6 +33,27 @@ func TestIsolationOnReusedConnection(t *testing.T) {
 	a, b, owner := login("a@example.test"), login("b@example.test"), login("owner@example.test")
 	if !owner.IsAdmin || a.IsAdmin || b.IsAdmin || login(a.Email).ID != a.ID {
 		t.Fatal("incorrect membership or returning login")
+	}
+	chats := chat.NewService(pool)
+	var first string
+	for i, user := range []customers.User{a, b} {
+		request := db.WithActor(ctx, user.ID, user.Email, false)
+		thread, err := chats.ThreadFor(request, user.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			first = thread.ID
+		} else if _, err := chats.Messages(request, first, 0, 0); err != chat.ErrNotFound {
+			t.Fatalf("other customer's chat should be invisible: %v", err)
+		}
+		if _, _, err := chats.Send(request, thread.ID, user.ID, chat.Customer, "fixture1", "private"); err != nil {
+			t.Fatal(err)
+		}
+		feed, err := chats.Feed(request, user.ID, false)
+		if err != nil || feed.Position != i+1 || feed.Waiting != i+1 || len(feed.Events) != 1 {
+			t.Fatalf("incorrect queue counts or notifications for customer %d: %v", i, err)
+		}
 	}
 	for _, tc := range []struct {
 		user   customers.User

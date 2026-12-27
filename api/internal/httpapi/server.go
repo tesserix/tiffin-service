@@ -190,6 +190,7 @@ func (s *Server) accessLog() gin.HandlerFunc {
 
 func (s *Server) authn() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		c.Header("Cache-Control", "private, no-store")
 		token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
 		if s.CognitoID != "" {
 			if !samePortal(c) || (strings.HasPrefix(c.FullPath(), "/api/v1/admin/") && portal(c) != vendorHost) {
@@ -209,8 +210,10 @@ func (s *Server) authn() gin.HandlerFunc {
 			return
 		}
 		c.Set(ctxUser, claims)
-		vendor := portal(c) == vendorHost && strings.HasPrefix(c.FullPath(), "/api/v1/admin/")
-		c.Request = c.Request.WithContext(db.WithActor(c.Request.Context(), claims.Sub, claims.Email, vendor))
+		if s.CognitoID != "" {
+			vendor := portal(c) == vendorHost && strings.HasPrefix(c.FullPath(), "/api/v1/admin/")
+			c.Request = c.Request.WithContext(db.WithActor(c.Request.Context(), claims.Sub, claims.Email, vendor))
+		}
 		if s.CognitoID != "" && (strings.Contains(c.FullPath(), "/chat") || strings.HasSuffix(c.FullPath(), "/notifications")) {
 			if err := s.Chat.Expire(c.Request.Context(), s.Now()); err != nil {
 				s.fail(c, err)

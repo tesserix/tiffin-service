@@ -76,3 +76,26 @@ Settings. Follow the account-specific dashboard link, then use a restricted
 live key with read access to account details. Verification calls GET /v1/account
 and requires an exact account match before encrypted storage. Verify charges
 and payouts status. This does not activate checkout or create charges.
+
+## Customer isolation (009)
+
+The initial bootstrap creates the first eight migrations. Apply deploy/009.sql
+to mothersden as its table owner with psql -X after the identity-aware release.
+The script checks ownership, role grants and schema history before applying
+the policies in one transaction. Existing installations must never run bootstrap
+again. For first installs keep the approved vendor email list out of Git.
+
+The Lambda connects as mothersden_app. Each pool checkout sets the verified
+user ID, email and portal scope together. Unauthenticated requests clear all
+three. A verified login can upsert only its own email. Customer requests can
+read and update only their own records. Vendor access additionally requires
+the user ID and email to match an existing admin_emails entry. Table owners
+bypass RLS for maintenance and narrowly scoped triggers. Never use a table
+owner or BYPASSRLS role for the application. Keep the database network private.
+The application is trusted to supply the identity, so SQL must remain
+parameterized and callers must never be allowed to run arbitrary SQL.
+
+Test with the hosted ci job, which uses a disposable database and a single
+connection shared across multiple customer identities. Never run the fixture
+scripts against production. After deployment, run the hosted portal check
+and verify that unscoped reads as the application role return zero private rows.

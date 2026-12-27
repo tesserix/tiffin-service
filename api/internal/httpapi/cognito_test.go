@@ -84,6 +84,9 @@ func TestProductionPortalBoundaries(t *testing.T) {
 		if w.Code != tc.want {
 			t.Errorf("%s %s returned %d, want %d", tc.method, tc.path, w.Code, tc.want)
 		}
+		if tc.path == "/me" && w.Header().Get("Cache-Control") != "private, no-store" {
+			t.Fatal("personal responses must never be cached")
+		}
 	}
 }
 

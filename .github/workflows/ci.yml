@@ -45,7 +45,6 @@ jobs:
           cache-dependency-path: api/go.sum
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
-      - run: go test -race ./...
       - name: Check initial database isolation on disposable PostgreSQL
         env:
           PGUSER: tiffin
@@ -61,6 +60,7 @@ jobs:
         env:
           ISOLATION_DATABASE_URL: postgres://mothersden_app:fixture@localhost:5432/mothersden?sslmode=disable&pool_max_conns=1
         run: go test -race -tags productiondb ./internal/db
+      - run: go test -race ./...
       - run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/bootstrap" ./cmd/api
       - name: Package Lambda
         if: github.event_name == 'workflow_dispatch' && inputs.action == 'stage-api'
