@@ -6,6 +6,9 @@
     "dev": "node menu-assets/package.mjs && next dev",
     "build": "node menu-assets/package.mjs && next build",
     "start": "next start",
+    "format:check": "git diff --check $(git hash-object -t tree /dev/null) HEAD -- app components lib tests menu-assets/*.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check-types": "tsc --noEmit",
     "lint": "eslint"
   },
   "dependencies": {

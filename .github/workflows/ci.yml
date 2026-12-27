@@ -20,11 +20,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Shared quality gates from tesserix-workflows v2.4.0. Keep release
+  # packaging and tests that need our fixtures in this repository.
+  go:
+    uses: tesserix/tesserix-workflows/.github/workflows/go-ci.yml@90515f2165961323a12c4985d758870aee99a716
+    with:
+      working_directory: api
+      go_version: &go_version '1.27.5'
+      database_enabled: true
+      database_setup_script: scripts/ci-go-database.sh
+  nextjs:
+    uses: tesserix/tesserix-workflows/.github/workflows/nextjs-ci.yml@90515f2165961323a12c4985d758870aee99a716
+    with:
+      working_directory: web
+      package_manager: pnpm
+      pnpm_version: &pnpm_version '10.34.10'
+      node_version: &node_version '24.24.0'
+  expo:
+    uses: tesserix/tesserix-workflows/.github/workflows/expo-ci.yml@90515f2165961323a12c4985d758870aee99a716
+    with:
+      working_directory: mobile
+      install_directory: mobile
+      lockfile_path: mobile/pnpm-lock.yaml
+      package_manager: pnpm
+      pnpm_version: *pnpm_version
+      node_version: *node_version
+
   api:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
         env:
           POSTGRES_USER: tiffin
           POSTGRES_PASSWORD: tiffin
@@ -33,22 +59,24 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U tiffin" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
+      GOTOOLCHAIN: local
       TEST_DATABASE_URL: postgres://tiffin:tiffin@localhost:5432/tiffin?sslmode=disable
     defaults:
       run:
         working-directory: api
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: api/go.mod
+          go-version: *go_version
           cache-dependency-path: api/go.sum
-      - run: |
-          if [[ -n "$(gofmt -l .)" ]]; then
-            gofmt -d .
-            exit 1
-          fi
-      - run: go vet ./...
+      - name: Verify module, CI and container toolchains match
+        run: |
+          go version
+          version=$(go env GOVERSION)
+          grep -Fx "go ${version#go}" go.mod
+          grep -F "FROM golang:${version#go}-alpine@sha256:" Dockerfile
+          go mod tidy -diff
       - name: Check initial database isolation on disposable PostgreSQL
         env:
           PGUSER: tiffin
@@ -73,7 +101,7 @@ jobs:
         run: go test -race -tags productiondb ./internal/db
       - name: Measure 50, 100 and 1000 synthetic checkouts on disposable PostgreSQL
         run: ORDER_LOAD=isolated go test -timeout 3m -v -count=1 -run ^TestOrderBurst$ ./internal/httpapi
-      - run: INVOICE_FIXTURE="$RUNNER_TEMP/invoice.pdf" go test -count=1 -race ./...
+      - run: INVOICE_FIXTURE="$RUNNER_TEMP/invoice.pdf" go test -count=1 -race -run '^TestConcurrentCheckoutAndInvoice$' ./internal/orders
       - name: Verify rendered invoice and reconciled totals
         run: |
           sudo apt-get update -qq && sudo apt-get install -y poppler-utils
@@ -112,13 +140,13 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v5
         with:
-          version: 10.34.10
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+          version: *pnpm_version
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          node-version: 24.24.0
+          node-version: *node_version
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
@@ -126,11 +154,6 @@ jobs:
         run: |
           python3 -m pip install qrcode==8.2 pillow==12.2.0 zxing-cpp==2.3.0
           python3 ../scripts/render_invite.py
-      - run: pnpm exec tsc --noEmit
-      - run: pnpm lint
-      - run: pnpm build
-        env:
-          API_URL: http://localhost:8080
       - name: Verify static production export
         env:
           NEXT_PUBLIC_AUTH_MODE: cognito
@@ -158,7 +181,7 @@ jobs:
   infrastructure:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - run: pipx run cfn-lint -i W -t deploy/*.yml
       - name: Verify public cache allowlist and database connection budget
         shell: ruby {0}
@@ -177,7 +200,7 @@ jobs:
       - run: python3 scripts/check_delivery.py
 
   publish:
-    needs: [api, web, mobile, infrastructure]
+    needs: [go, nextjs, expo, api, web, mobile, infrastructure]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.action != 'verify'
     runs-on: ubuntu-latest
     permissions:
@@ -217,17 +240,15 @@ jobs:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v5
         with:
-          version: 10.34.10
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+          version: *pnpm_version
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          node-version: 24.24.0
+          node-version: *node_version
           cache: pnpm
           cache-dependency-path: mobile/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec tsc --noEmit
-      - run: node --experimental-strip-types --test tests/*.test.mjs
       - name: Bundle native iOS and Android screens
         run: pnpm exec expo export --platform ios --platform android --max-workers 2
