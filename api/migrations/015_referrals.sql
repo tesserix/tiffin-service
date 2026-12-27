@@ -45,8 +45,13 @@ REVOKE ALL ON FUNCTION capture_referral() FROM PUBLIC;
 CREATE TRIGGER referral_signup AFTER INSERT ON users FOR EACH ROW
   WHEN (NEW.signup_code IS NOT NULL) EXECUTE FUNCTION capture_referral();
 
--- Earn holds the friend's user lock. The conditional update is the claim,
--- and both awards commit with the delivery. No cross-customer write grants.
+-- The same schedule supplies the customer-facing tier labels and payout.
+CREATE FUNCTION referral_bonuses() RETURNS integer[] LANGUAGE sql IMMUTABLE AS $$
+  SELECT ARRAY[200,250,300]
+$$;
+
+-- Serialize competing deliveries for a friend. The second statement sees
+-- committed sibling deliveries even if this transaction had to wait.
 CREATE FUNCTION credit_referral() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path FROM CURRENT AS $$
 DECLARE
@@ -54,27 +59,29 @@ DECLARE
   food bigint;
   lifetime bigint;
   bonus integer;
+  policy jsonb;
 BEGIN
-  SELECT * INTO invite FROM referrals WHERE friend_id=NEW.user_id AND qualified_at IS NULL;
+  SELECT r.* INTO invite FROM referrals r JOIN orders o ON o.user_id=r.friend_id
+    WHERE o.id=NEW.order_id AND r.qualified_at IS NULL FOR UPDATE OF r;
   IF NOT FOUND THEN RETURN NEW; END IF;
 
-  SELECT sum(d.items_cents) INTO food
-    FROM order_days event JOIN orders o ON o.id=event.order_id
-    JOIN order_days d ON d.order_id=o.id AND d.status='delivered'
-    WHERE event.id=NEW.order_day_id AND event.status='delivered' AND o.user_id=NEW.user_id;
+  SELECT sum(items_cents) INTO food FROM order_days
+    WHERE order_id=NEW.order_id AND status='delivered';
   IF food IS NULL OR food<=3000 THEN RETURN NEW; END IF;
 
+  SELECT value->'loyalty' INTO policy FROM settings WHERE key='config';
+  IF NOT coalesce((policy->>'enabled')::boolean,true) THEN RETURN NEW; END IF;
   SELECT coalesce(sum(delta),0) INTO lifetime FROM points_ledger
     WHERE user_id=invite.inviter_id AND reason='earn';
   -- Use the configured tier thresholds at qualification, including when
   -- the kitchen has never saved settings and runs on the default tiers.
-  SELECT 200 + 50 * least(2,greatest(0,count(*)::int-1)) INTO bonus
+  SELECT (referral_bonuses())[least(3,greatest(1,count(*)::int))] INTO bonus
     FROM jsonb_array_elements(coalesce(
-      (SELECT value->'loyalty'->'tiers' FROM settings WHERE key='config'),
+      policy->'tiers',
       '[{"min_lifetime":0},{"min_lifetime":500},{"min_lifetime":1500}]'::jsonb)) tier
     WHERE (tier->>'min_lifetime')::bigint<=lifetime;
 
-  UPDATE referrals SET qualified_day_id=NEW.order_day_id, qualified_at=clock_timestamp(),
+  UPDATE referrals SET qualified_day_id=NEW.id, qualified_at=clock_timestamp(),
     food_cents=food, inviter_points=bonus WHERE id=invite.id AND qualified_at IS NULL;
   IF FOUND THEN
     INSERT INTO points_ledger(user_id,delta,reason,referral_id,note) VALUES
@@ -84,5 +91,5 @@ BEGIN
   RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION credit_referral() FROM PUBLIC;
-CREATE TRIGGER referral_earned AFTER INSERT ON points_ledger FOR EACH ROW
-  WHEN (NEW.reason='earn' AND NEW.order_day_id IS NOT NULL) EXECUTE FUNCTION credit_referral();
+CREATE TRIGGER referral_delivered AFTER UPDATE OF status ON order_days FOR EACH ROW
+  WHEN (OLD.status='out_for_delivery' AND NEW.status='delivered') EXECUTE FUNCTION credit_referral();

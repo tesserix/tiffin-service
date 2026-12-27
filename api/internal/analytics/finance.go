@@ -60,7 +60,7 @@ func (s *Service) Finance(ctx context.Context, from, to string, pointValueCents 
 		return Finance{}, fmt.Errorf("sum owed fees: %w", err)
 	}
 	err = s.pool.QueryRow(ctx, `select
-		coalesce(sum(delta) filter (where reason = 'earn' and created_at::date between $1::date and $2::date), 0)::int,
+		coalesce(sum(delta) filter (where reason in ('earn','referral') and created_at::date between $1::date and $2::date), 0)::int,
 		coalesce(-sum(delta) filter (where reason = 'redeem' and created_at::date between $1::date and $2::date), 0)::int,
 		coalesce(sum(delta) filter (where reason = 'refund' and created_at::date between $1::date and $2::date), 0)::int,
 		coalesce(sum(delta) filter (where reason = 'adjust' and created_at::date between $1::date and $2::date), 0)::int,

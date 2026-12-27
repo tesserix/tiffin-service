@@ -3,13 +3,13 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { money, pointsLabel, pointsValue } from "@/lib/format";
-import type { LoyaltySummary, Reward } from "@/lib/types";
+import type { LoyaltySummary, LoyaltyTier, Reward } from "@/lib/types";
 import { Button, Card, ErrorNote, Loading } from "@/components/ui";
 import { useSession } from "@/components/session";
 
 const reasonLabel: Record<string, string> = { earn: "Earned", redeem: "Redeemed", refund: "Refunded", adjust: "Adjustment", referral: "Referral" };
 
-function ReferralCard({ summary }: { summary: LoyaltySummary }) {
+function ReferralCard({ summary, tiers }: { summary: LoyaltySummary; tiers: LoyaltyTier[] }) {
   const [status, setStatus] = useState("");
   async function copyInvite() {
     const link = new URL("/login", window.location.origin);
@@ -26,7 +26,7 @@ function ReferralCard({ summary }: { summary: LoyaltySummary }) {
     <Card className="space-y-3 text-sm">
       <h2 className="font-semibold">Refer a friend</h2>
       <p>Share your code before your friend signs up. Once delivered food from one order exceeds A$30, they get 100 points and you earn a bonus based on your tier at that time. Delivery fees don’t count.</p>
-      <p className="text-muted">Bronze 200 · Silver 250 · Gold 300 points</p>
+      <p className="text-muted">{tiers.map((tier, i) => `${tier.name} ${summary.referral_bonuses[Math.min(i, summary.referral_bonuses.length - 1)]}`).join(" · ")} points</p>
       <div className="flex flex-wrap items-center gap-2">
         <code className="select-all font-semibold">{summary.loyalty_id}</code>
         <Button size="sm" variant="soft" onClick={copyInvite}>Copy invite link</Button>
@@ -40,7 +40,8 @@ function ReferralCard({ summary }: { summary: LoyaltySummary }) {
 
 export default function Rewards() {
   const { user, config, ready } = useSession();
-  const [sum, setSum] = useState<LoyaltySummary | null>(null);
+  const [loaded, setSum] = useState<LoyaltySummary | null>(null);
+  const sum = loaded?.user_id === user?.id ? loaded : null;
   const [rewards, setRewards] = useState<Reward[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -76,7 +77,7 @@ export default function Rewards() {
           ) : (
             <Card><p className="text-sm">Sign in to see your points and member ID.</p><Link href="/login?next=/rewards"><Button className="mt-3" size="sm">Sign in</Button></Link></Card>
           )}
-          {user && sum && config.loyalty.enabled && <ReferralCard key={sum.user_id} summary={sum} />}
+          {user && sum && config.loyalty.enabled && <ReferralCard key={sum.user_id} summary={sum} tiers={tiers} />}
           <Card>
             <h2 className="text-sm font-semibold">Tiers</h2>
             <table className="mt-2 w-full text-sm">

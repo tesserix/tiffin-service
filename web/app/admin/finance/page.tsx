@@ -50,7 +50,7 @@ export default function FinancePage() {
             </Card>
             <Card className="p-4"><h2 className="font-semibold">Points</h2>
               <dl className="mt-2 divide-y divide-line">
-                <Row label="Issued" value={pointsLabel(data.points_issued)} hint="Earned on delivered orders" />
+                <Row label="Issued" value={pointsLabel(data.points_issued)} hint="Delivered orders and referral bonuses" />
                 <Row label="Redeemed" value={pointsLabel(data.points_redeemed)} />
                 <Row label="Refunded" value={pointsLabel(data.points_refunded)} hint="Returned when an order was cancelled" />
                 <Row label="Adjusted by you" value={pointsLabel(data.points_adjusted)} />

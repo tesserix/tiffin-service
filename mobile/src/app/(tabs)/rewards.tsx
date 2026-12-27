@@ -6,9 +6,9 @@ import { api, API_URL } from "@/lib/api";
 import { money } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { color, font, radius } from "@/lib/theme";
-import type { LoyaltySummary, Reward } from "@/lib/types";
+import type { LoyaltySummary, LoyaltyTier, Reward } from "@/lib/types";
 
-function Referrals({ summary }: { summary: LoyaltySummary }) {
+function Referrals({ summary, tiers }: { summary: LoyaltySummary; tiers: LoyaltyTier[] }) {
   const code = summary.loyalty_id;
   async function shareInvite() {
     try {
@@ -21,7 +21,8 @@ function Referrals({ summary }: { summary: LoyaltySummary }) {
     <View style={s.card}>
       <Text style={s.name}>Refer a friend</Text>
       <Text style={s.sub}>Share your code before signup. When delivered food from one order exceeds A$30, your friend gets 100 points. Delivery fees don’t count.</Text>
-      <Text style={s.m}>Your tier at qualification earns Bronze 200 · Silver 250 · Gold 300 points</Text>
+      <Text style={s.m}>Your bonus depends on your tier when they qualify.</Text>
+      <Text style={s.m}>{tiers.map((tier, i) => `${tier.name} ${summary.referral_bonuses[Math.min(i, summary.referral_bonuses.length - 1)]}`).join(" · ")} points</Text>
       <Text selectable style={s.id}>{code}</Text>
       <Button label="Share invite" onPress={shareInvite} />
       <Text style={s.m}>{summary.pending_referrals} pending · {summary.completed_referrals} rewarded · {summary.referral_points} points earned</Text>
@@ -32,7 +33,8 @@ function Referrals({ summary }: { summary: LoyaltySummary }) {
 
 export default function Rewards() {
   const { user, config, ready } = useSession();
-  const [sum, setSum] = useState<LoyaltySummary | null>(null);
+  const [loaded, setSum] = useState<LoyaltySummary | null>(null);
+  const sum = loaded?.user_id === user?.id ? loaded : null;
   const [rewards, setRewards] = useState<Reward[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,7 +67,7 @@ export default function Rewards() {
             <View><Text style={s.k}>TIER</Text><Text style={s.v}>{sum.tier}</Text>{sum.next_tier ? <Text style={s.m}>{sum.points_to_next} pts to {sum.next_tier}</Text> : null}</View>
           </View>
         </View> : <Button label="Sign in to see your points" onPress={() => router.push("/account")} />}
-        {user && sum && config.loyalty.enabled && <Referrals summary={sum} />}
+        {user && sum && config.loyalty.enabled && <Referrals summary={sum} tiers={config.loyalty.tiers} />}
         <Text style={s.h}>Redeem for</Text>
         {rewards.map((r) => (
           <View key={r.id} style={s.item}>

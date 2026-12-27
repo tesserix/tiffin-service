@@ -40,7 +40,7 @@ export type PublicConfig = {
 export type Reward = { id: string; name: string; description: string; points_cost: number; photo_key: string; active: boolean };
 export type LedgerEntry = { delta: number; reason: string; note: string; at: string; referral_id?: string };
 export type LoyaltySummary = {
-  pending_referrals: number; completed_referrals: number; referral_points: number; welcome_pending: boolean;
+  referral_bonuses: number[]; pending_referrals: number; completed_referrals: number; referral_points: number; welcome_pending: boolean;
   user_id: string; loyalty_id: string; balance: number; lifetime: number; tier: string; next_tier: string;
   points_to_next: number; point_value_cents: number; recent: LedgerEntry[];
 };

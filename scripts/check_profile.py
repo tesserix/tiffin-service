@@ -178,7 +178,7 @@ def check(browser, staff, width, picture):
             page.route("**/api/v1/rewards", lambda r: r.fulfill(json={"rewards": []}))
             page.route("**/api/v1/me/loyalty", lambda r: r.fulfill(json=dict(
                 user_id="1", loyalty_id=code, balance=200, lifetime=0, tier="Bronze", point_value_cents=1,
-                pending_referrals=2, completed_referrals=1, referral_points=200, recent=[])))
+                pending_referrals=2, completed_referrals=1, referral_points=200, referral_bonuses=[200, 250, 300], recent=[])))
             page.goto("http://localhost:4173/rewards")
             expect(page.get_by_text("2 pending · 1 rewarded · 200 pts earned")).to_be_visible()
             page.get_by_role("button", name="Copy invite link").click()
