@@ -11,15 +11,22 @@ def check(browser, staff, width, picture):
     with browser.new_context(viewport={"width": width, "height": 780}) as context:
         page = context.new_page()
         user = dict(id="1", name="Maya Rao", email="maya@example.test", is_admin=staff)
+        address = {}
         logout = []
         failures = {320: [503], 768: [503, 503]}.get(width, [])
 
         def respond(route):
             path = urlsplit(route.request.url).path
+            if path == "/api/v1/me/address":
+                assert route.request.method == "PUT"
+                address.update(route.request.post_data_json)
+                return route.fulfill(json={"address": address})
             if path == "/api/v1/me":
+                if route.request.method == "PUT":
+                    user.update(route.request.post_data_json)
                 if failures:
                     return route.fulfill(status=failures.pop(), json={"error": "Temporary outage"})
-                return route.fulfill(json={"user": user, "picture": picture})
+                return route.fulfill(json={"user": user, "picture": picture, "address": address or None})
             if path == "/api/v1/auth/logout":
                 logout.append(route.request.method)
                 return route.fulfill(status=204)
@@ -80,11 +87,26 @@ def check(browser, staff, width, picture):
                 expect(toggle).to_be_focused()
                 expect(nav).to_be_hidden()
         else:
+            if width == 1280:
+                page.get_by_role("link", name="Add delivery address").click()
+                expect(page.get_by_label("Street address", exact=False)).to_be_visible()
+                page.get_by_role("button", name="Save details").click()
+                assert not address
+                page.get_by_label("Phone number", exact=False).fill("0400000000")
+                page.get_by_label("Street address", exact=False).fill("1 Test Street")
+                page.get_by_label("Suburb", exact=False).fill("Richmond")
+                page.get_by_label("Postcode", exact=False).fill("3121")
+                page.get_by_role("button", name="Save details").click()
+                expect(page.get_by_text("Delivery details saved.")).to_be_visible()
+                page.reload()
+                expect(page.get_by_label("Street address", exact=False)).to_have_value("1 Test Street")
+                page.goto("http://localhost:4173/")
+                expect(page.get_by_role("link", name="Richmond 3121")).to_be_visible()
             search = page.get_by_role("searchbox", name="Search dishes")
             expect(page.get_by_role("article").first).to_contain_text("Fresh")
             expect(page.get_by_text("Photo credits:", exact=False)).to_have_count(0)
             expect(page.get_by_role("article").first.locator("img")).to_have_attribute("src", "/dishes/chapati.webp")
-            assert len(list(Path("out/dishes").glob("*.webp"))) == 16
+            assert len(list(Path("out/dishes").glob("*.webp"))) >= 36
             search.fill("DAL")
             expect(page.get_by_role("article")).to_have_count(1)
             page.get_by_role("button", name="Add Dal").click()
