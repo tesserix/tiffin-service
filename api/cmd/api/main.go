@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"errors"
+	"encoding/base64"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -53,28 +53,40 @@ func run(log *slog.Logger) error {
 	defer stop()
 
 	appEnv, authMode := env("APP_ENV", "local"), env("AUTH_MODE", "dev")
-	if authMode != "dev" {
-		return errors.New("AUTH_MODE must be dev: Cognito sign-in is not wired yet")
-	}
-	if appEnv != "local" {
-		return fmt.Errorf("AUTH_MODE=dev is refused when APP_ENV=%q", appEnv)
+	local := appEnv == "local" && authMode == "dev" && os.Getenv("AWS_LAMBDA_FUNCTION_NAME") == ""
+	client := os.Getenv("COGNITO_CLIENT_ID")
+	origin := os.Getenv("ORIGIN_KEY")
+	dsn := env("DATABASE_URL", "postgres://tiffin:tiffin@localhost:55440/tiffin?sslmode=disable")
+	key := os.Getenv("SECRETS_KEY")
+	if !local {
+		if appEnv != "production" || authMode != "cognito" || client == "" || os.Getenv("PGHOST") == "" ||
+			os.Getenv("PGPASSWORD") == "" || len(key) != 32 || len(origin) < 32 || os.Getenv("SEED") == "true" {
+			return fmt.Errorf("invalid production environment or authentication configuration")
+		}
+		dsn = "dbname=mothersden user=mothersden_app sslmode=verify-full sslrootcert=/var/task/rds.pem pool_max_conns=2"
+		key = base64.StdEncoding.EncodeToString([]byte(key))
+	} else {
+		client = ""
+		origin = ""
 	}
 	gin.SetMode(gin.ReleaseMode)
 
-	pool, err := db.Connect(ctx, env("DATABASE_URL", "postgres://tiffin:tiffin@localhost:55440/tiffin?sslmode=disable"))
+	pool, err := db.Connect(ctx, dsn)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	if err := db.Migrate(ctx, pool); err != nil {
-		return err
+	if local {
+		if err := db.Migrate(ctx, pool); err != nil {
+			return err
+		}
 	}
 
 	signer, err := auth.NewSigner(os.Getenv("AUTH_SIGNING_KEY"), time.Now)
 	if err != nil {
 		return err
 	}
-	box, err := secrets.NewBox(os.Getenv("SECRETS_KEY"))
+	box, err := secrets.NewBox(key)
 	if err != nil {
 		return err
 	}
@@ -95,8 +107,10 @@ func run(log *slog.Logger) error {
 
 	st := settings.NewStore(pool)
 	cust := customers.NewService(pool, st, customers.DevGeocoder{})
-	if err := cust.EnsureAdmins(ctx, strings.Split(os.Getenv("ADMIN_EMAILS"), ",")); err != nil {
-		return err
+	if local {
+		if err := cust.EnsureAdmins(ctx, strings.Split(os.Getenv("ADMIN_EMAILS"), ",")); err != nil {
+			return err
+		}
 	}
 	menuSvc := menu.NewService(menu.NewStore(pool), st, time.Now)
 	if os.Getenv("SEED") == "true" {
@@ -107,29 +121,18 @@ func run(log *slog.Logger) error {
 
 	kit := kitchen.NewService(pool, st)
 	loy := loyalty.NewService(pool, st)
-	if err := loy.Backfill(ctx); err != nil {
-		return err
-	}
 	chats := chat.NewService(pool)
-	go func() {
-		ticker := time.NewTicker(5 * time.Second)
-		defer ticker.Stop()
-		for {
-			if err := chats.Expire(ctx, time.Now()); err != nil && ctx.Err() == nil {
-				log.Error("expire chats", "err", err)
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
+	if local {
+		if err := loy.Backfill(ctx); err != nil {
+			return err
 		}
-	}()
+		go expireChats(ctx, chats, log)
+	}
 	handler := httpapi.New(httpapi.Deps{
 		Menu: menuSvc, Customers: cust, Orders: orders.NewService(pool, st, time.Now), Kitchen: kit, Availability: availability.NewService(pool, time.Now), Loyalty: loy,
 		Delivery: delivery.NewService(pool, st, kit, time.Now), Chat: chats,
 		Analytics: analytics.NewService(pool), Secrets: secrets.NewStore(pool, box), Settings: st, Photos: photos,
-		Signer: signer, DevAuth: true, Now: time.Now, Log: log,
+		Signer: signer, DevAuth: local, CognitoID: client, OriginKey: origin, Now: time.Now, Log: log,
 	})
 	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: handler,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
@@ -145,4 +148,19 @@ func run(log *slog.Logger) error {
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdown)
+}
+
+func expireChats(ctx context.Context, chats *chat.Service, log *slog.Logger) {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		if err := chats.Expire(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			log.Error("expire chats", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }

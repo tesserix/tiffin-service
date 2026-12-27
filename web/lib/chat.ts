@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, cognito } from "@/lib/api";
 
 export type ChatMessage = {
   seq: number;
@@ -11,7 +11,7 @@ export type ChatMessage = {
 };
 export type Row = ChatMessage & { clientId?: string; local?: "sending" | "failed" };
 
-const WAIT_SECONDS = 25;
+const WAIT_SECONDS = cognito ? 0 : 25;
 const pending = Number.MAX_SAFE_INTEGER;
 
 const sortRows = (rows: Row[]) => [...rows].sort((a, b) => a.seq - b.seq);
@@ -62,6 +62,7 @@ export function useConversation({ me, key, poll, send, read }: Opts) {
               return sortRows([...bySeq.values(), ...cur.filter((x) => x.seq === pending)]);
             });
           }
+          if (cognito) await new Promise((resolve) => setTimeout(resolve, document.hidden ? 15000 : 2500));
         } catch (e) {
           if (ctl.signal.aborted) return;
           if (e instanceof ApiError && e.status === 401) return setError("Please sign in again.");

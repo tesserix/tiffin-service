@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, getToken, setToken } from "@/lib/api";
+import { api, cognito, getToken, setToken } from "@/lib/api";
 import type { Address, PublicConfig, User } from "@/lib/types";
 
 type Session = {
@@ -27,13 +27,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
 
   const refresh = useCallback(async () => {
-    if (getToken()) {
+    if (cognito || getToken()) {
       try {
         const me = await api<{ user: User; address?: Address }>("/me");
         setUser(me.user);
         setAddress(me.address ?? null);
       } catch {
-        setToken(null);
+        if (!cognito) setToken(null);
         setUser(null);
         setAddress(null);
       }
@@ -44,7 +44,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // A login in another tab changes the bearer token for every tab.
     const syncSession = (event: StorageEvent) => {
-      if (event.key === null || event.key === "tiffin.token") window.location.reload();
+      if (event.key === null || event.key === "tiffin.token" || event.key === "tiffin.logout") window.location.reload();
     };
     window.addEventListener("storage", syncSession);
     api<PublicConfig>("/config").then(setConfig).catch(() => undefined);
@@ -61,6 +61,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const logout = useCallback(() => {
+    if (cognito) {
+      void api("/auth/logout", { method: "POST" }).then(() => {
+        window.localStorage.setItem("tiffin.logout", String(Date.now()));
+        window.location.replace("/login");
+      }).catch(() => window.alert("Sign out failed. Please try again."));
+      return;
+    }
     setToken(null);
     setUser(null);
     setAddress(null);

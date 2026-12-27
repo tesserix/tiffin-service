@@ -3,6 +3,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { Button, Card, ErrorNote, Field, inputCls } from "@/components/ui";
 import { useSession } from "@/components/session";
+import { cognito } from "@/lib/api";
 
 // Only plain same-site paths: no protocol-relative (//host), backslashes or control characters.
 const safeNext = (n: string | null) => (n && /^\/(?![/\\])[A-Za-z0-9\-._~/?=&%]*$/.test(n) ? n : null);
@@ -14,7 +15,8 @@ const demos = [
 function LoginForm() {
   const { login } = useSession();
   const router = useRouter();
-  const next = useSearchParams().get("next");
+  const params = useSearchParams();
+  const next = params.get("next");
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -27,10 +29,20 @@ function LoginForm() {
       setError((err as Error).message);
     }
   };
+  if (cognito) {
+    const failure = params.get("error");
+    return (
+      <main className="mx-auto max-w-md space-y-5 px-4 py-12">
+        <h1 className="text-2xl font-semibold">{next === "/checkout" ? "Sign in to place your order" : "Sign in to Mother’s Den"}</h1>
+        {failure && <p role="alert">{failure === "access" ? "This Google account does not have kitchen access." : "Google sign-in didn’t finish. Please try again."}</p>}
+        <a className="block rounded-md bg-ink px-4 py-3 text-center text-white" href={`/api/v1/auth/google?next=${encodeURIComponent(safeNext(next) ?? "/")}`}>Continue with Google</a>
+      </main>
+    );
+  }
   return (
     <main className="mx-auto max-w-md px-4 py-12">
       <h1 className="text-2xl font-semibold tracking-tight">{next === "/checkout" ? "Sign in to place your order" : "Sign in"}</h1>
-      <p className="mt-2 text-muted">{next === "/checkout" ? "We need an account to deliver your meals and keep you updated on every order. " : ""}Google sign-in arrives with the AWS deployment. For now this is a local test login: any email works.</p>
+      <p className="mt-2 text-muted">Local test login. Any email works.</p>
       <Card className="mt-6 space-y-3">
         <p className="text-sm font-medium">Quick picks</p>
         {demos.map((d) => (

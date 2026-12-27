@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
-import { api } from "@/lib/api";
+import { api, photoLimit, photoTooLarge } from "@/lib/api";
 import type { Item } from "@/lib/types";
 import { Button, ErrorNote, Modal } from "@/components/ui";
 
@@ -28,6 +28,7 @@ export function PhotoManager({ item, onChanged }: { item: Item; onChanged: () =>
     if (!files) return;
     const room = MAX - photos.length;
     const picked = Array.from(files).slice(0, room);
+    if (picked.some(photoTooLarge)) return setError(`Choose photos up to ${photoLimit} MB each.`);
     if (files.length > room) setError(`Only ${room} more photo${room === 1 ? "" : "s"} fit; the rest were skipped.`);
     void run(async () => {
       for (const f of picked) {

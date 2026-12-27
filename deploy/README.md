@@ -1,0 +1,67 @@
+# Mother’s Den production release
+
+These are proposed CloudFormation stacks. No step should change the Fe3dr apex,
+existing applications, pool providers, RDS instance or shared routing tables.
+Run release operations on GitHub-hosted runners. Keep management operations
+separate from the repository’s artifact publisher.
+
+## Preflight
+
+- Confirm the production account 838547582458, Mumbai region, VPC
+  vpc-025f1580efc00ec41 and prod-postgres. Verify the two proposed /26 ranges
+  are still free, both private route tables retain working shared NAT, and
+  the Fe3dr client group still permits only PostgreSQL to prod-postgres.
+  Check the existing pool ap-south-1_oPD9yBUzP still maps verified Google
+  email and serves login.fe3dr.com. No new Google secret is needed.
+- Confirm RDS capacity for eight connections and monitor DBConnections,
+  FreeableMemory, Lambda Throttles, Errors and Duration. Four reserved ARM64
+  executions cap concurrency. There is no provisioned concurrency. Existing
+  NAT and RDS charges continue. Secrets Manager, logs, API Gateway, Lambda,
+  S3, CloudFront and Cognito may incur additional charges.
+- Require a green ci run for the approved main revision, named rollout and
+  initial migration approval, and a confirmed owner address. Inspect each
+  change set. Stop on any shared resource modification or replacement.
+  Do not apply the older shared/prod Terraform definition that omits Fe3dr.
+- Production stack administration needs an authorized hosted operations
+  identity. The publisher can only write the two release destinations.
+  It cannot create its own role, grant permissions or read database secrets.
+
+## First release
+
+1. Apply foundation.yml in ap-south-1 with named IAM capability. The management
+   principal and GitHub main branch can assume tiffin-service-production-deploy.
+   Apply certificate.yml in us-east-1. Add just the ACM DNS validation CNAMEs
+   at the authoritative DNS provider and check issuance.
+2. From an approved private hosted maintenance connection to prod-postgres,
+   run psql -X on postgres with bootstrap.sql and the approved owner supplied
+   as the psql variable owner. Use TLS with hostname verification. This
+   script creates a fresh database and a disabled application login. It
+   refuses an existing database or role. On partial failure inspect ownership,
+   grants and migration state before taking any further action.
+3. Run check.sql as a maintenance principal with permission to set the app
+   role. Set the initial SCRAM password for mothersden_app using the generated
+   mothersden/production/postgres secret through a protected password input,
+   then enable LOGIN. Never print credentials or pass them in command arguments.
+   Check the app role cannot modify kitchen allowlists or schema. Later
+   migrations require a separate reviewed release. Never run local fixtures.
+4. Dispatch ci with stage-api on the approved main SHA. Use that exact SHA
+   as Release and the issued certificate ARN as Certificate for service.yml
+   in ap-south-1 with IAM capability. The regional API uses the AWS Lambda
+   Web Adapter extension on port 8080. Check the stack and Lambda readiness.
+5. Dispatch ci with publish-site on the same SHA. Verify the revision before
+   publication. Create only the mothersden.fe3dr.com and
+   admin-mothersden.fe3dr.com CNAMEs to DnsTarget after inspecting existing
+   records. Do not touch fe3dr.com or its current customer and vendor portals.
+
+## Acceptance
+
+Verify TLS, direct reloads of /checkout and /admin, Google authorization
+and return on both hosts, denial of nonstaff on the kitchen host, logout,
+and rejection of development login and direct API access. Confirm secure
+host-only cookies and uncached API responses. Verify photo upload and read,
+chat expiry on the next request, and order flows using approved test data.
+No automatic rollback or cleanup of live resources.
+
+The current address lookup still uses the local Melbourne postcode table.
+Confirm the delivery area and charges before accepting real orders. Review
+customer-data retention and kitchen settings. Mobile sign-in is separate.

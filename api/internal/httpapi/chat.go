@@ -32,6 +32,9 @@ func (s *Server) pollParams(c *gin.Context, cursor string) (int64, time.Duration
 		}
 		wait = time.Duration(min(n, int(chat.MaxWait/time.Second))) * time.Second
 	}
+	if s.CognitoID != "" {
+		wait = 0
+	}
 	return after, wait, true
 }
 

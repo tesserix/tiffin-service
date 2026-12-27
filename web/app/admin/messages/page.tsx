@@ -3,7 +3,7 @@ import { useSession } from "@/components/session";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, cognito } from "@/lib/api";
 import { useConversation } from "@/lib/chat";
 import { ChatPanel } from "@/components/ChatPanel";
 import { Loading, Button, ErrorNote } from "@/components/ui";
@@ -91,11 +91,12 @@ function Messages({ initial }: { initial: string | null }) {
       let token = 0;
       while (!ctl.signal.aborted) {
         try {
-          const r = await api<Inbox>(`/admin/chat/threads?since=${token}&wait=${token === 0 ? 0 : 25}`, {
+          const r = await api<Inbox>(`/admin/chat/threads?since=${token}&wait=${cognito || token === 0 ? 0 : 25}`, {
             signal: ctl.signal,
           });
           token = r.token || 1;
           setInbox(r);
+          if (cognito) await new Promise((resolve) => setTimeout(resolve, document.hidden ? 15000 : 3000));
         } catch {
           if (ctl.signal.aborted) return;
           await new Promise((res) => setTimeout(res, 3000));

@@ -3,6 +3,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"io"
@@ -49,6 +50,8 @@ type Deps struct {
 	Photos       Photos
 	Signer       *auth.Signer
 	DevAuth      bool
+	CognitoID    string
+	OriginKey    string
 	Now          func() time.Time
 	Log          *slog.Logger
 }
@@ -66,6 +69,15 @@ func New(d Deps) *gin.Engine {
 	r.Use(gin.CustomRecoveryWithWriter(io.Discard, s.onPanic), s.accessLog())
 
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) })
+	if s.OriginKey != "" {
+		r.Use(func(c *gin.Context) {
+			if subtle.ConstantTimeCompare([]byte(c.GetHeader("X-Origin-Key")), []byte(s.OriginKey)) != 1 {
+				c.AbortWithStatus(http.StatusForbidden)
+				return
+			}
+			c.Next()
+		})
+	}
 	r.GET("/media/:key", s.getPhoto)
 
 	v1 := r.Group("/api/v1")
@@ -74,6 +86,17 @@ func New(d Deps) *gin.Engine {
 	v1.GET("/rewards", s.publicRewards)
 	if s.DevAuth {
 		v1.POST("/auth/dev", s.devLogin)
+	} else if s.CognitoID != "" {
+		v1.GET("/auth/google", s.google)
+		v1.GET("/auth/callback", s.callback)
+		v1.POST("/auth/logout", func(c *gin.Context) {
+			if !samePortal(c) {
+				c.AbortWithStatus(http.StatusForbidden)
+				return
+			}
+			cookie(c, sessionKey, "", -1)
+			c.Status(http.StatusNoContent)
+		})
 	}
 
 	me := v1.Group("", s.authn())
@@ -164,6 +187,14 @@ func (s *Server) accessLog() gin.HandlerFunc {
 func (s *Server) authn() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
+		if s.CognitoID != "" {
+			if !samePortal(c) || (strings.HasPrefix(c.FullPath(), "/api/v1/admin/") && portal(c) != vendorHost) {
+				c.AbortWithStatus(http.StatusForbidden)
+				return
+			}
+			token, _ = c.Cookie(sessionKey)
+			ok = token != ""
+		}
 		if !ok {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "sign in required"})
 			return
@@ -174,6 +205,13 @@ func (s *Server) authn() gin.HandlerFunc {
 			return
 		}
 		c.Set(ctxUser, claims)
+		if s.CognitoID != "" && (strings.Contains(c.FullPath(), "/chat") || strings.HasSuffix(c.FullPath(), "/notifications")) {
+			if err := s.Chat.Expire(c.Request.Context(), s.Now()); err != nil {
+				s.fail(c, err)
+				c.Abort()
+				return
+			}
+		}
 		c.Next()
 	}
 }
