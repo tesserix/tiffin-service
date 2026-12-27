@@ -49,7 +49,9 @@ func (s *Service) Flush(ctx context.Context, limit int) error {
 				return err
 			}
 			_, err = s.client.SendMessage(ctx, &sqs.SendMessageInput{
-				QueueUrl: &s.url, MessageBody: &body, MessageGroupId: &stream,
+				QueueUrl:               &s.url,
+				MessageBody:            &body,
+				MessageGroupId:         &stream,
 				MessageDeduplicationId: aws.String(stream + "-" + strconv.FormatInt(id, 10)),
 			})
 			if err != nil {

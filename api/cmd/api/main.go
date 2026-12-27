@@ -150,8 +150,7 @@ func run(log *slog.Logger) error {
 		}
 	}
 	handler := httpapi.New(httpapi.Deps{
-		Publisher: publisher,
-		Archive: archive, SocketURL: os.Getenv("SOCKET_URL"), SocketKey: os.Getenv("SOCKET_KEY"),
+		Publisher: publisher, Archive: archive, SocketURL: os.Getenv("SOCKET_URL"), SocketKey: os.Getenv("SOCKET_KEY"),
 		Menu: menuSvc, Customers: cust, Orders: orders.NewService(pool, st, time.Now), Kitchen: kit, Availability: availability.NewService(pool, time.Now), Loyalty: loy,
 		Delivery: delivery.NewService(pool, st, kit, time.Now), Chat: chats,
 		Analytics: analytics.NewService(pool), Secrets: secrets.NewStore(pool, box), Settings: st, Photos: photos,
