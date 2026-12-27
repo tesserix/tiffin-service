@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/gin-gonic/gin"
 
 	"github.com/tesserix/tiffin-service/api/internal/analytics"
@@ -127,7 +128,15 @@ func run(log *slog.Logger) error {
 	}
 
 	st := settings.NewStore(pool)
-	cust := customers.NewService(pool, st, customers.DevGeocoder{})
+	var geo customers.Geocoder = customers.DevGeocoder{}
+	if !local {
+		cfg, err := config.LoadDefaultConfig(ctx)
+		if err != nil {
+			return fmt.Errorf("load location configuration: %w", err)
+		}
+		geo = customers.NewLocation(cfg)
+	}
+	cust := customers.NewService(pool, st, geo)
 	if local {
 		if err := cust.EnsureAdmins(ctx, strings.Split(os.Getenv("ADMIN_EMAILS"), ",")); err != nil {
 			return err

@@ -457,7 +457,7 @@ Resources:
                 Action: [logs:CreateLogStream, logs:PutLogEvents]
                 Resource: !GetAtt Logs.Arn
               - Effect: Allow
-                Action: geo-places:Geocode
+                Action: [geo-places:Geocode, geo-places:Autocomplete]
                 Resource: !Sub 'arn:${AWS::Partition}:geo-places:${AWS::Region}::provider/default'
               - Effect: Allow
                 Action: geo-routes:CalculateRoutes

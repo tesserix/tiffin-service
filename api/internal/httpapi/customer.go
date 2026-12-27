@@ -292,3 +292,42 @@ func (s *Server) invoice(c *gin.Context) {
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Data(http.StatusOK, "application/pdf", data)
 }
+
+func (s *Server) addressSuggestions(c *gin.Context) {
+	var in struct{ Query string }
+	if !bind(c, &in) {
+		return
+	}
+	items, err := s.Customers.Suggest(c.Request.Context(), in.Query)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"suggestions": items})
+}
+
+func (s *Server) deliveryEstimate(c *gin.Context) {
+	var in customers.AddressInput
+	if !bind(c, &in) {
+		return
+	}
+	a, err := s.Customers.Estimate(c.Request.Context(), in)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"distance_km": a.DistanceKm, "delivery_fee_cents": a.Fee})
+}
+
+func (s *Server) locateKitchen(c *gin.Context) {
+	var in customers.AddressInput
+	if !bind(c, &in) {
+		return
+	}
+	pt, err := s.Customers.Locate(c.Request.Context(), in)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, pt)
+}
