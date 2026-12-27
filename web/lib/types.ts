@@ -40,8 +40,9 @@ export type PublicConfig = {
   free_lead_minutes: number;
 };
 export type Reward = { id: string; name: string; description: string; points_cost: number; photo_key: string; active: boolean };
-export type LedgerEntry = { delta: number; reason: string; note: string; at: string };
+export type LedgerEntry = { delta: number; reason: string; note: string; at: string; referral_id?: string };
 export type LoyaltySummary = {
+  pending_referrals: number; completed_referrals: number; referral_points: number; welcome_pending: boolean;
   user_id: string; loyalty_id: string; balance: number; lifetime: number; tier: string; next_tier: string;
   points_to_next: number; point_value_cents: number; recent: LedgerEntry[];
 };
@@ -79,7 +80,7 @@ export type Settings = {
   delivery_bands: { max_km: number; cents: number }[];
   loyalty: LoyaltyConfig;
 };
-export type Member = { user_id: string; loyalty_id: string; name: string; balance: number; lifetime: number; tier: string; recent: LedgerEntry[] };
+export type Member = LoyaltySummary & { name: string };
 export type DayContact = { name: string; phone: string; address: string; instructions: string };
 export type CustomerContact = { name: string; email: string; phone: string; address: string };
 export type Finance = {

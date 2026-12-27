@@ -150,8 +150,11 @@ func (s *Server) adminLoyaltyLookup(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"user_id": userID, "loyalty_id": sum.LoyaltyID, "name": pii.ShortName(u.Name), "balance": sum.Balance,
-		"lifetime": sum.Lifetime, "tier": sum.Tier, "recent": sum.Recent})
+	c.JSON(http.StatusOK, struct {
+		UserID string `json:"user_id"`
+		Name   string `json:"name"`
+		loyalty.Summary
+	}{userID, pii.ShortName(u.Name), sum})
 }
 
 func (s *Server) adminLoyaltyAdjust(c *gin.Context) {

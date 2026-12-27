@@ -7,7 +7,36 @@ import type { LoyaltySummary, Reward } from "@/lib/types";
 import { Button, Card, ErrorNote, Loading } from "@/components/ui";
 import { useSession } from "@/components/session";
 
-const reasonLabel: Record<string, string> = { earn: "Earned", redeem: "Redeemed", refund: "Refunded", adjust: "Adjustment" };
+const reasonLabel: Record<string, string> = { earn: "Earned", redeem: "Redeemed", refund: "Refunded", adjust: "Adjustment", referral: "Referral" };
+
+function ReferralCard({ summary }: { summary: LoyaltySummary }) {
+  const [status, setStatus] = useState("");
+  async function copyInvite() {
+    const link = new URL("/login", window.location.origin);
+    link.searchParams.set("ref", summary.loyalty_id);
+    link.searchParams.set("next", "/rewards");
+    try {
+      await navigator.clipboard.writeText(link.href);
+      setStatus("Invite link copied.");
+    } catch {
+      setStatus("Couldn’t copy the link. Share your code instead.");
+    }
+  }
+  return (
+    <Card className="space-y-3 text-sm">
+      <h2 className="font-semibold">Refer a friend</h2>
+      <p>Share your code before your friend signs up. Once delivered food from one order exceeds A$30, they get 100 points and you earn a bonus based on your tier at that time. Delivery fees don’t count.</p>
+      <p className="text-muted">Bronze 200 · Silver 250 · Gold 300 points</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <code className="select-all font-semibold">{summary.loyalty_id}</code>
+        <Button size="sm" variant="soft" onClick={copyInvite}>Copy invite link</Button>
+      </div>
+      {status && <p role="status">{status}</p>}
+      <p className="border-t border-line pt-3">{summary.pending_referrals} pending · {summary.completed_referrals} rewarded · {pointsLabel(summary.referral_points)} earned</p>
+      {summary.welcome_pending && <p className="text-brand-dark">Your invite was accepted. Your 100 welcome points are pending a qualifying delivery.</p>}
+    </Card>
+  );
+}
 
 export default function Rewards() {
   const { user, config, ready } = useSession();
@@ -47,6 +76,7 @@ export default function Rewards() {
           ) : (
             <Card><p className="text-sm">Sign in to see your points and member ID.</p><Link href="/login?next=/rewards"><Button className="mt-3" size="sm">Sign in</Button></Link></Card>
           )}
+          {user && sum && config.loyalty.enabled && <ReferralCard key={sum.user_id} summary={sum} />}
           <Card>
             <h2 className="text-sm font-semibold">Tiers</h2>
             <table className="mt-2 w-full text-sm">
@@ -79,7 +109,9 @@ export default function Rewards() {
                   <tbody>{sum.recent.map((e, i) => (
                     <tr key={i} className="border-t border-line first:border-0">
                       <td className="py-1.5 text-muted">{new Date(e.at).toLocaleDateString("en-AU", { day: "numeric", month: "short" })}</td>
-                      <td className="py-1.5">{reasonLabel[e.reason] ?? e.reason}{e.note && <span className="text-muted"> · {e.note}</span>}</td>
+                      <td className="py-1.5">{reasonLabel[e.reason] ?? e.reason}{e.note && <span className="text-muted"> · {e.note}</span>}
+                        {e.referral_id && <small className="block break-all text-muted">Ref {e.referral_id}</small>}
+                      </td>
                       <td className={`py-1.5 text-right font-medium tabular-nums ${e.delta < 0 ? "" : "text-leaf"}`}>{e.delta > 0 ? "+" : ""}{e.delta}</td>
                     </tr>
                   ))}</tbody>

@@ -1,12 +1,34 @@
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { Button, ErrorState, Loading, Screen } from "@/components/ui";
-import { api } from "@/lib/api";
+import { api, API_URL } from "@/lib/api";
 import { money } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { color, font, radius } from "@/lib/theme";
 import type { LoyaltySummary, Reward } from "@/lib/types";
+
+function Referrals({ summary }: { summary: LoyaltySummary }) {
+  const code = summary.loyalty_id;
+  async function shareInvite() {
+    try {
+      await Share.share({ message: `Join Mother’s Den with code ${code}. Earn 100 points when delivered food from one order exceeds A$30. ${API_URL}/login?ref=${encodeURIComponent(code)}&next=/rewards` });
+    } catch {
+      Alert.alert("Couldn’t share link", `Share your code ${code} instead.`);
+    }
+  }
+  return (
+    <View style={s.card}>
+      <Text style={s.name}>Refer a friend</Text>
+      <Text style={s.sub}>Share your code before signup. When delivered food from one order exceeds A$30, your friend gets 100 points. Delivery fees don’t count.</Text>
+      <Text style={s.m}>Your tier at qualification earns Bronze 200 · Silver 250 · Gold 300 points</Text>
+      <Text selectable style={s.id}>{code}</Text>
+      <Button label="Share invite" onPress={shareInvite} />
+      <Text style={s.m}>{summary.pending_referrals} pending · {summary.completed_referrals} rewarded · {summary.referral_points} points earned</Text>
+      {summary.welcome_pending && <Text style={s.sub}>Your 100 welcome points are pending a qualifying delivery.</Text>}
+    </View>
+  );
+}
 
 export default function Rewards() {
   const { user, config, ready } = useSession();
@@ -43,6 +65,7 @@ export default function Rewards() {
             <View><Text style={s.k}>TIER</Text><Text style={s.v}>{sum.tier}</Text>{sum.next_tier ? <Text style={s.m}>{sum.points_to_next} pts to {sum.next_tier}</Text> : null}</View>
           </View>
         </View> : <Button label="Sign in to see your points" onPress={() => router.push("/account")} />}
+        {user && sum && config.loyalty.enabled && <Referrals summary={sum} />}
         <Text style={s.h}>Redeem for</Text>
         {rewards.map((r) => (
           <View key={r.id} style={s.item}>
@@ -53,7 +76,13 @@ export default function Rewards() {
         {user && sum && <>
         <Text style={s.h}>Recent activity</Text>
         {sum.recent.length === 0 ? <Text style={s.m}>No activity yet. Points are credited when an order is delivered.</Text> : sum.recent.map((e, i) => (
-          <View key={i} style={s.item}><Text style={{ flex: 1 }}>{e.reason}{e.note ? ` · ${e.note}` : ""}</Text><Text style={{ fontWeight: font.semi }}>{e.delta > 0 ? "+" : ""}{e.delta}</Text></View>
+          <View key={i} style={s.item}>
+            <View style={{ flex: 1 }}>
+              <Text>{e.reason}{e.note ? ` · ${e.note}` : ""}</Text>
+              {e.referral_id && <Text selectable style={s.m}>Ref {e.referral_id}</Text>}
+            </View>
+            <Text style={{ fontWeight: font.semi }}>{e.delta > 0 ? "+" : ""}{e.delta}</Text>
+          </View>
         ))}
         </>}
       </ScrollView>

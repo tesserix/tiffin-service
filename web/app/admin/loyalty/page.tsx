@@ -90,12 +90,21 @@ function Lookup() {
       {member && (
         <div className="mt-3 space-y-3 text-sm">
           <p><span className="font-semibold">{member.name || "Member"}</span> · {member.tier} · <span className="tabular-nums">{pointsLabel(member.balance)}</span> <span className="text-muted">({pointsLabel(member.lifetime)} earned in total)</span></p>
+          <p>Referrals · {member.pending_referrals} pending · {member.completed_referrals} rewarded · {pointsLabel(member.referral_points)} earned</p>
           <div className="grid gap-2 sm:grid-cols-[8rem_1fr_auto]">
             <input className={inputCls} inputMode="numeric" placeholder="+100 or -50" aria-label="Points to add or remove" value={delta} onChange={(e) => setDelta(e.target.value.replace(/[^\d-]/g, ""))} />
             <input className={inputCls} placeholder="Reason (required)" aria-label="Reason" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
             <Button disabled={!delta || delta === "-" || !note.trim()} onClick={adjust}>Adjust</Button>
           </div>
-          <table className="w-full"><tbody>{member.recent.map((e, i) => <tr key={i} className="border-t border-line"><td className="py-1.5 text-muted">{new Date(e.at).toLocaleDateString("en-AU")}</td><td className="py-1.5">{e.reason}{e.note && ` · ${e.note}`}</td><td className="py-1.5 text-right tabular-nums">{e.delta > 0 ? "+" : ""}{e.delta}</td></tr>)}</tbody></table>
+          <table className="w-full"><tbody>{member.recent.map((e, i) => (
+            <tr key={i} className="border-t border-line">
+              <td className="py-1.5 text-muted">{new Date(e.at).toLocaleDateString("en-AU")}</td>
+              <td className="py-1.5">{e.reason}{e.note && ` · ${e.note}`}
+                {e.referral_id && <small className="block break-all text-muted">Ref {e.referral_id}</small>}
+              </td>
+              <td className="py-1.5 text-right tabular-nums">{e.delta > 0 ? "+" : ""}{e.delta}</td>
+            </tr>
+          ))}</tbody></table>
         </div>
       )}
     </Card>

@@ -168,6 +168,29 @@ def check(browser, staff, width, picture):
         panel.get_by_role("button", name="Sign out").click()
         page.wait_for_url("**/login")
         assert logout == ["POST"]
+        if not staff and width in (320, 1280):
+            code = "MD-1234-5678"
+            context.grant_permissions(["clipboard-read", "clipboard-write"])
+            page.route("**/api/v1/config", lambda r: r.fulfill(json=dict(
+                today="2026-12-29", timezone="Australia/Melbourne", delivery_bands=[],
+                loyalty=dict(enabled=True, points_per_dollar=5, point_value_cents=1,
+                             tiers=[dict(name="Bronze", min_lifetime=0, multiplier_pct=100)]))))
+            page.route("**/api/v1/rewards", lambda r: r.fulfill(json={"rewards": []}))
+            page.route("**/api/v1/me/loyalty", lambda r: r.fulfill(json=dict(
+                user_id="1", loyalty_id=code, balance=200, lifetime=0, tier="Bronze", point_value_cents=1,
+                pending_referrals=2, completed_referrals=1, referral_points=200, recent=[])))
+            page.goto("http://localhost:4173/rewards")
+            expect(page.get_by_text("2 pending · 1 rewarded · 200 pts earned")).to_be_visible()
+            page.get_by_role("button", name="Copy invite link").click()
+            expect(page.get_by_text("Invite link copied.")).to_be_visible()
+            link = page.evaluate("navigator.clipboard.readText()")
+            assert link == f"http://localhost:4173/login?ref={code}&next=%2Frewards"
+            page.route("**/api/v1/me", lambda r: r.fulfill(status=401, json={"error": "Sign in"}))
+            page.goto(link)
+            expect(page.get_by_label("Referral code", exact=False)).to_have_value(code)
+            expect(page.get_by_role("link", name="Continue with Google")).to_have_attribute(
+                "href", f"/api/v1/auth/google?next=%2Frewards&ref={code}")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         print("Kitchen" if staff else "Customer", width, "passed")
         if staff and width == 1280:
             page.goto("http://localhost:4173/admin/items")
