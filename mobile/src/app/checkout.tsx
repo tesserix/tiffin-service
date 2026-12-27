@@ -3,7 +3,7 @@ import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Button, Empty, Loading, Stepper } from "@/components/ui";
+import { Button, Empty, ErrorState, Loading, Stepper } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useCart } from "@/lib/cart";
 import { longDay, money, policyText } from "@/lib/format";
@@ -14,6 +14,7 @@ import type { MenuDay, Quote } from "@/lib/types";
 export default function Checkout() {
   const { user, address, config, ready } = useSession();
   const { cart, setQty, clear } = useCart();
+  const [refresh, setRefresh] = useState(0);
   const [days, setDays] = useState<MenuDay[] | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -25,7 +26,9 @@ export default function Checkout() {
   const body = useMemo(() => ({ payment_method: method, days: lines }), [lines, method]);
   const profileReady = !!user && user.phone !== "" && user.has_address;
 
-  useEffect(() => { api<{ days: MenuDay[] }>("/menu").then((r) => setDays(r.days)).catch((e: Error) => setError(e.message)); }, []);
+  useEffect(() => {
+    api<{ days: MenuDay[] }>("/menu").then((r) => setDays(r.days)).catch((e: Error) => setError(e.message));
+  }, [refresh]);
   useEffect(() => {
     if (!profileReady || lines.length === 0) return;
     let current = true;
@@ -36,6 +39,7 @@ export default function Checkout() {
 
   const attempt = useRef({ basket: "", id: "" });
   const place = async () => {
+    if (!user || !profileReady || !quote || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -52,6 +56,7 @@ export default function Checkout() {
     }
   };
 
+  if (!days && error) return <SafeAreaView style={{flex: 1}}><ErrorState message={error} onRetry={() => { setError(null); setRefresh(n => n + 1); }} /></SafeAreaView>;
   if (!ready || !days) return <SafeAreaView style={{ flex: 1 }}><Loading /></SafeAreaView>;
   if (lines.length === 0) return <SafeAreaView style={{ flex: 1 }}><Empty title="Your cart is empty" body="Choose a few days from the menu." action={<Button label="Browse the menu" onPress={() => router.back()} />} /></SafeAreaView>;
   const itemOf = (date: string, id: string) => days.find((d) => d.date === date)?.items.find((i) => i.id === id);
