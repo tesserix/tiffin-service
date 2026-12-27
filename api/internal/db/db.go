@@ -96,3 +96,8 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 func ArchiveWorker(ctx context.Context) context.Context {
 	return context.WithValue(ctx, identityKey{}, identity{"", "", "archive"})
 }
+
+// DeliveryWorker is limited to the notification outbox.
+func DeliveryWorker(ctx context.Context) context.Context {
+	return context.WithValue(ctx, identityKey{}, identity{"", "", "delivery"})
+}

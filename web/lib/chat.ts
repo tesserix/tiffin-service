@@ -29,6 +29,7 @@ type Opts = {
 export function useConversation({ me, key, poll, send, read }: Opts) {
   const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState({ delivered: 0, read: 0 });
   const [loaded, setLoaded] = useState(false);
   const cursor = useRef(0);
   const readUpTo = useRef(0);
@@ -48,11 +49,12 @@ export function useConversation({ me, key, poll, send, read }: Opts) {
       let first = true;
       while (!ctl.signal.aborted) {
         try {
-          const r = await api<{ messages: ChatMessage[] }>(
+          const r = await api<{ messages: ChatMessage[]; receipt?: { delivered: number; read: number } }>(
             pollRef.current(cursor.current, first ? 0 : WAIT_SECONDS),
             { signal: ctl.signal },
           );
           if (ctl.signal.aborted) return;
+          if (r.receipt) setReceipt(r.receipt);
           first = false;
           setLoaded(true);
           setError(null);
@@ -131,12 +133,15 @@ export function useConversation({ me, key, poll, send, read }: Opts) {
     (upTo: number) => {
       if (upTo <= readUpTo.current) return;
       readUpTo.current = upTo;
-      api(read, { body: { up_to: upTo } }).catch(() => {
+      api(read, { body: { up_to: upTo } }).then(() => signal("refresh")).catch(() => {
         readUpTo.current = 0;
       });
     },
     [read],
   );
 
-  return { rows, error, loaded, submit, retry, markRead };
+  const markDelivered = useCallback((upTo: number) => {
+    void api(read, { body: { up_to: upTo, delivered: true } }).then(() => signal("refresh")).catch(() => {});
+  }, [read]);
+  return { rows, error, loaded, submit, retry, markRead, markDelivered, receipt };
 }

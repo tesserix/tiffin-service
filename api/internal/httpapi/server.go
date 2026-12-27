@@ -22,6 +22,7 @@ import (
 	"github.com/tesserix/tiffin-service/api/internal/customers"
 	"github.com/tesserix/tiffin-service/api/internal/db"
 	"github.com/tesserix/tiffin-service/api/internal/delivery"
+	"github.com/tesserix/tiffin-service/api/internal/dispatch"
 	"github.com/tesserix/tiffin-service/api/internal/kitchen"
 	"github.com/tesserix/tiffin-service/api/internal/loyalty"
 	"github.com/tesserix/tiffin-service/api/internal/media"
@@ -42,6 +43,7 @@ type InvoiceArchive interface {
 }
 
 type Deps struct {
+	Publisher    *dispatch.Service
 	Archive      InvoiceArchive
 	SocketURL    string
 	SocketKey    string
@@ -84,7 +86,22 @@ func New(d Deps) *gin.Engine {
 		r.POST("/internal/archive", func(c *gin.Context) {
 			var event struct{ Job string }
 			// Lambda Web Adapter serializes a direct pass-through event context as null.
-			if c.GetHeader("X-Amzn-Request-Context") != "null" || c.ShouldBindJSON(&event) != nil || event.Job != "archive" {
+			if c.GetHeader("X-Amzn-Request-Context") != "null" || c.ShouldBindJSON(&event) != nil {
+				c.AbortWithStatus(403)
+				return
+			}
+			if event.Job == "dispatch" && s.Publisher != nil {
+				ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
+				defer cancel()
+				if err := s.Publisher.Flush(ctx, 50); err != nil {
+					s.Log.Error("notification dispatch failed")
+					c.Status(500)
+					return
+				}
+				c.Status(204)
+				return
+			}
+			if event.Job != "archive" {
 				c.AbortWithStatus(403)
 				return
 			}
@@ -108,6 +125,9 @@ func New(d Deps) *gin.Engine {
 	r.GET("/media/:key", s.getPhoto)
 
 	v1 := r.Group("/api/v1")
+	if s.Publisher != nil {
+		v1.Use(s.dispatchCommitted)
+	}
 	v1.GET("/config", s.publicConfig)
 	v1.GET("/menu", s.customerMenu)
 	v1.GET("/rewards", s.publicRewards)
@@ -318,4 +338,23 @@ func bind(c *gin.Context, v any) bool {
 		return false
 	}
 	return true
+}
+
+// Dispatch after the database transaction commits. An unavailable queue
+// must not turn a successful checkout into a failed response.
+func (s *Server) dispatchCommitted(c *gin.Context) {
+	c.Next()
+	if c.Request.Method == http.MethodGet || c.Writer.Status() >= 300 {
+		return
+	}
+	path := c.FullPath()
+	if !strings.HasSuffix(path, "/messages") && !strings.HasSuffix(path, "/orders") &&
+		!strings.Contains(path, "/order-days/") && !strings.HasSuffix(path, "/status") && !strings.HasSuffix(path, "/deliveries/start") {
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 900*time.Millisecond)
+	defer cancel()
+	if err := s.Publisher.Flush(ctx, 2); err != nil {
+		s.Log.Warn("notification deferred to scheduled retry")
+	}
 }

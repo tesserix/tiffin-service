@@ -7,6 +7,8 @@ from playwright.sync_api import sync_playwright, expect
 
 def check(browser):
     messages, sockets = [], {}
+    receipts = {"owner": 0, "customer": 0}
+    typing_requests = []
     typing = {"owner": False, "customer": False}
 
     def portal(role):
@@ -40,7 +42,11 @@ def check(browser):
                 return route.fulfill(json={"name": "Maya"})
             if path.endswith("/socket"):
                 return route.fulfill(json={"url": "wss://relay.example.test/live", "ticket": "fixture"})
+            if path.endswith("/read"):
+                receipts[role] = request.post_data_json["up_to"]
+                return route.fulfill(status=204)
             if path.endswith("/typing"):
+                typing_requests.append(request.method)
                 if request.method == "POST":
                     typing[role] = request.post_data_json["typing"]
                 return route.fulfill(json={"typing": typing[peer]})
@@ -52,7 +58,7 @@ def check(browser):
                 return route.fulfill(status=201, json={"message": message})
             if path.endswith(("/chat", "/threads/test")):
                 after = int(parse_qs(url.query)["after"][0])
-                return route.fulfill(json={"messages": messages[after:]})
+                return route.fulfill(json={"messages": messages[after:], "receipt": {"read": receipts[peer], "delivered": receipts[peer]}})
             return route.fulfill(status=204)
 
         page.route_web_socket("wss://relay.example.test/**", connect)
@@ -69,6 +75,8 @@ def check(browser):
         box.press("Enter")
         expect(receiver.get_by_role("log").get_by_text(body, exact=True)).to_be_visible(timeout=2000)
         expect(receiver.get_by_text(name+" is typing…")).not_to_be_visible()
+        expect(sender.get_by_role("log").get_by_text("Read", exact=True).last).to_be_visible(timeout=3000)
+    assert "POST" not in typing_requests
     sockets.pop("customer").close()
     box = a.get_by_role("textbox", name="Message")
     box.fill("Thanks")

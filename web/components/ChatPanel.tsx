@@ -23,6 +23,8 @@ type Props = {
   onSend: (body: string) => void;
   onRetry: (clientId: string) => void;
   onSeen: (upTo: number) => void;
+  receipt: { delivered: number; read: number };
+  markDelivered: (upTo: number) => void;
   empty: string;
 };
 
@@ -38,23 +40,27 @@ export function ChatPanel({
   onSend,
   onRetry,
   onSeen,
+  markDelivered,
+  receipt,
   empty,
 }: Props) {
   const live = useLive(typingPath);
   const { typing, publish } = useTyping(typingPath);
   const [text, setText] = useState(draft);
   const end = useRef<HTMLDivElement>(null);
-  const lastSeq = rows.filter((r) => r.local === undefined).at(-1)?.seq ?? 0;
+  const lastSeq = rows.filter((r) => r.local === undefined && r.from !== me).at(-1)?.seq ?? 0;
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
   }, [rows.length]);
   useEffect(() => {
-    if (lastSeq && document.visibilityState === "visible") onSeen(lastSeq);
+    if (!lastSeq || readOnly) return;
+    if (document.visibilityState === "visible") onSeen(lastSeq);
+    else markDelivered(lastSeq);
     const h = () => document.visibilityState === "visible" && lastSeq && onSeen(lastSeq);
     document.addEventListener("visibilitychange", h);
     return () => document.removeEventListener("visibilitychange", h);
-  }, [lastSeq, onSeen]);
+  }, [lastSeq, onSeen, markDelivered, readOnly]);
 
   const send = () => {
     const body = text.trim();
@@ -100,7 +106,10 @@ export function ChatPanel({
                         Not sent. Retry
                       </button>
                     ) : (
-                      clock(r.created_at)
+                      <>
+                        {clock(r.created_at)}
+                        {mine && <span className="ml-2">{receipt.read >= r.seq ? "Read" : receipt.delivered >= r.seq ? "Delivered" : "Sent"}</span>}
+                      </>
                     )}
                   </p>
                 </div>

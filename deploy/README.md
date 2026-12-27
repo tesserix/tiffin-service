@@ -141,3 +141,32 @@ The WebSocket relay only carries refresh and typing signals. Tickets come
 from authenticated sessions. The customer thread and assigned staff member
 share a room. Recheck all data through the scoped API. When socket routes
 change, publish a new API Gateway deployment for the live stage.
+
+## Notification delivery (011)
+
+Apply deploy/011.sql as the mothersden owner after 010. No historical
+records are enqueued. Stage both Lambda packages from the same main commit.
+The service role can publish only to the encrypted delivery queue. Its
+database scope can read and acknowledge pending events. Each successful
+publish clears the private payload in PostgreSQL. The API tries immediately
+after a write. A one-minute EventBridge rule retries stranded events.
+
+Chat signals carry a visit-specific room reference and never message text.
+WebSocket typing expires after four seconds and uses HTTP when disconnected.
+Delivery and read acknowledgements are monotonic. A read receipt means that
+the receiving conversation was visible, not that someone understood the text.
+
+Customer mail comes from orders@fe3dr.com through the verified production
+identity in ap-south-1. The account suppression settings and domain defaults
+remain in effect. Order received is distinct from kitchen acceptance.
+Invoice links go to authenticated order history. Do not put signed download
+links or payment credentials into email. The worker stores only an event ID,
+state, expiry and SES message ID in its receipt table for 60 days.
+
+Inspect PublishAlarm, DeliveryAgeAlarm and FailedAlarm in CloudWatch.
+The alarms have no external subscriptions. Failed events go to the encrypted
+dead-letter queue after five receives and expire after 14 days. Inspect only
+metadata when troubleshooting. For an uncertain SES response, a sending
+receipt blocks blind retries. Reconcile with SES before authorizing remediation.
+A sent receipt means SES accepted the email. It does not certify inbox delivery.
+Never redrive the entire queue to retry one event.

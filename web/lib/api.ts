@@ -41,8 +41,9 @@ export async function placeOrder(path: string, customer: string, body: object) {
   const key = "md.checkout." + Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
   const request_id = localStorage.getItem(key) || crypto.randomUUID();
   localStorage.setItem(key, request_id);
-  await api(path, { body: { ...body, request_id } });
+  const order = await api<{ id: string }>(path, { body: { ...body, request_id } });
   localStorage.removeItem(key);
+  return order.id;
 }
 
 export async function downloadFile(path: string, filename: string) {

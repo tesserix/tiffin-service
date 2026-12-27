@@ -43,7 +43,11 @@ jobs:
         with:
           go-version-file: api/go.mod
           cache-dependency-path: api/go.sum
-      - run: test -z "$(gofmt -l .)"
+      - run: |
+          if [[ -n "$(gofmt -l .)" ]]; then
+            gofmt -d .
+            exit 1
+          fi
       - run: go vet ./...
       - name: Check initial database isolation on disposable PostgreSQL
         env:
@@ -55,6 +59,8 @@ jobs:
           psql -X -d postgres -f ../deploy/check.sql
           psql -X -d mothersden -f ../deploy/009.sql
           psql -X -d mothersden -f ../deploy/010.sql
+          psql -X -d mothersden -f ../deploy/011.sql
+          psql -X -d mothersden -f ../deploy/check-delivery.sql
           psql -X -d postgres -f ../deploy/check-isolation.sql
           psql -X -d mothersden -v ON_ERROR_STOP=1 -c "ALTER ROLE mothersden_app LOGIN PASSWORD 'fixture'"
       - name: Check identity isolation across reused connections
@@ -82,12 +88,15 @@ jobs:
         run: |
           curl --fail --silent --show-error https://truststore.pki.rds.amazonaws.com/ap-south-1/ap-south-1-bundle.pem -o rds.pem
           openssl x509 -in rds.pem -noout -checkend 86400
+          zip -jq delivery.zip ../deploy/delivery.py
           zip -jq api.zip "$RUNNER_TEMP/bootstrap" rds.pem
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: github.event_name == 'workflow_dispatch' && inputs.action == 'stage-api'
         with:
           name: stage-api
-          path: api/api.zip
+          path: |
+            api/api.zip
+            api/delivery.zip
           retention-days: 1
           if-no-files-found: error
 
@@ -141,6 +150,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - run: pipx run cfn-lint -i W -t deploy/*.yml
       - run: python3 scripts/check_relay.py
+      - run: python3 scripts/check_delivery.py
 
   publish:
     needs: [api, web, mobile, infrastructure]
@@ -168,7 +178,9 @@ jobs:
           aws-region: ap-south-1
           allowed-account-ids: '838547582458'
       - if: inputs.action == 'stage-api'
-        run: aws s3 cp release/api.zip "s3://mothersden-releases-838547582458/api/$GITHUB_SHA.zip" --only-show-errors
+        run: |
+          aws s3 cp release/delivery.zip "s3://mothersden-releases-838547582458/api/$GITHUB_SHA-delivery.zip" --only-show-errors
+          aws s3 cp release/api.zip "s3://mothersden-releases-838547582458/api/$GITHUB_SHA.zip" --only-show-errors
       - if: inputs.action == 'publish-site'
         working-directory: release
         run: |

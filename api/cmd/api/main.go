@@ -21,6 +21,7 @@ import (
 	"github.com/tesserix/tiffin-service/api/internal/customers"
 	"github.com/tesserix/tiffin-service/api/internal/db"
 	"github.com/tesserix/tiffin-service/api/internal/delivery"
+	"github.com/tesserix/tiffin-service/api/internal/dispatch"
 	"github.com/tesserix/tiffin-service/api/internal/httpapi"
 	"github.com/tesserix/tiffin-service/api/internal/kitchen"
 	"github.com/tesserix/tiffin-service/api/internal/loyalty"
@@ -141,8 +142,15 @@ func run(log *slog.Logger) error {
 			return err
 		}
 	}
+	var publisher *dispatch.Service
+	if url := os.Getenv("DELIVERY_QUEUE"); url != "" {
+		publisher, err = dispatch.New(ctx, pool, url)
+		if err != nil {
+			return err
+		}
+	}
 	handler := httpapi.New(httpapi.Deps{
-		Archive: archive, SocketURL: os.Getenv("SOCKET_URL"), SocketKey: os.Getenv("SOCKET_KEY"),
+		Publisher: publisher, Archive: archive, SocketURL: os.Getenv("SOCKET_URL"), SocketKey: os.Getenv("SOCKET_KEY"),
 		Menu: menuSvc, Customers: cust, Orders: orders.NewService(pool, st, time.Now), Kitchen: kit, Availability: availability.NewService(pool, time.Now), Loyalty: loy,
 		Delivery: delivery.NewService(pool, st, kit, time.Now), Chat: chats,
 		Analytics: analytics.NewService(pool), Secrets: secrets.NewStore(pool, box), Settings: st, Photos: photos,

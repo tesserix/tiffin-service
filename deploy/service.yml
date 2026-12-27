@@ -79,6 +79,157 @@ Resources:
     Type: AWS::SecretsManager::Secret
     Properties:
       GenerateSecretString: {PasswordLength: 48, ExcludePunctuation: true}
+  FailedDeliveries:
+    Type: AWS::SQS::Queue
+    Properties:
+      FifoQueue: true
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 1209600
+  DeliveryQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      FifoQueue: true
+      SqsManagedSseEnabled: true
+      VisibilityTimeout: 120
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt FailedDeliveries.Arn
+        maxReceiveCount: 5
+  DeliveryReceipts:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: event_id, AttributeType: S}]
+      KeySchema: [{AttributeName: event_id, KeyType: HASH}]
+      TimeToLiveSpecification: {AttributeName: expires, Enabled: true}
+  DeliveryRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal: {Service: lambda.amazonaws.com}
+      Policies:
+        - PolicyName: deliver
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes]
+                Resource: !GetAtt DeliveryQueue.Arn
+              - Effect: Allow
+                Action: [dynamodb:PutItem, dynamodb:GetItem, dynamodb:DeleteItem]
+                Resource: !GetAtt DeliveryReceipts.Arn
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource: !Sub '${Connections.Arn}/index/rooms'
+              - Effect: Allow
+                Action: execute-api:ManageConnections
+                Resource: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${Socket}/live/POST/@connections/*'
+              - Effect: Allow
+                Action: ses:SendEmail
+                Resource:
+                  - !Sub 'arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/fe3dr.com'
+                  - !Sub 'arn:aws:ses:${AWS::Region}:${AWS::AccountId}:configuration-set/fe3dr-production'
+                Condition:
+                  StringEquals:
+                    ses:FromAddress: orders@fe3dr.com
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt DeliveryLogs.Arn
+  DeliveryLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/mothersden-delivery
+      RetentionInDays: 14
+  DeliveryWorker:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: mothersden-delivery
+      Runtime: python3.13
+      Handler: delivery.handler
+      Architectures: [arm64]
+      Timeout: 20
+      MemorySize: 256
+      Role: !GetAtt DeliveryRole.Arn
+      Environment:
+        Variables:
+          TABLE: !Ref Connections
+          RECEIPTS: !Ref DeliveryReceipts
+          ENDPOINT: !Sub 'https://${Socket}.execute-api.${AWS::Region}.amazonaws.com/live'
+      Code:
+        S3Bucket: mothersden-releases-838547582458
+        S3Key: !Sub 'api/${Release}-delivery.zip'
+  DeliverySource:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      BatchSize: 1
+      ScalingConfig: {MaximumConcurrency: 3}
+      EventSourceArn: !GetAtt DeliveryQueue.Arn
+      FunctionName: !Ref DeliveryWorker
+  RetryTick:
+    Type: AWS::Events::Rule
+    Properties:
+      ScheduleExpression: rate(1 minute)
+      Targets:
+        - Id: dispatch
+          Arn: !GetAtt Api.Arn
+          Input: '{"job":"dispatch"}'
+  RetryInvoke:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Api
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt RetryTick.Arn
+  FailedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Mother’s Den delivery requires review before redrive
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{Name: QueueName, Value: !GetAtt FailedDeliveries.QueueName}]
+      Statistic: Maximum
+      ComparisonOperator: GreaterThanThreshold
+      Threshold: 0
+      Period: 60
+      EvaluationPeriods: 1
+      TreatMissingData: notBreaching
+  DeliveryAgeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Mother’s Den FIFO consumer stalled
+      Namespace: AWS/SQS
+      MetricName: ApproximateAgeOfOldestMessage
+      Dimensions: [{Name: QueueName, Value: !GetAtt DeliveryQueue.QueueName}]
+      Statistic: Maximum
+      ComparisonOperator: GreaterThanThreshold
+      Threshold: 120
+      Period: 60
+      EvaluationPeriods: 2
+      TreatMissingData: notBreaching
+  PublishFailures:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref Logs
+      FilterPattern: '"notification dispatch failed"'
+      MetricTransformations:
+        - MetricNamespace: MothersDen
+          MetricName: DispatchErrors
+          MetricValue: '1'
+  PublishAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Mother’s Den outbox retry failed
+      Namespace: MothersDen
+      MetricName: DispatchErrors
+      Statistic: Sum
+      ComparisonOperator: GreaterThanThreshold
+      Threshold: 0
+      Period: 60
+      EvaluationPeriods: 1
+      TreatMissingData: notBreaching
   Archive:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
@@ -193,16 +344,18 @@ Resources:
                           return {'statusCode': 403}
                   except (ValueError, TypeError):
                       return {'statusCode': 403}
-                  table.put_item(Item=dict(cid=cid, room=room, expires=int(expiry)))
+                  table.put_item(Item=dict(cid=cid, room=room, side=side, expires=int(expiry)))
                   return {'statusCode': 200, 'headers': {'Sec-WebSocket-Protocol': raw}}
               if route == '$disconnect':
                   table.delete_item(Key={'cid': cid})
                   return {'statusCode': 200}
               sender = table.get_item(Key={'cid': cid}, ConsistentRead=True).get('Item')
-              if not sender or sender['expires'] <= now or event.get('body') not in ('refresh','typing'):
+              if not sender or sender['expires'] <= now or event.get('body') not in ('refresh','typing','typing-start','typing-stop'):
                   return {'statusCode': 403}
               for peer in table.query(IndexName='rooms', KeyConditionExpression=Key('room').eq(sender['room']))['Items']:
                   if peer['cid'] != cid and peer['expires'] > now:
+                      if event['body'].startswith('typing-') and peer.get('side') == sender.get('side'):
+                          continue
                       try:
                           gateway.post_to_connection(ConnectionId=peer['cid'], Data=event['body'].encode())
                       except gateway.exceptions.GoneException:
@@ -296,6 +449,9 @@ Resources:
                 Action: [logs:CreateLogStream, logs:PutLogEvents]
                 Resource: !GetAtt Logs.Arn
               - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt DeliveryQueue.Arn
+              - Effect: Allow
                 Action: s3:PutObject
                 Resource: !Sub '${Archive.Arn}/orders/*'
               - Effect: Allow
@@ -340,6 +496,7 @@ Resources:
           AWS_LWA_READINESS_CHECK_PATH: /healthz
           S3_BUCKET: !Ref Media
           ARCHIVE_BUCKET: !Ref Archive
+          DELIVERY_QUEUE: !Ref DeliveryQueue
           AWS_LWA_PASS_THROUGH_PATH: /internal/archive
           SOCKET_KEY: !Sub '{{resolve:secretsmanager:${SocketKey}:SecretString}}'
           SOCKET_URL: !Sub 'wss://${Socket}.execute-api.${AWS::Region}.amazonaws.com/live'

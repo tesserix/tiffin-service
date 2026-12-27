@@ -24,14 +24,13 @@ func (s *Server) socketTicket(c *gin.Context) {
 			return
 		}
 		id, side = thread.ID, "customer"
-	} else {
-		var assigned bool
-		if err := s.Chat.Assigned(ctx, id, claims(c).Sub, &assigned); err != nil || !assigned {
-			c.Status(403)
-			return
-		}
 	}
-	raw := fmt.Sprintf("%s.%d.%d.%s", id, s.Now().Unix()+45, claims(c).Exp, side)
+	room, err := s.Chat.LiveRoom(ctx, id, claims(c).Sub, side == "staff")
+	if err != nil {
+		c.Status(403)
+		return
+	}
+	raw := fmt.Sprintf("%s.%d.%d.%s", room, s.Now().Unix()+45, claims(c).Exp, side)
 	mac := hmac.New(sha256.New, []byte(s.SocketKey))
 	mac.Write([]byte(raw))
 	c.JSON(200, gin.H{"url": s.SocketURL, "ticket": fmt.Sprintf("%s.%x", raw, mac.Sum(nil))})
