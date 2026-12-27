@@ -7,6 +7,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/tesserix/tiffin-service/api/internal/db"
 )
 
 var ErrQueue = errors.New("chat unavailable: accept the first waiting chat and finish your active chat before taking another")
@@ -49,10 +51,16 @@ type Feed struct {
 func (s *Service) Feed(ctx context.Context, user string, staff bool) (Feed, error) {
 	var f Feed
 	if !staff {
-		err := s.pool.QueryRow(ctx, `select state,
+		query := `select state,
  case when state='waiting' then (select count(*) from chat_threads where state in ('active','waiting') and ticket<=t.ticket) else 0 end,
  case when state='waiting' then (select count(*) from chat_threads where state='waiting' and ticket<=t.ticket) else 0 end
- from chat_threads t where user_id=$1`, user).Scan(&f.State, &f.Position, &f.Waiting)
+ from chat_threads t where user_id=$1`
+		if db.CustomerScoped(ctx) {
+			query = `select state, case when state='waiting' then coalesce(q.position,0) else 0 end,
+ case when state='waiting' then coalesce(q.waiting,0) else 0 end
+ from chat_threads left join queue_position q on true where user_id=$1`
+		}
+		err := s.pool.QueryRow(ctx, query, user).Scan(&f.State, &f.Position, &f.Waiting)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return f, err
 		}

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/tesserix/tiffin-service/api/internal/db"
 )
 
 const (
@@ -161,6 +163,18 @@ func (s *Server) callback(c *gin.Context) {
 		fail()
 		return
 	}
+	ctx = db.VerifiedLogin(ctx, p.Email)
+	if host == vendorHost {
+		allowed, err := s.Customers.IsAdmin(ctx, p.Email)
+		if err != nil {
+			fail()
+			return
+		}
+		if !allowed {
+			c.Redirect(http.StatusSeeOther, "/login?error=access")
+			return
+		}
+	}
 	u, err := s.Customers.Upsert(ctx, p.Email, p.Name)
 	if err != nil {
 		fail()
@@ -168,11 +182,8 @@ func (s *Server) callback(c *gin.Context) {
 	}
 	next := destination(host, flow[2])
 	if host == vendorHost && !u.IsAdmin {
-		if !u.IsChef {
-			c.Redirect(http.StatusSeeOther, "/login?error=access")
-			return
-		}
-		next = "/admin/messages"
+		c.Redirect(http.StatusSeeOther, "/login?error=access")
+		return
 	}
 	token, err := s.Signer.Issue(u.ID, u.Email, time.Hour)
 	if err != nil {
