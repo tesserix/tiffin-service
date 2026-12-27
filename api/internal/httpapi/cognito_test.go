@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/tesserix/tiffin-service/api/internal/auth"
 )
 
 func TestCognitoLogin(t *testing.T) {
@@ -213,5 +216,35 @@ func TestNativeLogin(t *testing.T) {
 	u, err := url.Parse(flow.URL)
 	if err != nil || u.Host != "login.fe3dr.com" || u.Query().Get("redirect_uri") != "app.tesserix.tiffin://callback" || u.Query().Get("state") != flow.State || u.Query().Get("code_challenge_method") != "S256" || strings.Contains(flow.URL, flow.Verifier) {
 		t.Fatal("incorrect mobile authorization binding")
+	}
+}
+
+func TestPortalSessionLifetime(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	signer, err := auth.NewSigner(strings.Repeat("x", 32), func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Deps: Deps{Signer: signer}}
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("GET", "/api/v1/auth/callback", nil)
+	s.startPortalSession(c, "fixture", "customer@example.test", "", "/")
+	cookies := w.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != sessionKey {
+		t.Fatal("missing portal session")
+	}
+	session := cookies[0]
+	if session.MaxAge != 43200 || !session.Secure || !session.HttpOnly || session.Domain != "" ||
+		session.Path != "/" || session.SameSite != http.SameSiteLaxMode {
+		t.Errorf("expected a persistent private 12-hour cookie, got MaxAge=%d", session.MaxAge)
+	}
+	now = now.Add(12*time.Hour - time.Second)
+	if claims, err := signer.Verify(session.Value); err != nil || claims.Sub != "fixture" || claims.Mobile {
+		t.Error("portal token expired early or lost its identity")
+	}
+	now = now.Add(time.Second)
+	if _, err := signer.Verify(session.Value); err == nil {
+		t.Error("expired session accepted")
 	}
 }

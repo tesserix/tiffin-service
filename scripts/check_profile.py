@@ -12,10 +12,13 @@ def check(browser, staff, width, picture):
         page = context.new_page()
         user = dict(id="1", name="Maya Rao", email="maya@example.test", is_admin=staff)
         logout = []
+        failures = {320: [503], 768: [503, 503]}.get(width, [])
 
         def respond(route):
             path = urlsplit(route.request.url).path
             if path == "/api/v1/me":
+                if failures:
+                    return route.fulfill(status=failures.pop(), json={"error": "Temporary outage"})
                 return route.fulfill(json={"user": user, "picture": picture})
             if path == "/api/v1/auth/logout":
                 logout.append(route.request.method)
@@ -51,6 +54,10 @@ def check(browser, staff, width, picture):
 
         page.route("**/*", respond)
         page.goto("http://localhost:4173" + ("/admin" if staff else "/"))
+        if width == 768:
+            alert = page.get_by_role("alert").filter(has_text="check your session")
+            alert.get_by_role("button", name="Retry").click(timeout=5000)
+            expect(alert).to_have_count(0)
         trigger = page.get_by_role("button", name="Account for Maya Rao")
         expect(trigger).to_be_visible()
         box = trigger.bounding_box()
