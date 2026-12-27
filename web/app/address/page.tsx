@@ -6,7 +6,7 @@ import { Loading } from "@/components/ui";
 
 export default function AddressPage() {
   const { user, ready } = useSession();
-  const { details } = useDeliveryDetails();
+  const { details } = useDeliveryDetails(true);
   if (!ready) return <Loading />;
   return (
     <main className="mx-auto max-w-xl space-y-5 px-4 py-8">

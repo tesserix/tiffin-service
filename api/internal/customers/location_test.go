@@ -26,7 +26,7 @@ func TestAmazonLocation(t *testing.T) {
 		calls++
 		raw, _ := io.ReadAll(req.Body)
 		if strings.Contains(req.URL.Host, "places.geo") {
-			if !strings.Contains(string(raw), "Storage") || !strings.Contains(string(raw), "AUS") {
+			if !strings.Contains(string(raw), "AUS") || (strings.Contains(req.URL.Path, "geocode") && !strings.Contains(string(raw), "Storage")) {
 				t.Fatal("expected Australian storage-mode geocoding")
 			}
 		} else if !strings.Contains(req.URL.Host, "routes.geo") || !strings.Contains(string(raw), "[145.123,-37.8]") {
@@ -48,6 +48,14 @@ func TestAmazonLocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	body = strings.ReplaceAll(strings.ReplaceAll(result, "AUS", "NZL"), "AU", "NZ")
+	if choices, err := loc.Suggest(ctx, "12 Example", to); err != nil || len(choices) != 0 {
+		t.Fatal("non-Australian suggestion")
+	}
+	body = result
+	if choices, err := loc.Suggest(ctx, "3/12 Example", to); err != nil || len(choices) != 1 || choices[0].Line1 != "3/12 Example Street" {
+		t.Fatal("missing Australian unit suggestion")
+	}
 	body = `{"Routes":[{"Summary":{"Distance":5001,"Duration":600}}]}`
 	from := billing.Point{Lat: -37.84, Lng: 145.12}
 	for range 2 {
@@ -55,8 +63,16 @@ func TestAmazonLocation(t *testing.T) {
 			t.Fatalf("incorrect road distance %v, %v", km, err)
 		}
 	}
-	if calls != 5 {
+	if calls != 7 {
 		t.Fatalf("expected one route lookup, %d total calls", calls)
+	}
+	body = strings.ReplaceAll(strings.ReplaceAll(result, "AUS", "NZL"), "AU", "NZ")
+	if choices, err := loc.Suggest(ctx, "12 Example", to); err != nil || len(choices) != 0 {
+		t.Fatal("non-Australian suggestion")
+	}
+	body = result
+	if choices, err := loc.Suggest(ctx, "3/12 Example", to); err != nil || len(choices) != 1 || choices[0].Line1 != "3/12 Example Street" {
+		t.Fatal("missing Australian unit suggestion")
 	}
 	body = `{"Routes":[]}`
 	if _, err := loc.DriveKm(ctx, to, from); err == nil {

@@ -8,7 +8,7 @@ import { Button, Card, ErrorNote, Field, inputCls } from "./ui";
 
 export const distanceLabel = (km: number) => (Math.ceil(km * 100) / 100).toFixed(2) + " km";
 
-export function useDeliveryDetails() {
+export function useDeliveryDetails(standalone = false) {
   const { user, address, refresh } = useSession();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -31,7 +31,7 @@ export function useDeliveryDetails() {
   const key = JSON.stringify([line1, suburb, postcode]);
   const [estimate, setEstimate] = useState<{ key: string; message: string } | null>(null);
   useEffect(() => {
-    if (!user || !validAddress || profileReady) return;
+    if (!user || !validAddress || (profileReady && !standalone)) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
@@ -46,7 +46,7 @@ export function useDeliveryDetails() {
       }
     }, 650);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [key, line1, suburb, postcode, validAddress, user, profileReady]);
+  }, [key, line1, suburb, postcode, validAddress, user, profileReady, standalone]);
 
   const saveProfile = async () => {
     if (!validPhone || !validAddress) {
@@ -81,11 +81,8 @@ export function useDeliveryDetails() {
         <Field label="Suburb (required)"><input required autoComplete="address-level2" className={inputCls} value={form.suburb} onChange={(e) => setForm({ ...form, suburb: e.target.value })} /></Field>
         <Field label="Postcode (required)"><input required autoComplete="postal-code" className={inputCls} inputMode="numeric" value={form.postcode} onChange={(e) => setForm({ ...form, postcode: e.target.value })} /></Field>
       </div>
-      {validAddress && !profileReady && <p role="status" className="rounded-xl bg-brand-soft p-3 text-sm text-brand">
+      {validAddress && (!profileReady || standalone) && <p role="status" className="rounded-xl bg-brand-soft p-3 text-sm text-brand">
         {estimate?.key === key ? estimate.message : "Checking driving distance…"}
-      </p>}
-      {profileReady && address && config && <p className="rounded-xl bg-brand-soft p-3 text-sm text-brand">
-        {distanceLabel(address.distance_km)} by road · {money(config.delivery_bands.find((b) => !b.max_km || address.distance_km <= b.max_km)?.cents ?? 0)} per delivery
       </p>}
       <Field label="Delivery notes" hint="Gate code, leave at door…"><input className={inputCls} value={form.instructions} onChange={(e) => setForm({ ...form, instructions: e.target.value })} /></Field>
       <ErrorNote message={error} />
