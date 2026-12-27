@@ -94,3 +94,38 @@ func TestOrderRefreshRooms(t *testing.T) {
 		t.Fatalf("refresh audience %d/%d: %v", staff, customer, err)
 	}
 }
+
+func TestCorrectionsRetainHistoryAndReconcileDeliveredSales(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	actor := f.userIDs["Ben"]
+	day := f.dayIDs["Asha"]
+	for _, status := range []string{"accepted", "preparing", "ready", "out_for_delivery", "delivered"} {
+		if err := f.k.AdvanceBy(ctx, day, status, "", actor); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var expected int
+	if err := f.pool.QueryRow(ctx, "select total_cents from order_days where id=$1", day).Scan(&expected); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := f.k.Statement(ctx, "2026-12")
+	var report struct {
+		Profit  int
+		Entries []struct{ Reason string }
+	}
+	if err != nil || json.Unmarshal(raw, &report) != nil || report.Profit != expected || expected <= 0 {
+		t.Fatalf("delivered sales: %s %v", raw, err)
+	}
+	entry := kitchen.Entry{ID: actor, Day: "2020-01-02", Kind: "expense", Label: "Fuel", Cents: 850}
+	if err := f.k.Record(ctx, actor, entry); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.k.Record(ctx, actor, kitchen.Entry{ID: actor, Kind: "void", Note: "Receipt entered twice"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = f.k.Statement(ctx, "2020")
+	if err != nil || json.Unmarshal(raw, &report) != nil || report.Profit != 0 || len(report.Entries) != 1 || report.Entries[0].Reason == "" {
+		t.Fatalf("missing correction: %s %v", raw, err)
+	}
+}

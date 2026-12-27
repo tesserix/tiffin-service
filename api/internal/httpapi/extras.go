@@ -34,7 +34,7 @@ func (s *Server) adminStartRun(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	n, err := s.Delivery.StartRun(c.Request.Context(), in.Date)
+	n, err := s.Delivery.StartRun(c.Request.Context(), in.Date, claims(c).Sub)
 	if err != nil {
 		s.fail(c, err)
 		return

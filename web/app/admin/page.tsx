@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useOrderUpdates } from "@/lib/useOrderUpdates";
-import type { Card as KitchenCard } from "@/lib/types";
+import type { AvailabilityDay, Card as KitchenCard } from "@/lib/types";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { addDays, dayLabel, money } from "@/lib/format";
@@ -21,7 +21,9 @@ export default function Dashboard() {
   const { data, error, reload } = useLoad(() => api<Overview>(`/admin/analytics?from=${addDays(to, -(range - 1))}&to=${to}`), `${to}:${range}`);
   const queue = useLoad(() => api<{ cards: KitchenCard[] }>(`/admin/queue?date=${to}`), to);
   const ledger = useLoad(() => api<{ profit: number; costs: number; sales: number }>(`/admin/inventory?period=${to}`), to);
-  const live = useOrderUpdates("staff", !!to, () => { reload(); queue.reload(); ledger.reload(); });
+  const upcoming = useLoad(() => api<{ days: AvailabilityDay[] }>("/admin/availability?days=14"), to);
+  const booked = upcoming.data?.days.filter(d => d.date > to && d.booked > 0) ?? [];
+  const live = useOrderUpdates("staff", !!to, () => { reload(); queue.reload(); ledger.reload(); upcoming.reload(); });
   const cards = queue.data?.cards ?? [];
   const open = cards.filter(c => ["placed","accepted","preparing"].includes(c.status));
   const tasks = open.flatMap(c => (c.lines ?? []).map(l => ({ ...l, event: c.history?.find(e => e.line === l.id) })));
@@ -36,7 +38,7 @@ export default function Dashboard() {
           {[7, 30, 90].map((r) => <Button key={r} size="sm" variant={range === r ? "primary" : "ghost"} onClick={() => setRange(r)}>Last {r} days</Button>)}
         </div>
       </div>
-      <ErrorNote message={error ?? queue.error ?? ledger.error} />
+      <ErrorNote message={error ?? queue.error ?? ledger.error ?? upcoming.error} />
       <Card>
         <div className="flex flex-wrap justify-between gap-2"><h2 className="font-semibold">Today in the kitchen · {live ? "Live" : "Auto-refresh"}</h2><Link className="font-semibold text-brand underline" href="/admin/queue">Open kitchen →</Link></div>
         {queue.data && <div className="my-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
@@ -46,6 +48,15 @@ export default function Dashboard() {
           <Kpi label="Ready to dispatch" value={String(cards.filter(c => c.status === "ready").length)} />
         </div>}
         {tasks.filter(l => l.event?.action === "claim").map(l => <p className="text-sm" key={l.id}>{l.event?.chef || "Kitchen"} · {l.qty} × {l.name}</p>)}
+        {booked.length > 0 && <div className="mt-4">
+          <h3 className="text-sm font-semibold">Upcoming preparation</h3>
+          <div className="mt-2 flex gap-2 overflow-x-auto pb-2">{booked.map(d => (
+            <Link key={d.date} href={`/admin/queue?date=${d.date}`} className="shrink-0 rounded-lg border border-line px-4 py-2 hover:bg-cream">
+              <span className="block text-sm text-muted">{dayLabel(d.date)}</span>
+              <strong>{d.booked} booked →</strong>
+            </Link>
+          ))}</div>
+        </div>}
         {ledger.data && <Link className="mt-3 block rounded-lg bg-cream p-3 text-sm font-semibold" href="/admin/inventory">Delivered sales {money(ledger.data.sales)} · Expenses {money(ledger.data.costs)} · Operating result {money(ledger.data.profit)} →</Link>}
       </Card>
       <h2 className="text-lg font-semibold">Last {range} days</h2>

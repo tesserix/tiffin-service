@@ -139,11 +139,19 @@ func TestStartRunSendsEveryReadyOrderOut(t *testing.T) {
 	for _, to := range []string{"accepted", "preparing", "ready"} {
 		_ = f.kit.Advance(ctx, f.dayIDs["3000"], to)
 	}
-	n, err := f.svc.StartRun(ctx, "2026-12-22")
+	var actor string
+	if err := f.svc.Pool().QueryRow(ctx, "select id from users limit 1").Scan(&actor); err != nil {
+		t.Fatal(err)
+	}
+	n, err := f.svc.StartRun(ctx, "2026-12-22", actor)
 	if err != nil || n != 1 {
 		t.Fatalf("started %d, %v", n, err)
 	}
 	run, _ := f.svc.Run(ctx, "2026-12-22")
+	var logged int
+	if err := f.svc.Pool().QueryRow(ctx, "select count(*) from kitchen_events where actor=$1 and action='out_for_delivery'", actor).Scan(&logged); err != nil || logged != 1 {
+		t.Fatalf("dispatch history = %d, %v", logged, err)
+	}
 	statuses := map[string]string{}
 	for _, s := range run.Stops {
 		statuses[s.ID] = s.Status
