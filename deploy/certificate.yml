@@ -1,12 +1,65 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Mother’s Den CloudFront certificate in us-east-1
+Description: Request the two Mother’s Den CloudFront names via the permitted ACM API from Mumbai
 Resources:
-  Certificate:
-    Type: AWS::CertificateManager::Certificate
+  CertificateRole:
+    Type: AWS::IAM::Role
     Properties:
-      DomainName: mothersden.fe3dr.com
-      SubjectAlternativeNames: [admin-mothersden.fe3dr.com]
-      ValidationMethod: DNS
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal: {Service: lambda.amazonaws.com}
+      Policies:
+        - PolicyName: request-mothersden-dns-certificate
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: acm:RequestCertificate
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-1
+                    acm:ValidationMethod: DNS
+                  ForAllValues:StringEquals:
+                    acm:DomainNames: [mothersden.fe3dr.com, admin-mothersden.fe3dr.com]
+  Requester:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.handler
+      Role: !GetAtt CertificateRole.Arn
+      Timeout: 60
+      Code:
+        ZipFile: |
+          import boto3
+          import cfnresponse
+          import hashlib
+
+          def handler(event, context):
+              physical = event.get("PhysicalResourceId")
+              if event["RequestType"] != "Create":
+                  cfnresponse.send(event, context, cfnresponse.SUCCESS, {}, physical)
+                  return
+              try:
+                  token = hashlib.sha256(event["StackId"].encode()).hexdigest()[:32]
+                  result = boto3.client("acm", region_name="us-east-1").request_certificate(
+                      DomainName="mothersden.fe3dr.com",
+                      SubjectAlternativeNames=["admin-mothersden.fe3dr.com"],
+                      ValidationMethod="DNS", IdempotencyToken=token)
+              except Exception as error:
+                  code = getattr(error, "response", {}).get("Error", {}).get("Code", type(error).__name__)
+                  cfnresponse.send(event, context, cfnresponse.FAILED, {}, reason=code)
+                  return
+              cfnresponse.send(event, context, cfnresponse.SUCCESS, {}, result["CertificateArn"])
+  Certificate:
+    Type: Custom::MothersDenCertificate
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ServiceToken: !GetAtt Requester.Arn
+      ServiceTimeout: 120
 Outputs:
   CertificateArn:
     Value: !Ref Certificate

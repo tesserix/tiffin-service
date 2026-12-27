@@ -30,7 +30,7 @@ separate from the repository’s artifact publisher.
 
 1. Apply foundation.yml in ap-south-1 with named IAM capability. The management
    principal and GitHub main branch can assume tiffin-service-production-deploy.
-   Apply certificate.yml in us-east-1. Add just the ACM DNS validation CNAMEs
+   Apply certificate.yml in ap-south-1 with IAM capability. The custom resource requests the certificate through ACM in us-east-1 because regional policy disallows CloudFormation there. Add just the ACM DNS validation CNAMEs
    at the authoritative DNS provider and check issuance.
 2. From an approved private hosted maintenance connection to prod-postgres,
    run psql -X on postgres with bootstrap.sql and the approved owner supplied
