@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, cognito, getToken, setToken } from "@/lib/api";
+import { api, ApiError, cognito, getToken, setToken } from "@/lib/api";
 import type { Address, PublicConfig, User } from "@/lib/types";
 
 type Session = {
@@ -20,25 +20,46 @@ export const useSession = () => {
   return v;
 };
 
+function accessDenied(error: unknown) {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403);
+}
+
+async function loadProfile() {
+  const read = () => api<{ user: User; picture?: string; address?: Address }>("/me");
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof ApiError && error.status < 500 && error.status !== 429) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return read();
+  }
+}
+
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [address, setAddress] = useState<Address | null>(null);
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [logoutError, setLogoutError] = useState(false);
+  const [profileError, setProfileError] = useState(false);
   const [ready, setReady] = useState(false);
 
   const refresh = useCallback(async () => {
     if (cognito || getToken()) {
       try {
-        const me = await api<{ user: User; picture?: string; address?: Address }>("/me");
+        const me = await loadProfile();
         setUser({ ...me.user, picture: me.picture });
         setAddress(me.address ?? null);
-      } catch {
+      } catch (error) {
+        if (!accessDenied(error)) {
+          setProfileError(true);
+          return;
+        }
         if (!cognito) setToken(null);
         setUser(null);
         setAddress(null);
       }
     }
+    setProfileError(false);
     setReady(true);
   }, []);
 
@@ -77,6 +98,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const value = useMemo(() => ({ user, address, config, ready, refresh, login, logout }), [user, address, config, ready, refresh, login, logout]);
   return <Ctx.Provider value={value}>
     {children}
+    {profileError && !logoutError && <div role="alert" className="fixed inset-x-4 bottom-5 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-line bg-white p-4 shadow-xl">
+      We couldn’t check your session. Please try again.
+      <button className="min-h-11 font-semibold text-brand" onClick={() => void refresh()}>Retry</button>
+    </div>}
     {logoutError && <div role="alert" className="fixed inset-x-4 bottom-5 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-line bg-white p-4 shadow-xl">
       Sign out failed. You’re still signed in.
       <button className="min-h-11 font-semibold text-brand" onClick={() => { setLogoutError(false); logout(); }}>Retry</button>
