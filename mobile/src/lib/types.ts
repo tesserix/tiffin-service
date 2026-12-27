@@ -1,6 +1,7 @@
 export type Item = {
+  portion?: string;
   id: string; name: string; description: string; kind: "item" | "thali";
-  price_cents: number; photo_key: string; active: boolean; sizes?: { size: string; price_cents: number }[];
+  price_cents: number; photo_key: string; active: boolean; sizes?: { portion?: string; size: string; price_cents: number }[];
 };
 export type MenuDay = {
   date: string; items: Item[]; open: boolean; reason?: "paused" | "closed_day" | "cutoff" | "sold_out";
@@ -20,7 +21,7 @@ export type OrderDay = {
   rewards: RewardLine[]; points_spent: number;
   can_modify: boolean; can_cancel: boolean; cancel_fee_now_cents: number;
 };
-export type Order = { payid?: string; payid_name?: string; id: string; payment_method: string; owed_applied_cents: number; created_at: string; days: OrderDay[] };
+export type Order = { dietary?: string; payid?: string; payid_name?: string; id: string; payment_method: string; owed_applied_cents: number; created_at: string; days: OrderDay[] };
 export type Quote = {
   days: { date: string; items_cents: number; delivery_fee_cents: number; total_cents: number }[];
   owed_cents: number; total_cents: number; distance_km: number;

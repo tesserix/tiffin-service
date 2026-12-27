@@ -25,6 +25,7 @@ var (
 )
 
 type Item struct {
+	Portion     string   `json:"portion,omitempty"`
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
@@ -356,7 +357,11 @@ func (s *Service) SetDay(ctx context.Context, day string, itemIDs []string) erro
 
 // CustomerMenu is today through today+13 with only active items.
 func (s *Service) CustomerMenu(ctx context.Context) ([]Day, error) {
-	return s.rangeFromToday(ctx, settings.CustomerWindowDays, true)
+	days, err := s.rangeFromToday(ctx, settings.CustomerWindowDays, true)
+	for _, day := range days {
+		addPortions(day.Items)
+	}
+	return days, err
 }
 
 // OwnerMenu is today through today+29 including retired items, so the owner can fix them.

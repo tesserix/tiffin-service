@@ -79,7 +79,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     </nav>
   );
   return (
-    <div className="min-h-screen bg-[#f5f7f6]">
+    <div className="min-h-screen bg-[#f5f7f6]" data-dashboard={path === "/admin" || undefined}>
       <header className="sticky top-0 z-30 border-b border-line bg-white/95 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-[94rem] items-center gap-1 px-2 sm:gap-3 sm:px-6">
           <Dialog open={open} onOpenChange={setOpen}>
@@ -105,7 +105,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         <aside className="sticky top-16 hidden h-[calc(100dvh-4rem)] w-56 shrink-0 overflow-y-auto border-x border-line bg-paper px-2 py-5 lg:block">
           {navigation}
         </aside>
-        <main className="min-w-0 flex-1 py-5 sm:py-7">{children}</main>
+        <main className="min-w-0 flex-1 py-5 sm:py-7" tabIndex={path === "/admin" ? 0 : undefined}>{children}</main>
       </div>
     </div>
   );

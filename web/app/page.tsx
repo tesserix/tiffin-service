@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Plus, Search, Truck, X } from "lucide-react";
 import { Tabs } from "radix-ui";
-import { dishDescription } from "@/lib/dishes";
+import { dishDescription, portionFor } from "@/lib/dishes";
 import { api } from "@/lib/api";
 import { addBulk, cartKey, parseKey, pruneCart, setQty, useCart } from "@/lib/cart";
 import { addDays, cutoffPhrase, dayParts, longDay, money, priceFor, sizeName, windowLabel } from "@/lib/format";
@@ -23,6 +23,11 @@ function SizePicker({ item, size, onChange }: { item: Item; size: string; onChan
   );
 }
 
+function Portion({ item, size }: { item: Item; size?: string }) {
+  const portion = portionFor(item, size);
+  return portion ? <p className="mt-2 text-sm font-medium text-brand">{portion} per serving</p> : null;
+}
+
 function ItemCard({ item, date, cart, closed }: { item: Item; date: string; cart: Record<string, number> | undefined; closed: boolean }) {
   const [size, setSize] = useState<string>(item.sizes[0]?.size ?? "");
   const sized = item.sizes.length > 0;
@@ -37,6 +42,7 @@ function ItemCard({ item, date, cart, closed }: { item: Item; date: string; cart
         <h3 className="text-lg font-semibold leading-snug">{item.name}</h3>
         <p className="mt-1 text-sm text-muted">{dishDescription(item.description)}</p>
         {sized && <SizePicker item={item} size={size} onChange={setSize} />}
+        <Portion item={item} size={size} />
         {parts.length > 0 && <p className="mt-2 flex-1 text-[13px] text-muted">{parts.map((c) => `${c.qty} × ${c.name}`).join(" · ")}</p>}
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4">
           <span className="text-lg font-semibold tabular-nums">{money(priceFor(item, size))}</span>
@@ -85,6 +91,7 @@ function BulkPanel({ days: allDays }: { days: MenuDay[] }) {
           <Stepper qty={qty} label="meals per day" onChange={(n) => setQ(Math.max(1, n))} />
         </div>
       </div>
+      <Portion item={current.item} size={size} />
       <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Days">
         {dates.map((d) => {
           const p = dayParts(d);

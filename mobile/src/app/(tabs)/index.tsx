@@ -47,7 +47,7 @@ export default function MenuScreen() {
   const label = (d: string) => (config && d === config.today ? "Today" : config && d === addDays(config.today, 1) ? "Tomorrow" : shortDay(d));
 
   const renderItem = ({ item }: { item: Item }) => {
-    const options = item.sizes?.length ? item.sizes : [{size: "", price_cents: item.price_cents}];
+    const options = item.sizes?.length ? item.sizes : [{size: "", portion: item.portion, price_cents: item.price_cents}];
     const closed = day && !day.open;
     return (
       <View style={s.cell}>
@@ -57,12 +57,12 @@ export default function MenuScreen() {
         </View>
         <Text style={s.name}>{item.name}</Text>
         <Text style={s.desc}>{item.description.replace(/\s*·?\s*Photo credits:.*$/i, "")}</Text>
-        {options.map(({size, price_cents}) => {
+        {options.map(({size, price_cents, portion}) => {
           const key = size ? item.id + "@" + size : item.id;
           const name = item.name + " " + size;
           const qty = day ? cart[day.date]?.[key] ?? 0 : 0;
           return <View key={key} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
-            <Text style={s.price}>{size && size + " · "}{money(price_cents)}</Text>
+            <View><Text style={s.price}>{size && size + " · "}{money(price_cents)}</Text>{!!portion && <Text style={s.desc}>{portion} per serving</Text>}</View>
             {!closed && day && (qty ? <Stepper qty={qty} label={name} onChange={n => setQty(day.date, key, n)} /> :
               <Pressable accessibilityRole="button" accessibilityLabel={"Add " + name} onPress={() => setQty(day.date, key, 1)}
                 style={({pressed}) => [s.add, {opacity: pressed ? .75 : 1}]}><Text style={{color: color.white, fontWeight: font.bold}}>＋ Add</Text></Pressable>)}

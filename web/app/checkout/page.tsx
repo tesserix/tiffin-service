@@ -4,6 +4,8 @@ import { usePayment } from "@/components/Payment";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { portionFor } from "@/lib/dishes";
+import { notesRemaining } from "@/lib/kitchen";
 import { api, placeOrder } from "@/lib/api";
 import { cartKey, cartLines, clearCart, setQty, setRewardQty, useCart, useRewardCart } from "@/lib/cart";
 import { longDay, money, policyText, pointsLabel, priceFor, sizeName } from "@/lib/format";
@@ -22,6 +24,9 @@ export default function Checkout() {
   const [priced, setPriced] = useState<{ key: string; quote: Quote } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dietary, setDietary] = useState("");
+  const [spice, setSpice] = useState("");
+  const [requests, setRequests] = useState("");
+  const remaining = notesRemaining(dietary.trim(), spice, requests.trim());
   const [busy, setBusy] = useState(false);
   useEffect(() => { api<{ days: MenuDay[] }>("/menu").then((r) => setDays(r.days)).catch((e: Error) => setError(e.message)); }, []);
   useEffect(() => { api<{ rewards: Reward[] }>("/rewards").then((r) => setRewards(r.rewards)).catch(() => undefined); }, []);
@@ -43,8 +48,8 @@ export default function Checkout() {
     setBusy(true);
     setError(null);
     try {
-      if (!user || !profileReady || !quote) { setBusy(false); return; }
-      const id = await placeOrder("/orders", user.id, { ...body, dietary, expected_delivery_cents: quote.days[0].delivery_fee_cents });
+      if (!user || !profileReady || !quote || remaining < 0) { setBusy(false); return; }
+      const id = await placeOrder("/orders", user.id, { ...body, dietary: dietary.trim(), spice_level: spice, kitchen_notes: requests.trim(), expected_delivery_cents: quote.days[0].delivery_fee_cents });
       clearCart();
       router.push("/orders?placed=" + encodeURIComponent(id));
     } catch (e) {
@@ -77,7 +82,7 @@ export default function Checkout() {
                 const it = itemOf(date, l.item_id);
                 return (
                   <li key={cartKey(l.item_id, l.size)} className="flex items-center justify-between gap-3 py-2.5">
-                    <span>{it ? `${it.name}${l.size ? ` (${sizeName(l.size)})` : ""}` : "Unavailable item"}<span className="block text-sm text-muted">{it ? money(priceFor(it, l.size)) : "No longer on the menu"}</span></span>
+                    <span>{it ? `${it.name}${l.size ? ` (${sizeName(l.size)})` : ""}` : "Unavailable item"}{it && portionFor(it, l.size) && <span className="block text-sm text-brand">{portionFor(it, l.size)} per serving</span>}<span className="block text-sm text-muted">{it ? money(priceFor(it, l.size)) : "No longer on the menu"}</span></span>
                     <Stepper qty={l.qty} label={it?.name ?? "item"} onChange={(n) => setQty(date, cartKey(l.item_id, l.size), n)} />
                   </li>
                 );
@@ -106,7 +111,25 @@ export default function Checkout() {
         ) : (
           <>
             {details}
-            <Card><Field label="Allergies or dietary requirements" hint="Applies to all meals in this order. For severe allergies, confirm with the kitchen before ordering."><textarea className={inputCls} maxLength={500} value={dietary} onChange={e=>setDietary(e.target.value)} /></Field></Card>
+            <Card className="space-y-3">
+              <h2 className="text-lg font-semibold">Kitchen notes</h2>
+              <p className="text-sm text-muted">Optional · Applies to all meals in this order.</p>
+              <Field label="Allergies or dietary requirements" hint="For severe allergies, confirm with the kitchen before ordering.">
+                <textarea className={inputCls} maxLength={500} value={dietary} onChange={e => setDietary(e.target.value)} />
+              </Field>
+              <Field label="Spice level">
+                <select className={inputCls} value={spice} onChange={e => setSpice(e.target.value)}>
+                  <option value="">Kitchen default</option>
+                  <option value="mild">Mild</option>
+                  <option value="medium">Medium</option>
+                  <option value="hot">Hot</option>
+                </select>
+              </Field>
+              <Field label="Special requests">
+                <textarea className={inputCls} placeholder="e.g. No onion in the chicken curry" maxLength={500} value={requests} onChange={e => setRequests(e.target.value)} />
+              </Field>
+              <p className="text-sm text-muted" role="status">{remaining < 0 ? `Shorten kitchen notes by ${-remaining} characters to place your order.` : `${remaining} characters remaining`}</p>
+            </Card>
             {!profileReady && <p role="status" className="text-sm font-medium text-brand">Save your phone number and delivery address to continue.</p>}
             {quote && profileReady && (
               <Card>
@@ -126,7 +149,7 @@ export default function Checkout() {
                   </dl>
                 )}
                 {picker}
-                <Button className="mt-4 w-full" disabled={busy} onClick={place}>{busy ? "Placing order…" : `Place order · ${money(quote.total_cents)}`}</Button>
+                <Button className="mt-4 w-full" disabled={busy || remaining < 0} onClick={place}>{busy ? "Placing order…" : `Place order · ${money(quote.total_cents)}`}</Button>
               </Card>
             )}
             <ErrorNote message={error} />

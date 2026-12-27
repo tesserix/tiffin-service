@@ -156,7 +156,7 @@ function Kitchen({ initial }: { initial: string | null }) {
                 </div>
                 <Chip tone={statusTone(c.status)}>{statusLabel[c.status]}</Chip>
               </div>
-              {c.dietary&&<p className="mt-2 break-words rounded-md bg-amber-100 p-3 font-semibold text-amber-950">Allergies &amp; dietary requirements · {c.dietary}</p>}
+              {c.dietary&&<p className="mt-2 whitespace-pre-wrap break-words rounded-md bg-amber-100 p-3 font-semibold text-amber-950">Allergies &amp; kitchen notes · {c.dietary}</p>}
               <ul className="my-3 divide-y divide-line border-y border-line">{c.lines?.map(l => {
                 const last = c.history?.find(e => e.line === l.id);
                 const assigned = last?.action === "claim";

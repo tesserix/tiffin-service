@@ -191,7 +191,7 @@ function Orders() {
             </div>
             <details className="mb-2 text-xs text-muted"><summary className="cursor-pointer">Full order reference</summary><code className="break-all">{o.id}</code></details>
             <div className="space-y-3">
-              {o.dietary&&<p className="mb-2 break-words text-sm">Allergies &amp; dietary requirements · {o.dietary}</p>}
+              {o.dietary&&<p className="mb-2 whitespace-pre-wrap break-words text-sm">Allergies &amp; kitchen notes · {o.dietary}</p>}
               {o.days.map((d) => (
                 <Card key={d.id} className={d.status === "cancelled" ? "opacity-70" : ""}>
                   <div className="flex flex-wrap items-center justify-between gap-2">

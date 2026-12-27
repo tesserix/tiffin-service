@@ -1,7 +1,8 @@
+import { notesRemaining } from "@/lib/kitchen";
 import { parseItem, mealPrice } from "@/lib/portal";
 import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button, Empty, ErrorState, Loading, Stepper } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -20,6 +21,10 @@ export default function Checkout() {
   const [busy, setBusy] = useState(false);
 
   const lines = useMemo(() => Object.entries(cart).sort(([a], [b]) => a.localeCompare(b)).map(([date, items]) => ({ date, lines: Object.entries(items).map(([key, qty]) => ({ ...parseItem(key), qty })) })), [cart]);
+  const [dietary, setDietary] = useState("");
+  const [spice, setSpice] = useState("");
+  const [requests, setRequests] = useState("");
+  const remaining = notesRemaining(dietary.trim(), spice, requests.trim());
   const [cash, setCash] = useState(false);
   const method = config?.payid_enabled && !cash ? "payid" : "cod";
   const body = useMemo(() => ({ payment_method: method, days: lines }), [lines, method]);
@@ -42,15 +47,16 @@ export default function Checkout() {
 
   const attempt = useRef({ basket: "", id: "" });
   const place = async () => {
-    if (!user || !profileReady || !quote || busy) return;
+    if (!user || !profileReady || !quote || remaining < 0 || busy) return;
     setBusy(true);
     setError(null);
     try {
-      const basket = JSON.stringify([user?.id, body]);
+      const order = { ...body, dietary: dietary.trim(), spice_level: spice, kitchen_notes: requests.trim() };
+      const basket = JSON.stringify([user?.id, order]);
       if (attempt.current.basket !== basket) {
         attempt.current = { basket, id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) };
       }
-      await api("/orders", { body: { ...body, request_id: attempt.current.id } });
+      await api("/orders", { body: { ...order, request_id: attempt.current.id } });
       clear();
       router.replace("/orders");
     } catch (e) {
@@ -72,11 +78,12 @@ export default function Checkout() {
           <View key={date} style={s.card}>
             <Text style={s.day}>{longDay(date)}</Text>
             {ls.map((l) => {
-              const key = l.size ? l.item_id + "@" + l.size : l.item_id;
               const it = itemOf(date, l.item_id);
+              const portion = it?.sizes?.find(option => option.size === l.size)?.portion ?? it?.portion;
+              const key = l.size ? l.item_id + "@" + l.size : l.item_id;
               return (
                 <View key={key} style={s.row}>
-                  <View style={{ flex: 1 }}><Text style={{ fontSize: 16 }}>{it?.name ?? "Unavailable item"}{l.size && " · " + l.size}</Text><Text style={{ color: color.muted }}>{it ? money(mealPrice(it, l.size)) : "No longer on the menu"}</Text></View>
+                  <View style={{ flex: 1 }}><Text style={{ fontSize: 16 }}>{it?.name ?? "Unavailable item"}{l.size && " · " + l.size}</Text>{!!portion && <Text>{portion} per serving</Text>}<Text style={{ color: color.muted }}>{it ? money(mealPrice(it, l.size)) : "No longer on the menu"}</Text></View>
                   <Stepper qty={l.qty} label={it?.name ?? "item"} onChange={(n) => setQty(date, key, n)} />
                 </View>
               );
@@ -98,6 +105,21 @@ export default function Checkout() {
           </View>
         ) : quote && (
           <View style={s.card}>
+            <Text style={s.day}>Kitchen notes</Text>
+            <Text>Optional · Applies to every meal. For severe allergies, confirm with the kitchen before ordering.</Text>
+            <Text>Allergies or dietary requirements</Text>
+            <TextInput style={s.input} accessibilityLabel="Allergies or dietary requirements" multiline maxLength={500} value={dietary} onChangeText={setDietary} />
+            <Text>Spice level</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+              {["", "mild", "medium", "hot"].map(level => (
+                <Pressable key={level} accessibilityRole="radio" accessibilityState={{ checked: spice === level }} onPress={() => setSpice(level)} style={{ padding: 12 }}>
+                  <Text>{spice === level ? "● " : "○ "}{level || "Kitchen default"}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text>Special requests</Text>
+            <TextInput style={s.input} accessibilityLabel="Special requests" multiline maxLength={500} value={requests} onChangeText={setRequests} />
+            <Text style={remaining < 0 ? s.error : s.policy}>{remaining < 0 ? `Shorten kitchen notes by ${-remaining} characters to place your order.` : `${remaining} characters remaining`}</Text>
             <Text style={s.day}>Summary</Text>
             {quote.days.map((d) => <View key={d.date} style={s.row}><Text style={{ color: color.muted }}>{longDay(d.date)}</Text><Text>{money(d.items_cents)}</Text></View>)}
             <View style={s.row}><Text style={{ color: color.muted }}>Delivery ({quote.distance_km.toFixed(1)} km × {quote.days.length})</Text><Text>{money(quote.days.reduce((t, d) => t + d.delivery_fee_cents, 0))}</Text></View>
@@ -113,7 +135,7 @@ export default function Checkout() {
               })}
             </View>}
             <Text style={s.note}>{method === "payid" ? "Transfer at delivery. Find the PayID and reference for each day in Orders." : "Pay the driver in cash."}</Text>
-            <Button label={busy ? "Placing order…" : `Place order · ${money(quote.total_cents)}`} disabled={busy} onPress={place} />
+            <Button label={busy ? "Placing order…" : `Place order · ${money(quote.total_cents)}`} disabled={busy || remaining < 0} onPress={place} />
           </View>
         )}
         {error && <Text style={s.error} accessibilityRole="alert">{error}</Text>}
@@ -124,6 +146,7 @@ export default function Checkout() {
 }
 
 const s = StyleSheet.create({
+  input: { borderWidth: 1, borderColor: color.line, borderRadius: radius.sm, padding: 10, minHeight: 48 },
   head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 },
   title: { fontSize: 28, fontWeight: font.heavy },
   card: { borderWidth: 1, borderColor: color.line, borderRadius: radius.md, padding: 16, marginBottom: 14, gap: 6 },

@@ -1,3 +1,9 @@
+import type { Item } from "./types";
+
+export function portionFor(item: Item, size?: string) {
+  return item.sizes.find(option => option.size === size)?.portion ?? item.portion;
+}
+
 const covers = new Set("biryani dal egg eggcurry goat jamun kasha masala pickle raita rice canb3 chicken gobi dum chapati".split(" "));
 
 const plates = new Map(Object.entries({

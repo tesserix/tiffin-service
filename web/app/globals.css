@@ -39,6 +39,24 @@ button:enabled { cursor: pointer; }
 [cmdk-input]:focus-visible { outline: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
+
+/* The dashboard header and navigation stay in view while the report scrolls. */
+html:has([data-dashboard]), body:has([data-dashboard]) {
+  height: 100dvh;
+  min-height: 0;
+  overflow: clip;
+}
+[data-dashboard] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+  min-height: 0;
+}
+[data-dashboard] > div { width: 100%; min-height: 0; }
+[data-dashboard] > div > aside { position: static; height: auto; }
+[data-dashboard] > div > main { overflow-y: auto; overscroll-behavior-y: contain; }
+
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 @layer base {

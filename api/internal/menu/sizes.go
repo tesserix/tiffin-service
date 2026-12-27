@@ -19,6 +19,7 @@ type Component struct {
 }
 
 type Size struct {
+	Portion    string      `json:"portion,omitempty"`
 	Size       string      `json:"size"`
 	PriceCents int         `json:"price_cents"`
 	Components []Component `json:"components"`

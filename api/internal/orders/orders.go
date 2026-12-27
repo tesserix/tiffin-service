@@ -54,6 +54,8 @@ type DayReq struct {
 }
 
 type CreateReq struct {
+	SpiceLevel       string   `json:"spice_level,omitempty"`
+	KitchenNotes     string   `json:"kitchen_notes,omitempty"`
 	ExpectedDelivery *int     `json:"expected_delivery_cents,omitempty"`
 	RequestID        string   `json:"request_id,omitempty"`
 	Dietary          string   `json:"dietary"`
@@ -270,9 +272,6 @@ func (s *Service) priceLines(ctx context.Context, q queryer, day string, reqs []
 }
 
 func (s *Service) priceOrder(ctx context.Context, q queryer, cfg settings.Config, p profile, req CreateReq, manual bool) ([]pricedDay, error) {
-	if len([]rune(req.Dietary)) > 500 {
-		return nil, fmt.Errorf("%w: dietary requirements must fit in 500 characters", ErrInvalid)
-	}
 	if req.PaymentMethod != "cod" && req.PaymentMethod != "payid" && req.PaymentMethod != "stripe" {
 		return nil, fmt.Errorf("%w: unknown payment method", ErrInvalid)
 	}
@@ -358,6 +357,9 @@ func (s *Service) routedProfile(ctx context.Context, userID string, kitchen bill
 }
 
 func (s *Service) Quote(ctx context.Context, userID string, req CreateReq) (Quote, error) {
+	if _, err := req.notes(); err != nil {
+		return Quote{}, err
+	}
 	cfg, err := s.settings.Get(ctx)
 	if err != nil {
 		return Quote{}, err
@@ -406,6 +408,10 @@ func (s *Service) Manual(ctx context.Context, userID, actor string, req CreateRe
 	return s.create(ctx, userID, req, actor)
 }
 func (s *Service) create(ctx context.Context, userID string, req CreateReq, actor string) (Order, error) {
+	notes, err := req.notes()
+	if err != nil {
+		return Order{}, err
+	}
 	cfg, err := s.settings.Get(ctx)
 	if err != nil {
 		return Order{}, err
@@ -475,7 +481,7 @@ func (s *Service) create(ctx context.Context, userID string, req CreateReq, acto
 			recipient, name = cfg.PayID, cfg.PayIDName
 		}
 		if err := tx.QueryRow(ctx, `insert into orders (user_id, payment_method, owed_applied_cents,dietary,entered_by,payid,payid_name,request_id,request_hash) values ($1,$2,$3,$4,nullif($5,'')::uuid,$6,$7,nullif($8,''),$9) returning id`,
-			userID, req.PaymentMethod, p.owedCents, strings.TrimSpace(req.Dietary), actor, recipient, name, req.RequestID, fingerprint).Scan(&orderID); err != nil {
+			userID, req.PaymentMethod, p.owedCents, notes, actor, recipient, name, req.RequestID, fingerprint).Scan(&orderID); err != nil {
 			return fmt.Errorf("insert order: %w", err)
 		}
 		if p.owedCents > 0 {

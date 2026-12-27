@@ -8,10 +8,10 @@ import (
 
 func TestKitchenNotes(t *testing.T) {
 	for req, want := range map[*CreateReq]string{
-		{}: "",
-		{Dietary: " no nuts "}: "no nuts",
+		{}:                                               "",
+		{Dietary: " no nuts "}:                           "no nuts",
 		{SpiceLevel: "mild", KitchenNotes: " no onion "}: "Spice level: mild\nSpecial requests: no onion",
-		{Dietary: "no nuts", SpiceLevel: "hot"}: "Allergies & dietary requirements: no nuts\nSpice level: hot",
+		{Dietary: "no nuts", SpiceLevel: "hot"}:          "Allergies & dietary requirements: no nuts\nSpice level: hot",
 	} {
 		if got, err := req.notes(); err != nil || got != want {
 			t.Errorf("got %q, %v, want %q", got, err, want)

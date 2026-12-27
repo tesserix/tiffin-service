@@ -72,6 +72,7 @@ export default function Orders() {
             <View style={[s.row, { marginTop: 4 }]}><Text style={{ color: color.muted }}>Delivery</Text><Text style={{ color: color.muted }}>{money(d.delivery_fee_cents)}</Text></View>
             <View style={[s.row, s.total]}><Text style={{ fontWeight: font.bold, fontSize: 16 }}>{money(d.total_cents)}</Text>
               {d.cancel_fee_cents > 0 && <Text style={{ color: color.danger }}>Cancellation fee {money(d.cancel_fee_cents)}</Text>}</View>
+            {!!d.order.dietary && <Text>Kitchen notes · {d.order.dietary}</Text>}
             {d.status !== "cancelled" && (d.order.payment_method === "payid" ? (
               <View>
                 <Text>{d.status === "delivered" ? "PayID received" : "PayID due at delivery"} · {money(d.collect_cents)}</Text>

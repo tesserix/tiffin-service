@@ -1,4 +1,5 @@
 export type Item = {
+  portion?: string;
   id: string; name: string; description: string; kind: "item" | "thali";
   price_cents: number; photo_key: string; photos: string[]; sizes: ItemSize[]; active: boolean;
 };
@@ -91,4 +92,4 @@ export type Finance = {
   points_outstanding: number; points_liability_cents: number;
   per_day: { date: string; delivered: number; sales_cents: number }[];
 };
-export type ItemSize = { size: "small" | "medium" | "large"; price_cents: number; components: { item_id: string; name: string; qty: number }[] };
+export type ItemSize = { portion?: string; size: "small" | "medium" | "large"; price_cents: number; components: { item_id: string; name: string; qty: number }[] };

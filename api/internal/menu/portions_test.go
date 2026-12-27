@@ -4,16 +4,16 @@ import "testing"
 
 func TestPortions(t *testing.T) {
 	for dish, want := range map[string][3]string{
-		"Chicken Curry":    {"2 chicken pieces", "3 chicken pieces", "5 chicken pieces"},
-		"Special Goat":     {"2 goat pieces", "3 goat pieces", "5 goat pieces"},
-		"Egg Masala":       {"2 eggs", "3 eggs", "5 eggs"},
-		"Fish Curry":       {"1 fish piece", "3 fish pieces", "4 fish pieces"},
-		"Chicken Biryani":  {"2 chicken pieces", "3 chicken pieces", "4 chicken pieces"},
-		"Goat Biriyani":    {"2 goat pieces", "3 goat pieces", "4 goat pieces"},
-		"Chicken Biriani":  {"2 chicken pieces", "3 chicken pieces", "4 chicken pieces"},
-		"Eggplant Curry":   {},
-		"Vegetable Thali":  {},
-		"Fish Fry":         {},
+		"Chicken Curry":   {"2 chicken pieces", "3 chicken pieces", "5 chicken pieces"},
+		"Special Goat":    {"2 goat pieces", "3 goat pieces", "5 goat pieces"},
+		"Egg Masala":      {"2 eggs", "3 eggs", "5 eggs"},
+		"Fish Curry":      {"1 fish piece", "3 fish pieces", "4 fish pieces"},
+		"Chicken Biryani": {"2 chicken pieces", "3 chicken pieces", "4 chicken pieces"},
+		"Goat Biriyani":   {"2 goat pieces", "3 goat pieces", "4 goat pieces"},
+		"Chicken Biriani": {"2 chicken pieces", "3 chicken pieces", "4 chicken pieces"},
+		"Eggplant Curry":  {},
+		"Vegetable Thali": {},
+		"Fish Fry":        {},
 	} {
 		for size, i := range sizeOrder {
 			if got := portion(dish, size); got != want[i] {
