@@ -54,13 +54,25 @@ jobs:
           psql -X -d postgres -v owner=owner@example.test -f ../deploy/bootstrap.sql
           psql -X -d postgres -f ../deploy/check.sql
           psql -X -d mothersden -f ../deploy/009.sql
+          psql -X -d mothersden -f ../deploy/010.sql
           psql -X -d postgres -f ../deploy/check-isolation.sql
           psql -X -d mothersden -v ON_ERROR_STOP=1 -c "ALTER ROLE mothersden_app LOGIN PASSWORD 'fixture'"
       - name: Check identity isolation across reused connections
         env:
           ISOLATION_DATABASE_URL: postgres://mothersden_app:fixture@localhost:5432/mothersden?sslmode=disable&pool_max_conns=1
         run: go test -race -tags productiondb ./internal/db
-      - run: go test -race ./...
+      - run: INVOICE_FIXTURE="$RUNNER_TEMP/invoice.pdf" go test -race ./...
+      - name: Verify rendered invoice and reconciled totals
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y poppler-utils
+          cd "$RUNNER_TEMP"
+          pdftoppm -singlefile -png -scale-to 1000 invoice.pdf preview
+          test -s preview.png
+          pdftotext -layout invoice.pdf invoice.txt
+          grep -F 'Dal thali' invoice.txt
+          grep -F '81.00' invoice.txt
+          grep -F 'Asha' invoice.txt
+          ! grep -F 'Changed' invoice.txt
       - run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/bootstrap" ./cmd/api
       - name: Package Lambda
         if: github.event_name == 'workflow_dispatch' && inputs.action == 'stage-api'

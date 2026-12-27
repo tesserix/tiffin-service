@@ -2,7 +2,10 @@
 package orders
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -31,6 +34,8 @@ var (
 	ErrNotDelivered       = errors.New("only delivered meals can be reviewed")
 )
 
+var ErrRequestConflict = errors.New("checkout already used for a different order")
+
 const maxQty = 20
 
 type LineReq struct {
@@ -46,6 +51,7 @@ type DayReq struct {
 }
 
 type CreateReq struct {
+	RequestID     string   `json:"request_id,omitempty"`
 	Dietary       string   `json:"dietary"`
 	PaymentMethod string   `json:"payment_method"`
 	Days          []DayReq `json:"days"`
@@ -382,6 +388,18 @@ func (s *Service) create(ctx context.Context, userID string, req CreateReq, acto
 		return Order{}, err
 	}
 	var orderID string
+	var fingerprint []byte
+	if req.RequestID != "" {
+		if len(req.RequestID) < 12 || len(req.RequestID) > 80 || strings.ContainsRune(req.RequestID, 0) {
+			return Order{}, ErrInvalid
+		}
+		data, err := json.Marshal(req)
+		if err != nil {
+			return Order{}, err
+		}
+		sum := sha256.Sum256(data)
+		fingerprint = sum[:]
+	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := lockDates(ctx, tx, req.Days); err != nil {
 			return err
@@ -389,6 +407,22 @@ func (s *Service) create(ctx context.Context, userID string, req CreateReq, acto
 		p, err := s.loadProfile(ctx, tx, userID, true)
 		if err != nil {
 			return err
+		}
+		// The profile row serializes checkouts even when a reused key changes dates.
+		if req.RequestID != "" {
+			var previous []byte
+			var enteredBy string
+			err := tx.QueryRow(ctx, `select id,request_hash,coalesce(entered_by::text,'') from orders
+				where user_id=$1 and request_id=$2`, userID, req.RequestID).Scan(&orderID, &previous, &enteredBy)
+			if err == nil {
+				if !bytes.Equal(previous, fingerprint) || enteredBy != actor {
+					return ErrRequestConflict
+				}
+				return nil
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
 		}
 		days, err := s.priceOrder(ctx, tx, cfg, p, req, actor != "")
 		if err != nil {
@@ -398,8 +432,8 @@ func (s *Service) create(ctx context.Context, userID string, req CreateReq, acto
 		if req.PaymentMethod == "payid" {
 			recipient, name = cfg.PayID, cfg.PayIDName
 		}
-		if err := tx.QueryRow(ctx, `insert into orders (user_id, payment_method, owed_applied_cents,dietary,entered_by,payid,payid_name) values ($1,$2,$3,$4,nullif($5,'')::uuid,$6,$7) returning id`,
-			userID, req.PaymentMethod, p.owedCents, strings.TrimSpace(req.Dietary), actor, recipient, name).Scan(&orderID); err != nil {
+		if err := tx.QueryRow(ctx, `insert into orders (user_id, payment_method, owed_applied_cents,dietary,entered_by,payid,payid_name,request_id,request_hash) values ($1,$2,$3,$4,nullif($5,'')::uuid,$6,$7,nullif($8,''),$9) returning id`,
+			userID, req.PaymentMethod, p.owedCents, strings.TrimSpace(req.Dietary), actor, recipient, name, req.RequestID, fingerprint).Scan(&orderID); err != nil {
 			return fmt.Errorf("insert order: %w", err)
 		}
 		if p.owedCents > 0 {

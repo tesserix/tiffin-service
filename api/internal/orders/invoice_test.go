@@ -1,0 +1,71 @@
+package orders_test
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"testing"
+
+	"github.com/tesserix/tiffin-service/api/internal/orders"
+)
+
+func TestConcurrentCheckoutAndInvoice(t *testing.T) {
+	e := setup(t, "3101")
+	ctx := t.Context()
+	req := e.req("2026-12-21", "2026-12-22")
+	req.RequestID = "fixture-checkout-1234"
+	type result struct {
+		o   orders.Order
+		err error
+	}
+	results := make(chan result, 4)
+	for range 4 {
+		go func() {
+			o, err := e.orders.Create(ctx, e.userID, req)
+			results <- result{o, err}
+		}()
+	}
+	var order orders.Order
+	for range 4 {
+		r := <-results
+		if r.err != nil || (order.ID != "" && order.ID != r.o.ID) {
+			t.Fatalf("checkout retry failed: %v", r.err)
+		}
+		order = r.o
+	}
+	req.Days[0].Lines[0].Qty++
+	if _, err := e.orders.Create(ctx, e.userID, req); !errors.Is(err, orders.ErrRequestConflict) {
+		t.Fatalf("changed basket: %v", err)
+	}
+	deliver := func(i int) {
+		t.Helper()
+		if _, err := e.pool.Exec(ctx, "update order_days set status='delivered' where id=$1", order.Days[i].ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deliver(0)
+	if _, err := e.orders.Invoice(ctx, e.userID, order.ID); !errors.Is(err, orders.ErrNotFound) {
+		t.Fatal("partial order invoiced")
+	}
+	deliver(1)
+	first, err := e.orders.Invoice(ctx, e.userID, order.ID)
+	if err != nil || !bytes.HasPrefix(first, []byte("%PDF-")) {
+		t.Fatalf("missing invoice: %v", err)
+	}
+	deliver(1)
+	if _, err := e.pool.Exec(ctx, "update users set name='Changed' where id=$1", e.userID); err != nil {
+		t.Fatal(err)
+	}
+	again, err := e.orders.Invoice(ctx, e.userID, order.ID)
+	if err != nil || !bytes.Equal(first, again) {
+		t.Fatal("invoice changed on retry")
+	}
+	if _, err := e.orders.Invoice(ctx, order.ID, order.ID); !errors.Is(err, orders.ErrNotFound) {
+		t.Fatal("another customer can access invoice")
+	}
+	if dest := os.Getenv("INVOICE_FIXTURE"); dest != "" {
+		if err := os.WriteFile(dest, first, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

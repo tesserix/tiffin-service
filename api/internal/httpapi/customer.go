@@ -171,6 +171,10 @@ func (s *Server) createOrder(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
+	if s.CognitoID != "" && in.RequestID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Refresh the page before placing this order."})
+		return
+	}
 	o, err := s.Orders.Create(c.Request.Context(), claims(c).Sub, in)
 	if err != nil {
 		s.fail(c, err)
@@ -237,10 +241,25 @@ func (s *Server) manualOrder(c *gin.Context) {
 	if !bind(c, &req) {
 		return
 	}
+	if s.CognitoID != "" && req.RequestID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Refresh the page before placing this order."})
+		return
+	}
 	o, err := s.Orders.Manual(c.Request.Context(), c.Param("id"), claims(c).Sub, req)
 	if err != nil {
 		s.fail(c, err)
 		return
 	}
 	c.JSON(201, o)
+}
+
+func (s *Server) invoice(c *gin.Context) {
+	data, err := s.Orders.Invoice(c.Request.Context(), claims(c).Sub, c.Param("id"))
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Header("Content-Disposition", `attachment; filename="invoice-`+c.Param("id")+`.pdf"`)
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Data(http.StatusOK, "application/pdf", data)
 }

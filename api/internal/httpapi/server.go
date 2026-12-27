@@ -117,6 +117,7 @@ func New(d Deps) *gin.Engine {
 	me.POST("/chat/messages", s.chatSend)
 	me.POST("/chat/read", s.chatRead)
 	me.GET("/orders", s.listOrders)
+	me.GET("/orders/:id/invoice", s.invoice)
 	me.PUT("/order-days/:id", s.modifyDay)
 	me.POST("/order-days/:id/cancel", s.cancelDay)
 	me.POST("/order-days/:id/review", s.review)
@@ -266,7 +267,7 @@ func (s *Server) fail(c *gin.Context, err error) {
 		status, msg = http.StatusBadRequest, err.Error()
 	case errors.Is(err, loyalty.ErrInvalid), errors.Is(err, loyalty.ErrUnknownReward):
 		status, msg = http.StatusBadRequest, err.Error()
-	case errors.Is(err, orders.ErrLocked), errors.Is(err, orders.ErrNotCancellable), errors.Is(err, billing.ErrTooLate),
+	case errors.Is(err, orders.ErrRequestConflict), errors.Is(err, orders.ErrLocked), errors.Is(err, orders.ErrNotCancellable), errors.Is(err, billing.ErrTooLate),
 		errors.Is(err, kitchen.ErrBadTransition), errors.Is(err, orders.ErrNotDelivered):
 		status, msg = http.StatusConflict, err.Error()
 	case errors.Is(err, orders.ErrInvalid), errors.Is(err, orders.ErrOutsideWindow), errors.Is(err, orders.ErrNotOnMenu),
