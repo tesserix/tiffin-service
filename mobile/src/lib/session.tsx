@@ -1,10 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, getToken, setToken } from "./api";
+import { openAuthSessionAsync } from "expo-web-browser";
+import { callbackCode, callbackURI } from "./portal";
+import { api, getToken, setToken, onExpiry } from "./api";
 import type { Address, PublicConfig, User } from "./types";
 
 type Session = {
   user: User | null; address: Address | null; config: PublicConfig | null; ready: boolean;
-  refresh: () => Promise<void>; login: (email: string, name: string) => Promise<void>; logout: () => Promise<void>;
+  refresh: () => Promise<void>; login: () => Promise<void>; logout: () => Promise<void>;
 };
 
 const Ctx = createContext<Session | null>(null);
@@ -40,8 +42,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  const login = useCallback(async (email: string, name: string) => {
-    const res = await api<{ token: string }>("/auth/dev", { body: { email, name } });
+  const login = useCallback(async () => {
+    const flow = await api<{ url: string; state: string; verifier: string }>("/auth/mobile/start", { method: "POST" });
+    if (!flow.url.startsWith("https://login.fe3dr.com/oauth2/authorize?")) throw new Error("Invalid sign-in provider");
+    const result = await openAuthSessionAsync(flow.url, callbackURI, { preferEphemeralSession: true });
+    if (result.type !== "success") return;
+    const code = callbackCode(result.url, flow.state);
+    const res = await api<{ token: string }>("/auth/mobile/exchange", { body: { code, verifier: flow.verifier } });
     await setToken(res.token);
     await refresh();
   }, [refresh]);
@@ -51,6 +58,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setAddress(null);
   }, []);
+
+  useEffect(() => {
+    onExpiry(() => { void logout(); });
+    return () => onExpiry();
+  }, [logout]);
 
   const value = useMemo(() => ({ user, address, config, ready, refresh, login, logout }), [user, address, config, ready, refresh, login, logout]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

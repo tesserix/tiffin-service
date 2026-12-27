@@ -14,6 +14,7 @@ import (
 var ErrInvalidToken = errors.New("invalid or expired token")
 
 type Claims struct {
+	Mobile  bool   `json:"mobile,omitempty"`
 	Sub     string `json:"sub"`
 	Email   string `json:"email"`
 	Picture string `json:"picture,omitempty"`
@@ -43,7 +44,16 @@ func (s *Signer) Issue(userID, email string, ttl time.Duration) (string, error) 
 }
 
 func (s *Signer) IssueWithPicture(userID, email, picture string, ttl time.Duration) (string, error) {
-	raw, err := json.Marshal(Claims{Sub: userID, Email: email, Picture: picture, Exp: s.now().Add(ttl).Unix()})
+	return s.issue(Claims{Sub: userID, Email: email, Picture: picture, Exp: s.now().Add(ttl).Unix()})
+}
+
+// IssueMobile binds a short-lived session to the native transport.
+func (s *Signer) IssueMobile(userID, email, picture string) (string, error) {
+	return s.issue(Claims{Sub: userID, Email: email, Picture: picture, Mobile: true, Exp: s.now().Add(time.Hour).Unix()})
+}
+
+func (s *Signer) issue(claims Claims) (string, error) {
+	raw, err := json.Marshal(claims)
 	if err != nil {
 		return "", err
 	}

@@ -1,6 +1,6 @@
 export type Item = {
   id: string; name: string; description: string; kind: "item" | "thali";
-  price_cents: number; photo_key: string; active: boolean; sizes?: { size: string }[];
+  price_cents: number; photo_key: string; active: boolean; sizes?: { size: string; price_cents: number }[];
 };
 export type MenuDay = {
   date: string; items: Item[]; open: boolean; reason?: "paused" | "closed_day" | "cutoff" | "sold_out";
@@ -8,7 +8,7 @@ export type MenuDay = {
 };
 export type User = {
   id: string; email: string; name: string; phone: string; owed_cents: number;
-  is_admin: boolean; has_address: boolean;
+  is_chef: boolean; is_driver: boolean; is_admin: boolean; has_address: boolean;
 };
 export type Address = { line1: string; suburb: string; postcode: string; instructions: string; distance_km: number };
 export type Line = { item_id: string; name: string; unit_price_cents: number; qty: number; reviewed: boolean };

@@ -154,12 +154,12 @@ func verifiedProfile(raw []byte) (profile, error) {
 
 // Only the server exchanges the code. Use the access token directly at
 // Cognito's UserInfo endpoint, never accept a browser-supplied profile.
-func (s *Server) exchange(ctx context.Context, host, code, verifier string) (profile, error) {
+func (s *Server) exchange(ctx context.Context, redirect, code, verifier string) (profile, error) {
 	form := url.Values{
 		"client_id":     {s.CognitoID},
 		"grant_type":    {"authorization_code"},
 		"code":          {code},
-		"redirect_uri":  {"https://" + host + "/api/v1/auth/callback"},
+		"redirect_uri":  {redirect},
 		"code_verifier": {verifier},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cognitoURL+"/oauth2/token", strings.NewReader(form.Encode()))
@@ -210,7 +210,7 @@ func (s *Server) callback(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
 	defer cancel()
-	p, err := s.exchange(ctx, host, c.Query("code"), flow[1])
+	p, err := s.exchange(ctx, "https://"+host+"/api/v1/auth/callback", c.Query("code"), flow[1])
 	if err != nil {
 		fail()
 		return
