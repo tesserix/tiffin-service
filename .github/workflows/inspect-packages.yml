@@ -1,0 +1,22 @@
+name: Inspect mobile dependencies
+on:
+  push:
+    branches: [chore/align-toolchains-and-dependencies]
+    paths: [.github/workflows/inspect-packages.yml]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 10.34.10
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.24.0
+      - run: |
+          pnpm -C mobile audit --json > "$RUNNER_TEMP/report" || test "$?" = 1
+          jq -e '.advisories[]|[.module_name,.severity,.patched_versions,.url,.findings[0].paths[0]]' "$RUNNER_TEMP/report"
+          pnpm -C web audit --audit-level=high
