@@ -63,6 +63,16 @@ def check(browser, staff, width, picture):
                 return route.fulfill(json=entry)
             if path == "/api/v1/admin/menu":
                 return route.fulfill(json={"days": []})
+            if path == "/api/v1/admin/analytics":
+                return route.fulfill(json=dict(orders=0, revenue_cents=0, customers=0, new_customers=0,
+                    returning_customers=0, cancellation_rate=0, cancelled_days=0, cancel_fee_cents=0,
+                    avg_rating=0, per_day=[], top_items=[]))
+            if path == "/api/v1/admin/queue":
+                return route.fulfill(json={"cards": []})
+            if path == "/api/v1/admin/inventory":
+                return route.fulfill(json=dict(sales=0, costs=0, profit=0))
+            if path == "/api/v1/admin/availability":
+                return route.fulfill(json={"days": []})
             if path == "/api/v1/config":
                 return route.fulfill(json=dict(today="2026-12-29", timezone="Australia/Melbourne",
                     loyalty=dict(enabled=False), delivery_bands=[dict(max_km=5)], free_lead_minutes=1440,
@@ -102,6 +112,19 @@ def check(browser, staff, width, picture):
         else:
             expect(trigger.get_by_text("MR", exact=True)).to_be_visible()
         if staff:
+            last_card = page.get_by_text("Nothing ordered in this period.", exact=True)
+            expect(last_card).to_be_visible()
+            expect(page.get_by_text("Ready to dispatch", exact=True)).to_be_visible()
+            # Only dashboard content should scroll, never a blank document underneath it.
+            main = page.get_by_role("main")
+            main.evaluate("el => el.scrollTop = el.scrollHeight")
+            page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+            expect(last_card).to_be_in_viewport()
+            assert page.evaluate("window.scrollY === 0"), page.evaluate(
+                "({viewport: innerHeight, document: document.documentElement.scrollHeight, scroll: scrollY})")
+            if main.evaluate("el => el.scrollTop > 0"):
+                assert last_card.evaluate("el => innerHeight - el.closest('[data-slot=card]').getBoundingClientRect().bottom <= 32")
+            main.evaluate("el => el.scrollTop = 0")
             toggle = page.get_by_role("button", name="Open navigation")
             if width < 1024:
                 toggle.press("Enter")

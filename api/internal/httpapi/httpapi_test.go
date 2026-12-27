@@ -423,12 +423,12 @@ func TestManualOrderAfterCutoff(t *testing.T) {
 	u := a.login("late@example.com")
 	item := a.liveItem(owner, map[string]any{"name": "Rice", "kind": "item", "price_cents": 600, "active": true})
 	a.must("PUT", "/api/v1/admin/menu/2026-12-20", owner, map[string]any{"item_ids": []any{item["id"]}}, 204)
-	body := map[string]any{"payment_method": "cod", "dietary": "Peanut allergy", "days": []any{map[string]any{"date": "2026-12-20", "lines": []any{map[string]any{"item_id": item["id"], "qty": 2}}}}}
+	body := map[string]any{"payment_method": "cod", "dietary": "Peanut allergy", "spice_level": "medium", "kitchen_notes": "Skip onion", "days": []any{map[string]any{"date": "2026-12-20", "lines": []any{map[string]any{"item_id": item["id"], "qty": 2}}}}}
 	path := "/api/v1/admin/customers/" + id + "/orders"
 	a.must("POST", "/api/v1/orders", u, body, 409)
 	a.must("POST", path, u, body, 403)
 	a.must("POST", path, owner, body, 201)
-	if c := a.must("GET", "/api/v1/admin/queue?date=2026-12-20", owner, nil, 200)["cards"].([]any)[0].(map[string]any); c["dietary"] != "Peanut allergy" || c["total_cents"] != float64(1200) {
+	if c := a.must("GET", "/api/v1/admin/queue?date=2026-12-20", owner, nil, 200)["cards"].([]any)[0].(map[string]any); c["dietary"] != "Allergies & dietary requirements: Peanut allergy\nSpice level: medium\nSpecial requests: Skip onion" || c["total_cents"] != float64(1200) {
 		t.Fatal(c)
 	}
 	code, _, raw := a.do("GET", "/api/v1/admin/deliveries?date=2026-12-20", owner, nil)
