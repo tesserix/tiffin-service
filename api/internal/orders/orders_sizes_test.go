@@ -90,3 +90,57 @@ func TestPriceChangeDoesNotTouchPlacedSizedOrder(t *testing.T) {
 		t.Fatalf("placed order = %+v, %v; want it to stay 1900", list, err)
 	}
 }
+
+func TestPortionChangesReachMenuAndNewOrdersOnly(t *testing.T) {
+	e := setup(t, "3121")
+	ctx := context.Background()
+	sizedThali(t, e)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if tag, err := e.pool.Exec(ctx, sql, args...); err != nil || tag.RowsAffected() != 1 {
+			t.Fatalf("fixture: %v, %v", tag, err)
+		}
+	}
+	exec("update items set name='Egg Curry Mixed Thali' where id=$1", e.thali.ID)
+	exec("update items set name='Egg Curry · 4 eggs' where id=$1", e.paneer.ID)
+	check := func(want string) {
+		t.Helper()
+		days, err := e.menu.CustomerMenu(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, day := range days {
+			for _, it := range day.Items {
+				if it.ID == e.thali.ID {
+					z := it.Sizes[1]
+					if z.Portion != want || z.Components[0].Name != "Egg Curry · "+want || z.PriceCents != 1900 {
+						t.Fatalf("unexpected serving: %+v", z)
+					}
+					return
+				}
+			}
+		}
+		t.Fatal("thali missing")
+	}
+	check("5 eggs")
+	o, err := e.orders.Create(ctx, e.userID, lineReq(e, "large", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec("update portion_rules set pieces=7 where profile='egg' and size='large'")
+	check("7 eggs")
+	next, err := e.orders.Create(ctx, e.userID, lineReq(e, "large", 1))
+	if err != nil || next.Days[0].Lines[0].Name != "Egg Curry Mixed Thali (Large) · 7 eggs" {
+		t.Fatalf("new order: %+v, %v", next, err)
+	}
+	history, err := e.orders.List(ctx, e.userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, old := range history {
+		if old.ID == o.ID && old.Days[0].Lines[0].Name == "Egg Curry Mixed Thali (Large) · 5 eggs" {
+			return
+		}
+	}
+	t.Fatal("original receipt changed")
+}

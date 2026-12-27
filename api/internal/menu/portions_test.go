@@ -1,67 +1,39 @@
-package menu
+package menu_test
 
-import "testing"
+import (
+	"context"
+	"testing"
 
-func TestPortions(t *testing.T) {
-	for dish, want := range map[string][3]string{
-		"Chicken Curry":   {"2 chicken pieces", "3 chicken pieces", "5 chicken pieces"},
-		"Special Goat":    {"2 goat pieces", "3 goat pieces", "5 goat pieces"},
-		"Egg Masala":      {"2 eggs", "3 eggs", "5 eggs"},
-		"Fish Curry":      {"1 fish piece", "3 fish pieces", "4 fish pieces"},
-		"Chicken Biryani": {"2 chicken pieces", "3 chicken pieces", "4 chicken pieces"},
-		"Goat Biriyani":   {"2 goat pieces", "3 goat pieces", "4 goat pieces"},
-		"Chicken Biriani": {"2 chicken pieces", "3 chicken pieces", "4 chicken pieces"},
-		"Eggplant Curry":  {},
-		"Vegetable Thali": {},
-		"Fish Fry":        {},
+	"github.com/tesserix/tiffin-service/api/internal/testdb"
+)
+
+func TestDatabasePortions(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.New(t)
+	for _, tc := range []struct{ name, display, label string }{
+		{"Chicken Curry · 250 ml", "Chicken Curry · 250 ml", "2 chicken pieces"},
+		{"Chicken Kasha · 500 ml", "Chicken Kasha · 500 ml", "3 chicken pieces"},
+		{"Chicken Masala · 750 ml", "Chicken Masala · 750 ml", "5 chicken pieces"},
+		{"Special Goat Curry · 750 ml", "Special Goat Curry · 750 ml", "5 goat pieces"},
+		{"Chicken Dum Biryani · 350 g", "Chicken Dum Biryani · 350 g", "2 chicken pieces"},
+		{"Chicken Dum Biryani · 500 g", "Chicken Dum Biryani · 500 g", "3 chicken pieces"},
+		{"Goat Biriyani · 650 g", "Goat Biriyani · 650 g", "4 goat pieces"},
+		{"Egg Curry · 2 eggs", "Egg Curry · 2 eggs", ""},
+		{"Egg Masala · 4 eggs", "Egg Masala · 3 eggs", ""},
+		{"Egg Curry · 6 eggs", "Egg Curry · 5 eggs", ""},
+		{"Fish Curry · 250 ml", "Fish Curry · 250 ml", "1 fish piece"},
+		{"Fish Curry · 500 ml", "Fish Curry · 500 ml", "3 fish pieces"},
+		{"Fish Curry · 750 ml", "Fish Curry · 750 ml", "4 fish pieces"},
+		{"Fish Fry · 500 ml", "Fish Fry · 500 ml", ""},
 	} {
-		for size, i := range sizeOrder {
-			if got := portion(dish, size); got != want[i] {
-				t.Errorf("%s %s: got %q, want %q", dish, size, got, want[i])
-			}
+		var id, display, label string
+		if err := pool.QueryRow(ctx, "insert into items(name,kind,price_cents) values ($1,'item',100) returning id", tc.name).Scan(&id); err != nil {
+			t.Fatal(err)
 		}
-	}
-}
-
-func TestCustomerPortions(t *testing.T) {
-	items := []Item{
-		{Name: "Chicken Curry · 250 ml"},
-		{Name: "Egg Curry · 500ml"},
-		{Name: "Goat Biryani · 750 ml"},
-		{Name: "Chicken Curry · 1250 ml"},
-		{Name: "Mixed Thali", Sizes: []Size{{Size: "large", Components: []Component{
-			{Name: "Fish Curry · 250 ml"}, {Name: "Egg Masala"}, {Name: "Rice"},
-		}}}},
-	}
-	addPortions(items)
-	addPortions(items)
-	for i, want := range []string{"2 chicken pieces", "3 eggs", "4 goat pieces", ""} {
-		if items[i].Portion != want {
-			t.Errorf("%s: got %q", items[i].Name, items[i].Portion)
+		err := pool.QueryRow(ctx, `select coalesce(p.display_name,i.name), coalesce(p.label,'')
+			from items i left join menu_portions p on p.item_id=i.id where i.id=$1`, id).Scan(&display, &label)
+		if err != nil || display != tc.display || label != tc.label {
+			t.Errorf("%s: got %q, %q, %v", tc.name, display, label, err)
 		}
-	}
-	if got := items[4].Sizes[0].Portion; got != "4 fish pieces, 5 eggs" {
-		t.Errorf("mixed thali: %q", got)
-	}
-}
-
-func TestCatalogueServings(t *testing.T) {
-	for _, tc := range []struct{ name, want string }{
-		{"Chicken Dum Biryani · 350 g", "Chicken Dum Biryani · 350 g · 2 chicken pieces"},
-		{"Chicken Dum Biryani · 500 g", "Chicken Dum Biryani · 500 g · 3 chicken pieces"},
-		{"Goat Dum Biryani · 650 g", "Goat Dum Biryani · 650 g · 4 goat pieces"},
-		{"Egg Curry · 2 eggs", "Egg Curry · 2 eggs"},
-		{"Egg Masala · 4 eggs", "Egg Masala · 3 eggs"},
-		{"Egg Curry · 6 eggs", "Egg Curry · 5 eggs"},
-		{"Rice · 500 g", "Rice · 500 g"},
-	} {
-		if got := OrderName(tc.name, ""); got != tc.want {
-			t.Errorf("got %q, want %q", got, tc.want)
-		}
-	}
-	items := []Item{{Name: "Egg Curry Thali", Sizes: []Size{{Size: "large", Components: []Component{{Name: "Egg Curry · 4 eggs"}}}}}}
-	addPortions(items)
-	if items[0].Sizes[0].Components[0].Name != "Egg Curry · 5 eggs" {
-		t.Fatal("conflicting egg count on large thali")
 	}
 }
