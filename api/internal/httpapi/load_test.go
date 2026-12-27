@@ -28,7 +28,7 @@ func TestOrderBurst(t *testing.T) {
 	a := newApp(t, true)
 	owner := a.login("samyak.rout@gmail.com")
 	item := a.liveItem(owner, map[string]any{"name": "Rice", "kind": "item", "price_cents": 450, "active": true})
-	a.must("PUT", "/api/v1/admin/menu/2026-12-22", owner, map[string]any{"item_ids": []string{item["id"]}}, 204)
+	a.must("PUT", "/api/v1/admin/menu/2026-12-22", owner, map[string]any{"item_ids": []string{item["id"].(string)}}, 204)
 	tokens := make([]string, users)
 	for i := range users {
 		token := a.login(fmt.Sprintf("fixture%d@example.test", i))
