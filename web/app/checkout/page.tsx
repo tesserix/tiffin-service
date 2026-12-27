@@ -62,9 +62,9 @@ export default function Checkout() {
     setError(null);
     try {
       if (!user) return;
-      await placeOrder("/orders", user.id, { ...body, dietary });
+      const id = await placeOrder("/orders", user.id, { ...body, dietary });
       clearCart();
-      router.push("/orders?placed=1");
+      router.push("/orders?placed=" + encodeURIComponent(id));
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);

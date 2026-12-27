@@ -22,6 +22,13 @@ def check(browser, staff, width, picture):
                 return route.fulfill(status=204)
             if path.endswith("/notifications"):
                 return route.fulfill(json={"events": []})
+            if path == "/api/v1/orders":
+                day = dict(status="placed", id="day", date="2026-12-29", total_cents=1400,
+                           delivery_fee_cents=0, lines=[], rewards=[], cancel_fee_cents=0)
+                return route.fulfill(json={"orders": [dict(id="abc12345", created_at="2026-12-27", payment_method="cod",
+                                                            days=[day], owed_applied_cents=250)]})
+            if path == "/api/v1/menu":
+                return route.fulfill(json={"days": []})
             if path.startswith("/api/"):
                 return route.fulfill(status=503, json={"error": "Fixture"})
             if route.request.url == PHOTO:
@@ -44,6 +51,14 @@ def check(browser, staff, width, picture):
             expect(trigger.locator("img")).to_have_attribute("referrerpolicy", "no-referrer")
         else:
             expect(trigger.get_by_text("MR", exact=True)).to_be_visible()
+        if not staff:
+            page.goto("http://localhost:4173/orders?placed=unknown")
+            expect(page.get_by_text("Order #ABC12345 · Placed", exact=False)).to_be_visible()
+            expect(page.get_by_text("Order received", exact=True)).to_have_count(0)
+            page.goto("http://localhost:4173/orders?placed=abc12345")
+            confirmation = page.get_by_role("status").filter(has_text="Order received")
+            expect(confirmation).to_contain_text("$16.50")
+            expect(confirmation).to_contain_text(user["email"])
         trigger.press("Enter")
         panel = page.get_by_role("dialog", name="My account")
         expect(panel.get_by_text(user["email"])).to_be_visible()

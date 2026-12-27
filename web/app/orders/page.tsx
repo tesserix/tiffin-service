@@ -3,7 +3,7 @@ import { PayIDDetails } from "@/components/Payment";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { api, downloadFile } from "@/lib/api";
+import { api, cognito, downloadFile } from "@/lib/api";
 import { longDay, money, policyText, statusLabel } from "@/lib/format";
 import type { MenuDay, Order, OrderDay } from "@/lib/types";
 import { Select } from "@/components/Select";
@@ -123,11 +123,22 @@ function Orders() {
   if (!user)
     return <main className="mx-auto max-w-md px-4 py-16 text-center"><h1 className="text-2xl font-semibold">Your orders</h1><p className="mt-2 text-muted">Sign in to see your orders.</p><Link href="/login"><Button className="mt-6">Sign in</Button></Link></main>;
 
+  const placed = orders?.find(order => order.id === params.get("placed") && order.days.every(day => day.status === "placed"));
   const done = () => { setDialog(null); void load(); };
   return (
     <main className="mx-auto max-w-4xl px-6 py-6">
       <h1 className="text-2xl font-semibold">My orders</h1>
-      {params.get("placed") && <p role="status" className="mt-4 rounded-md border border-[#bfe9d2] bg-leaf-soft px-4 py-3 text-leaf">Thank you — your order is in and scheduled. We will start cooking on the day.</p>}
+      {placed && (
+        <section role="status" className="mt-4 space-y-2 rounded-2xl border border-line bg-brand-soft p-5 text-brand">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">Order received</h2>
+            <strong className="tabular-nums">{money(placed.days.reduce((sum, day) => sum + day.total_cents, placed.owed_applied_cents))}</strong>
+          </div>
+          <p className="text-sm">Thank you. The kitchen will confirm each delivery separately.</p>
+          {cognito && <p className="break-words text-sm">We’ll email your order summary and delivery updates to <strong>{user.email}</strong>.</p>}
+          {placed.owed_applied_cents > 0 && <p className="text-sm">Includes {money(placed.owed_applied_cents)} in previous cancellation fees.</p>}
+        </section>
+      )}
       {user.owed_cents > 0 && <p className="mt-4 rounded-md border border-[#ffd2c9] bg-brand-soft px-4 py-3 text-brand-dark">You have {money(user.owed_cents)} in earlier cancellation fees. It is added to your next order.</p>}
       <div className="mt-4"><ErrorNote message={error} /></div>
       {!orders && !error && <Loading />}
@@ -136,7 +147,7 @@ function Orders() {
         {orders?.map((o) => (
           <section key={o.id} aria-label={`Order placed ${new Date(o.created_at).toLocaleDateString("en-AU")}`}>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm text-muted">Placed {new Date(o.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · {o.payment_method === "payid" ? "PayID on delivery" : o.payment_method === "cod" ? "Cash on delivery" : "Card"}</p>
+            <p className="text-sm text-muted">Order #{o.id.slice(0, 8).toUpperCase()} · Placed {new Date(o.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · {o.payment_method === "payid" ? "PayID on delivery" : o.payment_method === "cod" ? "Cash on delivery" : "Card"}</p>
             {o.days.some(d => d.status === "delivered") && o.days.every(d => ["delivered", "cancelled"].includes(d.status)) && (
               <Button variant="soft" size="sm" onClick={() => downloadFile(`/orders/${o.id}/invoice`, `invoice-${o.id}.pdf`).catch(e => setError(e.message))}>
                 Download invoice (PDF)
