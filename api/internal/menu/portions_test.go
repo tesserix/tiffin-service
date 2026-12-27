@@ -2,8 +2,10 @@ package menu_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
+	"github.com/tesserix/tiffin-service/api/internal/menu"
 	"github.com/tesserix/tiffin-service/api/internal/testdb"
 )
 
@@ -35,5 +37,93 @@ func TestDatabasePortions(t *testing.T) {
 		if err != nil || display != tc.display || label != tc.label {
 			t.Errorf("%s: got %q, %q, %v", tc.name, display, label, err)
 		}
+	}
+}
+
+func TestConcurrentPortionEditsAndRetries(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.New(t)
+	svc := menu.NewService(menu.NewStore(pool), nil, nil)
+	var actor string
+	if err := pool.QueryRow(ctx, "insert into users(email) values ('cook@example.test') returning id").Scan(&actor); err != nil {
+		t.Fatal(err)
+	}
+	read := func(profile string) []menu.Serving {
+		t.Helper()
+		profiles, err := svc.Portions(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range profiles {
+			if p.Profile == profile && len(p.Sizes) == 3 {
+				return p.Sizes
+			}
+		}
+		t.Fatalf("missing %s sizes", profile)
+		return nil
+	}
+	egg := read("egg")
+	if err := svc.UpdatePortions(ctx, actor, "egg", egg[:2]); !errors.Is(err, menu.ErrInvalid) {
+		t.Fatalf("partial update: %v", err)
+	}
+	if err := svc.UpdatePortions(ctx, actor, "unknown", egg); !errors.Is(err, menu.ErrNotFound) {
+		t.Fatalf("unknown profile: %v", err)
+	}
+	egg[0].Amount = new(int)
+	if err := svc.UpdatePortions(ctx, actor, "egg", egg); !errors.Is(err, menu.ErrInvalid) {
+		t.Fatalf("egg weight: %v", err)
+	}
+	invalid := read("fish")
+	invalid[2].Amount = invalid[0].Amount
+	if err := svc.UpdatePortions(ctx, actor, "fish", invalid); !errors.Is(err, menu.ErrInvalid) {
+		t.Fatalf("inverted amounts: %v", err)
+	}
+
+	// Two people start from the same revision. One complete draft should win.
+	drafts := [][]menu.Serving{read("fish"), read("fish")}
+	for i, draft := range drafts {
+		draft[0].Pieces += i + 1
+		*draft[2].Amount += (i + 1) * 50
+	}
+	type result struct {
+		index int
+		err   error
+	}
+	start := make(chan struct{})
+	results := make(chan result, len(drafts))
+	for i, draft := range drafts {
+		go func() {
+			<-start
+			results <- result{i, svc.UpdatePortions(ctx, actor, "fish", draft)}
+		}()
+	}
+	close(start)
+	winner, conflict := -1, false
+	for range drafts {
+		r := <-results
+		switch {
+		case r.err == nil:
+			winner = r.index
+		case errors.Is(r.err, menu.ErrPortionConflict):
+			conflict = true
+		default:
+			t.Errorf("save: %v", r.err)
+		}
+	}
+	if winner < 0 || !conflict {
+		t.Fatalf("winner=%d conflict=%v", winner, conflict)
+	}
+	want := drafts[winner]
+	if err := svc.UpdatePortions(ctx, actor, "fish", want); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	got := read("fish")
+	if got[0].Pieces != want[0].Pieces || *got[2].Amount != *want[2].Amount ||
+		got[0].Revision != 2 || got[1].Revision != 1 || got[2].Revision != 2 {
+		t.Fatalf("mixed or repeated update: %+v", got)
+	}
+	var changes int
+	if err := pool.QueryRow(ctx, "select count(*) from portion_changes where actor=$1", actor).Scan(&changes); err != nil || changes != 2 {
+		t.Fatalf("expected two audited changes, got %d, %v", changes, err)
 	}
 }
