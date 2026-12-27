@@ -14,6 +14,7 @@ def check(browser):
         peer = "customer" if staff else "owner"
         page = browser.new_page()
         page.set_default_timeout(6000)
+        page.on("pageerror", lambda error: print("Fixture error", error))
 
         def connect(ws):
             sockets[role] = ws
@@ -27,6 +28,8 @@ def check(browser):
                 return route.continue_()
             if request.is_navigation_request():
                 return route.fulfill(path=Path("out") / (path.strip("/") + ".html"))
+            if not path.startswith("/api/v1/"):
+                return route.abort()
             if path.endswith("/me"):
                 return route.fulfill(json={"user": dict(id=role, name=role, email=role+"@example.test", is_admin=staff)})
             if path.endswith("/notifications"):
@@ -41,7 +44,7 @@ def check(browser):
                 if request.method == "POST":
                     typing[role] = request.post_data_json["typing"]
                 return route.fulfill(json={"typing": typing[peer]})
-            if path.endswith("/messages"):
+            if path.endswith("/messages") and request.method == "POST":
                 seq = len(messages)+1
                 message = dict(seq=seq, id=str(seq), body=request.post_data_json["body"], created_at="2026-12-01T00:00:00Z")
                 message["from"] = role

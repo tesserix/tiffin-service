@@ -240,13 +240,17 @@ Resources:
       ApiId: !Ref Socket
       RouteKey: '$default'
       Target: !Sub 'integrations/${SocketIntegration}'
-  Live:
-    Type: AWS::ApiGatewayV2::Stage
+  ChatDeployment:
+    Type: AWS::ApiGatewayV2::Deployment
     DependsOn: [Join, Leave, Signal, SocketInvoke]
     Properties:
       ApiId: !Ref Socket
+  Live:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref Socket
       StageName: live
-      AutoDeploy: true
+      DeploymentId: !Ref ChatDeployment
       DefaultRouteSettings: {ThrottlingBurstLimit: 25, ThrottlingRateLimit: 10}
   Media:
     Type: AWS::S3::Bucket

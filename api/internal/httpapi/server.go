@@ -78,7 +78,8 @@ func New(d Deps) *gin.Engine {
 	if s.Archive != nil {
 		r.POST("/internal/archive", func(c *gin.Context) {
 			var event struct{ Job string }
-			if c.GetHeader("X-Amzn-Request-Context") != "" && c.GetHeader("X-Amzn-Request-Context") != "null" || c.ShouldBindJSON(&event) != nil || event.Job != "archive" {
+			// Lambda Web Adapter serializes a direct pass-through event context as null.
+			if c.GetHeader("X-Amzn-Request-Context") != "null" || c.ShouldBindJSON(&event) != nil || event.Job != "archive" {
 				c.AbortWithStatus(403)
 				return
 			}
