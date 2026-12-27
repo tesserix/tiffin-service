@@ -142,8 +142,10 @@ func NewService(pool *pgxpool.Pool, s *settings.Store) *Service {
 }
 
 func lockUser(ctx context.Context, tx pgx.Tx, userID string) error {
+	// Serialize balance changes without blocking foreign-key checks held by
+	// concurrent delivery notifications. Loyalty never changes the user ID.
 	var id string
-	if err := tx.QueryRow(ctx, `select id from users where id = $1 for update`, userID).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, `select id from users where id = $1 for no key update`, userID).Scan(&id); err != nil {
 		return fmt.Errorf("lock user %s: %w", userID, err)
 	}
 	return nil
