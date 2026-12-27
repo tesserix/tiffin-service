@@ -48,6 +48,9 @@ jobs:
             gofmt -d .
             exit 1
           fi
+      - run: |
+          go mod download github.com/aws/aws-sdk-go-v2/service/geoplaces github.com/aws/aws-sdk-go-v2/service/georoutes
+          grep -E '/service/geo(places|routes) ' go.sum
       - run: go vet ./...
       - name: Check initial database isolation on disposable PostgreSQL
         env:
