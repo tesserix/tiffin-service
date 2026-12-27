@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { Alert, FlatList, StyleSheet, Text, View } from "react-native";
+import { AppState, Alert, FlatList, StyleSheet, Text, View } from "react-native";
 import { Button, Chip, Empty, ErrorState, Loading, Screen, statusTone } from "@/components/ui";
 import { api } from "@/lib/api";
 import { longDay, money, statusLabel } from "@/lib/format";
@@ -22,7 +22,17 @@ export default function Orders() {
       setError((e as Error).message);
     }
   }, []);
-  useFocusEffect(useCallback(() => { if (user) void load(); }, [user, load]));
+  useFocusEffect(useCallback(() => {
+    if (!user) return;
+    void load();
+    const timer = setInterval(() => {
+      if (AppState.currentState === "active") void load();
+    }, 15000);
+    const listener = AppState.addEventListener("change", state => {
+      if (state === "active") void load();
+    });
+    return () => { clearInterval(timer); listener.remove(); };
+  }, [user, load]));
 
   const cancel = (d: OrderDay) => {
     const fee = d.cancel_fee_now_cents;
@@ -56,6 +66,7 @@ export default function Orders() {
         ListEmptyComponent={<Empty title="No orders yet" body="Pick a few days from the menu." action={<Button label="Browse the menu" onPress={() => router.push("/")} />} />}
         renderItem={({ item: d }) => (
           <View style={[s.card, d.status === "cancelled" && { opacity: 0.65 }]}>
+            <Text style={{color: color.muted}}>Order #{d.order.id.slice(0, 8).toUpperCase()}</Text>
             <View style={s.row}><Text style={s.day}>{longDay(d.date)}</Text><Chip label={statusLabel[d.status] ?? d.status} tone={statusTone(d.status)} /></View>
             {d.lines.map((l) => <View key={l.item_id} style={s.row}><Text>{l.qty} × {l.name}</Text><Text style={{ color: color.muted }}>{money(l.qty * l.unit_price_cents)}</Text></View>)}
             <View style={[s.row, { marginTop: 4 }]}><Text style={{ color: color.muted }}>Delivery</Text><Text style={{ color: color.muted }}>{money(d.delivery_fee_cents)}</Text></View>

@@ -5,11 +5,6 @@ import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { color, font, radius } from "@/lib/theme";
 
-const demos = [
-  { label: "Continue as Asha (demo customer)", email: "asha@example.com", name: "Asha Kapoor" },
-  { label: "Continue as Tom (demo customer)", email: "tom@example.com", name: "Tom Walker" },
-];
-
 export function Field({ label, ...p }: { label: string } & React.ComponentProps<typeof TextInput>) {
   return (
     <View style={{ marginBottom: 14 }}>
@@ -21,7 +16,6 @@ export function Field({ label, ...p }: { label: string } & React.ComponentProps<
 
 export default function Account() {
   const { user, address, ready, login, logout, refresh } = useSession();
-  const [email, setEmail] = useState("");
   const [form, setForm] = useState({ name: "", phone: "", line1: "", suburb: "", postcode: "", instructions: "" });
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -51,12 +45,9 @@ export default function Account() {
         <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
           {!user ? (
             <>
-              <Text style={s.title}>Sign in to order</Text>
-              <Text style={s.sub}>You can browse without an account. To order we need your phone and delivery address, so we can deliver and keep you updated. Google sign-in arrives with the AWS release; this is a local test login.</Text>
-              {demos.map((d) => <Button key={d.email} label={d.label} variant="dark" disabled={busy} style={{ marginBottom: 10 }} onPress={() => guard(() => login(d.email, d.name))} />)}
-              <View style={{ height: 14 }} />
-              <Field label="Or any email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" placeholder="you@example.com" />
-              <Button label="Continue" disabled={busy || !email.includes("@")} onPress={() => guard(() => login(email, ""))} />
+              <Text style={s.title}>Welcome to Mother’s Den</Text>
+              <Text style={s.sub}>Browse freely. Sign in to order, track meals or access your kitchen workspace.</Text>
+              <Button label={busy ? "Opening Google…" : "Continue with Google"} disabled={busy} onPress={() => guard(login)} />
             </>
           ) : (
             <>

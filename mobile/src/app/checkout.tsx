@@ -1,8 +1,9 @@
+import { parseItem, mealPrice } from "@/lib/portal";
 import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Button, Empty, Loading, Stepper } from "@/components/ui";
+import { Button, Empty, ErrorState, Loading, Stepper } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useCart } from "@/lib/cart";
 import { longDay, money, policyText } from "@/lib/format";
@@ -13,25 +14,32 @@ import type { MenuDay, Quote } from "@/lib/types";
 export default function Checkout() {
   const { user, address, config, ready } = useSession();
   const { cart, setQty, clear } = useCart();
+  const [refresh, setRefresh] = useState(0);
   const [days, setDays] = useState<MenuDay[] | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const lines = useMemo(() => Object.entries(cart).sort(([a], [b]) => a.localeCompare(b)).map(([date, items]) => ({ date, lines: Object.entries(items).map(([item_id, qty]) => ({ item_id, qty })) })), [cart]);
+  const lines = useMemo(() => Object.entries(cart).sort(([a], [b]) => a.localeCompare(b)).map(([date, items]) => ({ date, lines: Object.entries(items).map(([key, qty]) => ({ ...parseItem(key), qty })) })), [cart]);
   const [cash, setCash] = useState(false);
   const method = config?.payid_enabled && !cash ? "payid" : "cod";
   const body = useMemo(() => ({ payment_method: method, days: lines }), [lines, method]);
   const profileReady = !!user && user.phone !== "" && user.has_address;
 
-  useEffect(() => { api<{ days: MenuDay[] }>("/menu").then((r) => setDays(r.days)).catch((e: Error) => setError(e.message)); }, []);
+  useEffect(() => {
+    api<{ days: MenuDay[] }>("/menu").then((r) => setDays(r.days)).catch((e: Error) => setError(e.message));
+  }, [refresh]);
   useEffect(() => {
     if (!profileReady || lines.length === 0) return;
-    api<Quote>("/orders/quote", { body }).then((q) => { setQuote(q); setError(null); }).catch((e: Error) => { setQuote(null); setError(e.message); });
+    let current = true;
+    setQuote(null);
+    api<Quote>("/orders/quote", { body }).then((q) => { if (!current) return; setQuote(q); setError(null); }).catch((e: Error) => { if (!current) return; setQuote(null); setError(e.message); });
+    return () => { current = false; };
   }, [body, profileReady, lines.length]);
 
   const attempt = useRef({ basket: "", id: "" });
   const place = async () => {
+    if (!user || !profileReady || !quote || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -48,6 +56,7 @@ export default function Checkout() {
     }
   };
 
+  if (!days && error) return <SafeAreaView style={{flex: 1}}><ErrorState message={error} onRetry={() => { setError(null); setRefresh(n => n + 1); }} /></SafeAreaView>;
   if (!ready || !days) return <SafeAreaView style={{ flex: 1 }}><Loading /></SafeAreaView>;
   if (lines.length === 0) return <SafeAreaView style={{ flex: 1 }}><Empty title="Your cart is empty" body="Choose a few days from the menu." action={<Button label="Browse the menu" onPress={() => router.back()} />} /></SafeAreaView>;
   const itemOf = (date: string, id: string) => days.find((d) => d.date === date)?.items.find((i) => i.id === id);
@@ -60,11 +69,12 @@ export default function Checkout() {
           <View key={date} style={s.card}>
             <Text style={s.day}>{longDay(date)}</Text>
             {ls.map((l) => {
+              const key = l.size ? l.item_id + "@" + l.size : l.item_id;
               const it = itemOf(date, l.item_id);
               return (
-                <View key={l.item_id} style={s.row}>
-                  <View style={{ flex: 1 }}><Text style={{ fontSize: 16 }}>{it?.name ?? "Unavailable item"}</Text><Text style={{ color: color.muted }}>{it ? money(it.price_cents) : "No longer on the menu"}</Text></View>
-                  <Stepper qty={l.qty} label={it?.name ?? "item"} onChange={(n) => setQty(date, l.item_id, n)} />
+                <View key={key} style={s.row}>
+                  <View style={{ flex: 1 }}><Text style={{ fontSize: 16 }}>{it?.name ?? "Unavailable item"}{l.size && " · " + l.size}</Text><Text style={{ color: color.muted }}>{it ? money(mealPrice(it, l.size)) : "No longer on the menu"}</Text></View>
+                  <Stepper qty={l.qty} label={it?.name ?? "item"} onChange={(n) => setQty(date, key, n)} />
                 </View>
               );
             })}

@@ -63,6 +63,7 @@ Resources:
         - https://mothersden.fe3dr.com/api/v1/auth/google
         - https://admin-mothersden.fe3dr.com/api/v1/auth/google
       CallbackURLs:
+        - app.tesserix.tiffin://callback
         - https://mothersden.fe3dr.com/api/v1/auth/callback
         - https://admin-mothersden.fe3dr.com/api/v1/auth/callback
   Signing:

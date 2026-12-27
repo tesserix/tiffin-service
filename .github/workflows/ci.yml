@@ -214,3 +214,6 @@ jobs:
           cache-dependency-path: mobile/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec tsc --noEmit
+      - run: node --experimental-strip-types --test tests/*.test.mjs
+      - name: Bundle native iOS and Android screens
+        run: pnpm exec expo export --platform ios --platform android --max-workers 2

@@ -190,3 +190,28 @@ func TestGooglePictureIsOptionalAndRestricted(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeLogin(t *testing.T) {
+	r := New(Deps{CognitoID: "test-client", GoogleID: "google", Now: time.Now, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	start := func(host string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/api/v1/auth/mobile/start", nil)
+		req.Header.Set("X-Portal", host)
+		req.Header.Set("X-Mothersden", "1")
+		req.Header.Set("Origin", "https://"+host)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+	if start(vendorHost).Code != 403 {
+		t.Fatal("unexpected login origin")
+	}
+	w := start(customerHost)
+	var flow struct{ URL, State, Verifier string }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &flow) != nil || len(flow.Verifier) < 43 || flow.State == "" || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
+		t.Fatal("missing private mobile flow")
+	}
+	u, err := url.Parse(flow.URL)
+	if err != nil || u.Host != "login.fe3dr.com" || u.Query().Get("redirect_uri") != "app.tesserix.tiffin://callback" || u.Query().Get("state") != flow.State || u.Query().Get("code_challenge_method") != "S256" || strings.Contains(flow.URL, flow.Verifier) {
+		t.Fatal("incorrect mobile authorization binding")
+	}
+}
