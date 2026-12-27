@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { api, cognito } from "@/lib/api";
+import { pollClock, signal, wake } from "@/lib/live";
 import { useConversation } from "@/lib/chat";
 import { ChatPanel } from "@/components/ChatPanel";
 import { Loading, Button, ErrorNote } from "@/components/ui";
@@ -87,6 +88,7 @@ function Messages({ initial }: { initial: string | null }) {
 
   useEffect(() => {
     const ctl = new AbortController();
+    const waitForChange = pollClock(ctl.signal, "refresh");
     (async () => {
       let token = 0;
       while (!ctl.signal.aborted) {
@@ -96,7 +98,7 @@ function Messages({ initial }: { initial: string | null }) {
           });
           token = r.token || 1;
           setInbox(r);
-          if (cognito) await new Promise((resolve) => setTimeout(resolve, document.hidden ? 15000 : 3000));
+          if (cognito) await waitForChange(document.hidden ? 15000 : 2500);
         } catch {
           if (ctl.signal.aborted) return;
           await new Promise((res) => setTimeout(res, 3000));
@@ -115,6 +117,8 @@ function Messages({ initial }: { initial: string | null }) {
     setError(null);
     try {
       await api("/admin/chat/threads/" + t.thread_id + "/" + action, { body: { ticket: t.ticket } });
+      signal("refresh");
+      wake("refresh");
       setSelected(action === "accept" ? t.thread_id : null);
     } catch (e) {
       setError((e as Error).message);

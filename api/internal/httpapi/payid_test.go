@@ -85,6 +85,12 @@ func TestPayIDAtDelivery(t *testing.T) {
 	a.must("POST", path, u, delivered, 403)
 	a.must("POST", path, owner, delivered, 204)
 	totals(0, 1400)
+	invoice := "/api/v1/orders/" + o["id"].(string) + "/invoice"
+	if code, _, raw := a.do("GET", invoice, u, nil); code != 200 || !strings.HasPrefix(raw, "%PDF-") {
+		t.Fatal("expected private PDF")
+	}
+	a.must("GET", invoice, owner, nil, 404)
+	a.must("GET", "/api/v1/admin/orders?days=30", u, nil, 403)
 	a.must("POST", path, owner, delivered, 409)
 	a.must("POST", "/api/v1/admin/customers/"+id+"/orders", owner, body, 201)
 }

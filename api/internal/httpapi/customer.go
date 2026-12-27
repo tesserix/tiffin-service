@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"net/http"
 	"strings"
 	"time"
@@ -171,6 +172,10 @@ func (s *Server) createOrder(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
+	if s.CognitoID != "" && in.RequestID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Refresh the page before placing this order."})
+		return
+	}
 	o, err := s.Orders.Create(c.Request.Context(), claims(c).Sub, in)
 	if err != nil {
 		s.fail(c, err)
@@ -237,10 +242,51 @@ func (s *Server) manualOrder(c *gin.Context) {
 	if !bind(c, &req) {
 		return
 	}
+	if s.CognitoID != "" && req.RequestID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Refresh the page before placing this order."})
+		return
+	}
 	o, err := s.Orders.Manual(c.Request.Context(), c.Param("id"), claims(c).Sub, req)
 	if err != nil {
 		s.fail(c, err)
 		return
 	}
 	c.JSON(201, o)
+}
+
+func (s *Server) invoice(c *gin.Context) {
+	ctx := c.Request.Context()
+	var data []byte
+	var err error
+	if c.FullPath() == "/api/v1/admin/orders/:id/invoice" {
+		data, err = s.Orders.VendorInvoice(ctx, c.Param("id"))
+		if err == nil {
+			err = s.Orders.Export(ctx, "invoice "+c.Param("id"))
+		}
+	} else {
+		data, err = s.Orders.Invoice(ctx, claims(c).Sub, c.Param("id"))
+	}
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	if s.Archive != nil {
+		// Downloads can precede the first scheduled archival run.
+		id := c.Param("id")
+		if err := s.Archive.Put(ctx, "orders/"+id+"/invoice.pdf", "application/pdf", bytes.NewReader(data)); err != nil {
+			c.AbortWithStatus(http.StatusServiceUnavailable)
+			return
+		}
+		link, err := s.Archive.InvoiceLink(ctx, id, time.Minute)
+		if err != nil {
+			c.AbortWithStatus(http.StatusServiceUnavailable)
+			return
+		}
+		c.Header("Referrer-Policy", "no-referrer")
+		c.JSON(http.StatusOK, gin.H{"url": link, "expires_in": 60})
+		return
+	}
+	c.Header("Content-Disposition", `attachment; filename="invoice-`+c.Param("id")+`.pdf"`)
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Data(http.StatusOK, "application/pdf", data)
 }

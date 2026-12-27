@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { connected, pollClock, signal } from "./live";
 import { api, ApiError, cognito } from "@/lib/api";
 
 export type ChatMessage = {
@@ -41,6 +42,7 @@ export function useConversation({ me, key, poll, send, read }: Opts) {
     cursor.current = 0;
     readUpTo.current = 0;
     const ctl = new AbortController();
+    const waitForChange = pollClock(ctl.signal, "refresh");
     (async () => {
       let backoff = 1000;
       let first = true;
@@ -50,6 +52,7 @@ export function useConversation({ me, key, poll, send, read }: Opts) {
             pollRef.current(cursor.current, first ? 0 : WAIT_SECONDS),
             { signal: ctl.signal },
           );
+          if (ctl.signal.aborted) return;
           first = false;
           setLoaded(true);
           setError(null);
@@ -62,12 +65,12 @@ export function useConversation({ me, key, poll, send, read }: Opts) {
               return sortRows([...bySeq.values(), ...cur.filter((x) => x.seq === pending)]);
             });
           }
-          if (cognito) await new Promise((resolve) => setTimeout(resolve, document.hidden ? 15000 : 2500));
+          if (cognito && r.messages.length < 100) await waitForChange(document.hidden ? 15000 : connected() ? 4500 : 1200);
         } catch (e) {
           if (ctl.signal.aborted) return;
           if (e instanceof ApiError && e.status === 401) return setError("Please sign in again.");
           setError("Reconnecting…");
-          await new Promise((res) => setTimeout(res, backoff));
+          await waitForChange(backoff);
           backoff = Math.min(backoff * 2, 15000);
         }
       }
@@ -79,6 +82,7 @@ export function useConversation({ me, key, poll, send, read }: Opts) {
     async (clientId: string, body: string) => {
       try {
         const r = await api<{ message: ChatMessage }>(send, { body: { client_msg_id: clientId, body } });
+        signal("refresh");
         setRows((cur) =>
           sortRows([
             ...cur.filter((x) => x.clientId !== clientId && x.seq !== r.message.seq),

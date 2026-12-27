@@ -118,3 +118,26 @@ line, print the provider configuration, or store them in GitHub artifacts.
 Reuse previous values for unrelated deployments. Run the production portal
 workflow after publishing both the Lambda and web release. It requires the
 picker on regular sign-in and vendor recovery, and stops before credentials.
+
+## Order records and live chat (010)
+
+Apply deploy/010.sql as the mothersden owner after 009 and before publishing
+the checkout API. The checkout request ID is unique per customer. Preserve
+it across retries and retire it after a successful response. Changing an
+existing request returns 409. An order with at least one delivery and no
+outstanding days receives one invoice. Only verified PayID receipts count
+as confirmed payment. Cancelled meals are excluded. Carried fees are added
+once. These are commercial invoices without a GST claim.
+
+PostgreSQL holds the invoice snapshot and audit queue. Every five minutes
+EventBridge invokes the Lambda adapter to copy up to 20 revisions to the
+private Archive bucket. A revision is marked archived only after all writes
+succeed. Monitor pending rows by age in order_audit. Investigate persistent
+backlogs in the Lambda log group. Vendor Finance exports read the database,
+including when S3 is temporarily unavailable. Audit CSV contains private
+billing information and must be handled as customer data.
+
+The WebSocket relay only carries refresh and typing signals. Tickets come
+from authenticated sessions. The customer thread and assigned staff member
+share a room. Recheck all data through the scoped API. When socket routes
+change, publish a new API Gateway deployment for the live stage.

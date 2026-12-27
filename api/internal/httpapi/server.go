@@ -36,7 +36,15 @@ type Photos interface {
 	Get(ctx context.Context, key string) (io.ReadCloser, string, error)
 }
 
+type InvoiceArchive interface {
+	orders.ArchiveStore
+	InvoiceLink(context.Context, string, time.Duration) (string, error)
+}
+
 type Deps struct {
+	Archive      InvoiceArchive
+	SocketURL    string
+	SocketKey    string
 	Menu         *menu.Service
 	Customers    *customers.Service
 	Orders       *orders.Service
@@ -72,6 +80,22 @@ func New(d Deps) *gin.Engine {
 	r.Use(gin.CustomRecoveryWithWriter(io.Discard, s.onPanic), s.accessLog())
 
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) })
+	if s.Archive != nil {
+		r.POST("/internal/archive", func(c *gin.Context) {
+			var event struct{ Job string }
+			// Lambda Web Adapter serializes a direct pass-through event context as null.
+			if c.GetHeader("X-Amzn-Request-Context") != "null" || c.ShouldBindJSON(&event) != nil || event.Job != "archive" {
+				c.AbortWithStatus(403)
+				return
+			}
+			if err := s.Orders.Archive(c.Request.Context(), s.Archive); err != nil {
+				s.Log.Error("archive failed")
+				c.Status(500)
+				return
+			}
+			c.Status(204)
+		})
+	}
 	if s.OriginKey != "" {
 		r.Use(func(c *gin.Context) {
 			if subtle.ConstantTimeCompare([]byte(c.GetHeader("X-Origin-Key")), []byte(s.OriginKey)) != 1 {
@@ -112,11 +136,13 @@ func New(d Deps) *gin.Engine {
 	me.POST("/orders", s.createOrder)
 	me.GET("/me/loyalty", s.myLoyalty)
 	me.GET("/chat", s.chatPoll)
+	me.GET("/chat/socket", s.socketTicket)
 	me.GET("/chat/typing", s.chatTyping)
 	me.POST("/chat/typing", s.chatTyping)
 	me.POST("/chat/messages", s.chatSend)
 	me.POST("/chat/read", s.chatRead)
 	me.GET("/orders", s.listOrders)
+	me.GET("/orders/:id/invoice", s.invoice)
 	me.PUT("/order-days/:id", s.modifyDay)
 	me.POST("/order-days/:id/cancel", s.cancelDay)
 	me.POST("/order-days/:id/review", s.review)
@@ -161,11 +187,14 @@ func New(d Deps) *gin.Engine {
 	ad.POST("/customers/:id/orders", s.manualOrder)
 	team.GET("/chat/threads", s.adminChatInbox)
 	team.GET("/chat/threads/:id", s.adminChatThread)
+	team.GET("/chat/threads/:id/socket", s.socketTicket)
 	team.GET("/chat/threads/:id/typing", s.chatTyping)
 	team.POST("/chat/threads/:id/typing", s.chatTyping)
 	team.POST("/chat/threads/:id/messages", s.adminChatSend)
 	team.POST("/chat/threads/:id/read", s.adminChatRead)
 	ad.GET("/finance", s.adminFinance)
+	ad.GET("/orders", s.adminReport)
+	ad.GET("/orders/:id/invoice", s.invoice)
 	ad.GET("/analytics", s.adminAnalytics)
 	ad.GET("/customers", s.adminCustomers)
 	ad.GET("/reviews", s.adminReviews)
@@ -266,7 +295,7 @@ func (s *Server) fail(c *gin.Context, err error) {
 		status, msg = http.StatusBadRequest, err.Error()
 	case errors.Is(err, loyalty.ErrInvalid), errors.Is(err, loyalty.ErrUnknownReward):
 		status, msg = http.StatusBadRequest, err.Error()
-	case errors.Is(err, orders.ErrLocked), errors.Is(err, orders.ErrNotCancellable), errors.Is(err, billing.ErrTooLate),
+	case errors.Is(err, orders.ErrRequestConflict), errors.Is(err, orders.ErrLocked), errors.Is(err, orders.ErrNotCancellable), errors.Is(err, billing.ErrTooLate),
 		errors.Is(err, kitchen.ErrBadTransition), errors.Is(err, orders.ErrNotDelivered):
 		status, msg = http.StatusConflict, err.Error()
 	case errors.Is(err, orders.ErrInvalid), errors.Is(err, orders.ErrOutsideWindow), errors.Is(err, orders.ErrNotOnMenu),

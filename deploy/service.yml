@@ -79,6 +79,179 @@ Resources:
     Type: AWS::SecretsManager::Secret
     Properties:
       GenerateSecretString: {PasswordLength: 48, ExcludePunctuation: true}
+  Archive:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+  ArchiveTick:
+    Type: AWS::Events::Rule
+    Properties:
+      ScheduleExpression: rate(5 minutes)
+      Targets:
+        - Id: archive
+          Arn: !GetAtt Api.Arn
+          Input: '{"job":"archive"}'
+  ArchiveInvoke:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Api
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ArchiveTick.Arn
+  SocketKey:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      GenerateSecretString: {PasswordLength: 48, ExcludePunctuation: true}
+  Socket:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: mothersden-chat
+      ProtocolType: WEBSOCKET
+      RouteSelectionExpression: '$request.body.action'
+  Connections:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: cid, AttributeType: S}
+        - {AttributeName: room, AttributeType: S}
+      KeySchema:
+        - {AttributeName: cid, KeyType: HASH}
+      GlobalSecondaryIndexes:
+        - IndexName: rooms
+          KeySchema:
+            - {AttributeName: room, KeyType: HASH}
+          Projection: {ProjectionType: ALL}
+      TimeToLiveSpecification: {AttributeName: expires, Enabled: true}
+  RelayRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal: {Service: lambda.amazonaws.com}
+      Policies:
+        - PolicyName: signal-only
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:PutItem, dynamodb:GetItem, dynamodb:DeleteItem]
+                Resource: !GetAtt Connections.Arn
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource: !Sub '${Connections.Arn}/index/rooms'
+              - Effect: Allow
+                Action: execute-api:ManageConnections
+                Resource: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${Socket}/live/POST/@connections/*'
+  Relay:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.handler
+      Timeout: 8
+      Role: !GetAtt RelayRole.Arn
+      Environment:
+        Variables:
+          TABLE: !Ref Connections
+          KEY: !Sub '{{resolve:secretsmanager:${SocketKey}:SecretString}}'
+          ENDPOINT: !Sub 'https://${Socket}.execute-api.${AWS::Region}.amazonaws.com/live'
+      Code:
+        ZipFile: |
+          import boto3, hmac, os, time
+          from boto3.dynamodb.conditions import Key
+          table = boto3.resource('dynamodb').Table(os.environ['TABLE'])
+          gateway = boto3.client('apigatewaymanagementapi', endpoint_url=os.environ['ENDPOINT'])
+
+          def handler(event, context):
+              request = event['requestContext']
+              cid, route = request['connectionId'], request['routeKey']
+              now = int(time.time())
+              if route == '$connect':
+                  headers = {k.lower(): v for k, v in event['headers'].items()}
+                  raw = headers.get('sec-websocket-protocol', '')
+                  try:
+                      room, until, expiry, side, sig = raw.split('.')
+                      expected = hmac.digest(os.environ['KEY'].encode(), raw.rsplit('.',1)[0].encode(), 'sha256').hex()
+                      if not hmac.compare_digest(expected, sig) or min(int(until), int(expiry)) <= now:
+                          return {'statusCode': 403}
+                      origin = 'https://' + ('admin-' if side == 'staff' else '') + 'mothersden.fe3dr.com'
+                      if headers.get('origin') != origin:
+                          return {'statusCode': 403}
+                  except (ValueError, TypeError):
+                      return {'statusCode': 403}
+                  table.put_item(Item=dict(cid=cid, room=room, expires=int(expiry)))
+                  return {'statusCode': 200, 'headers': {'Sec-WebSocket-Protocol': raw}}
+              if route == '$disconnect':
+                  table.delete_item(Key={'cid': cid})
+                  return {'statusCode': 200}
+              sender = table.get_item(Key={'cid': cid}, ConsistentRead=True).get('Item')
+              if not sender or sender['expires'] <= now or event.get('body') not in ('refresh','typing'):
+                  return {'statusCode': 403}
+              for peer in table.query(IndexName='rooms', KeyConditionExpression=Key('room').eq(sender['room']))['Items']:
+                  if peer['cid'] != cid and peer['expires'] > now:
+                      try:
+                          gateway.post_to_connection(ConnectionId=peer['cid'], Data=event['body'].encode())
+                      except gateway.exceptions.GoneException:
+                          table.delete_item(Key={'cid': peer['cid']})
+              return {'statusCode': 200}
+  SocketInvoke:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Relay
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${Socket}/*'
+  SocketIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref Socket
+      IntegrationType: AWS_PROXY
+      IntegrationMethod: POST
+      IntegrationUri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Relay.Arn}/invocations'
+  Join:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Socket
+      RouteKey: '$connect'
+      Target: !Sub 'integrations/${SocketIntegration}'
+  Leave:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Socket
+      RouteKey: '$disconnect'
+      Target: !Sub 'integrations/${SocketIntegration}'
+  Signal:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Socket
+      RouteKey: '$default'
+      Target: !Sub 'integrations/${SocketIntegration}'
+  ChatDeployment:
+    Type: AWS::ApiGatewayV2::Deployment
+    DependsOn: [Join, Leave, Signal, SocketInvoke]
+    Properties:
+      ApiId: !Ref Socket
+  Live:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref Socket
+      StageName: live
+      DeploymentId: !Ref ChatDeployment
+      DefaultRouteSettings: {ThrottlingBurstLimit: 25, ThrottlingRateLimit: 10}
   Media:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
@@ -123,6 +296,12 @@ Resources:
                 Action: [logs:CreateLogStream, logs:PutLogEvents]
                 Resource: !GetAtt Logs.Arn
               - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub '${Archive.Arn}/orders/*'
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub '${Archive.Arn}/orders/*/invoice.pdf'
+              - Effect: Allow
                 Action: [s3:GetObject, s3:PutObject]
                 Resource: !Sub '${Media.Arn}/*'
               - Effect: Allow
@@ -160,6 +339,10 @@ Resources:
           GOOGLE_CLIENT_ID: !Ref GoogleClientId
           AWS_LWA_READINESS_CHECK_PATH: /healthz
           S3_BUCKET: !Ref Media
+          ARCHIVE_BUCKET: !Ref Archive
+          AWS_LWA_PASS_THROUGH_PATH: /internal/archive
+          SOCKET_KEY: !Sub '{{resolve:secretsmanager:${SocketKey}:SecretString}}'
+          SOCKET_URL: !Sub 'wss://${Socket}.execute-api.${AWS::Region}.amazonaws.com/live'
           PGHOST: !Ref Database
           PGPASSWORD: '{{resolve:secretsmanager:mothersden/production/postgres:SecretString}}'
           AUTH_SIGNING_KEY: !Sub '{{resolve:secretsmanager:${Signing}:SecretString}}'

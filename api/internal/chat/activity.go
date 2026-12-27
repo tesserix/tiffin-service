@@ -38,3 +38,8 @@ func (s *Service) Typing(ctx context.Context, user, threadID string, value *bool
 	err := s.pool.QueryRow(ctx, "select exists(select from chat_threads where state='active' and "+scope+" and "+peer+">now())", args...).Scan(&typing)
 	return typing, err
 }
+
+func (s *Service) Assigned(ctx context.Context, id, agent string, assigned *bool) error {
+	return s.pool.QueryRow(ctx, `select exists(select from chat_threads
+		where id::text=$1 and state='active' and agent=$2)`, id, agent).Scan(assigned)
+}

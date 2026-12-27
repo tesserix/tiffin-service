@@ -134,7 +134,15 @@ func run(log *slog.Logger) error {
 		}
 		go expireChats(ctx, chats, log)
 	}
+	var archive httpapi.InvoiceArchive
+	if bucket := os.Getenv("ARCHIVE_BUCKET"); bucket != "" {
+		archive, err = media.NewS3(ctx, media.Config{Bucket: bucket, Region: os.Getenv("AWS_REGION")})
+		if err != nil {
+			return err
+		}
+	}
 	handler := httpapi.New(httpapi.Deps{
+		Archive: archive, SocketURL: os.Getenv("SOCKET_URL"), SocketKey: os.Getenv("SOCKET_KEY"),
 		Menu: menuSvc, Customers: cust, Orders: orders.NewService(pool, st, time.Now), Kitchen: kit, Availability: availability.NewService(pool, time.Now), Loyalty: loy,
 		Delivery: delivery.NewService(pool, st, kit, time.Now), Chat: chats,
 		Analytics: analytics.NewService(pool), Secrets: secrets.NewStore(pool, box), Settings: st, Photos: photos,

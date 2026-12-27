@@ -91,3 +91,8 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	return nil
 }
+
+// ArchiveWorker grants access only to the transactional order archive queue.
+func ArchiveWorker(ctx context.Context) context.Context {
+	return context.WithValue(ctx, identityKey{}, identity{"", "", "archive"})
+}

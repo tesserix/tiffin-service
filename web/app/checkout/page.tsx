@@ -3,7 +3,7 @@ import { usePayment } from "@/components/Payment";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { api } from "@/lib/api";
+import { api, placeOrder } from "@/lib/api";
 import { cartKey, cartLines, clearCart, setQty, setRewardQty, useCart, useRewardCart } from "@/lib/cart";
 import { longDay, money, policyText, pointsLabel, priceFor, sizeName } from "@/lib/format";
 import type { MenuDay, Quote, Reward } from "@/lib/types";
@@ -61,7 +61,8 @@ export default function Checkout() {
     setBusy(true);
     setError(null);
     try {
-      await api("/orders", { body: { ...body, dietary } });
+      if (!user) return;
+      await placeOrder("/orders", user.id, { ...body, dietary });
       clearCart();
       router.push("/orders?placed=1");
     } catch (e) {

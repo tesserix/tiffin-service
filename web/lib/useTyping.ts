@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { pollClock, signal } from "./live";
 import { api } from "./api";
 
 export function useTyping(path?: string) {
@@ -15,12 +16,12 @@ export function useTyping(path?: string) {
         idle.current = setTimeout(() => stop(), 2400);
         if (now - last.current < 1200) return;
         last.current = now;
-        void api(path, { body: { typing: true } }).catch(() => {});
+        void api(path, { body: { typing: true } }).then(() => signal("typing")).catch(() => {});
       } else stop();
       function stop() {
         if (!last.current || !path) return;
         last.current = 0;
-        void api(path, { body: { typing: false } }).catch(() => {});
+        void api(path, { body: { typing: false } }).then(() => signal("typing")).catch(() => {});
       }
     },
     [path],
@@ -29,7 +30,7 @@ export function useTyping(path?: string) {
     if (!path) return;
     const endpoint = path;
     const ctl = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
+    const waitForChange = pollClock(ctl.signal, "typing");
     async function poll() {
       try {
         const { typing } = await api<{ typing: boolean }>(endpoint, { signal: ctl.signal });
@@ -37,12 +38,15 @@ export function useTyping(path?: string) {
       } catch {
         if (!ctl.signal.aborted) setPeer(null);
       }
-      if (!ctl.signal.aborted) timer = setTimeout(poll, 800);
+      if (!ctl.signal.aborted) {
+        await waitForChange(document.hidden ? 10000 : 1300);
+        if (!ctl.signal.aborted) void poll();
+      }
     }
     void poll();
     return () => {
       ctl.abort();
-      clearTimeout(timer);
+
       publish(false);
     };
   }, [path, publish]);
