@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { api } from "@/lib/api";
+import { api, downloadFile } from "@/lib/api";
 import { dayLabel, money, pointsLabel } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
 import type { Finance } from "@/lib/types";
@@ -29,6 +29,7 @@ export default function FinancePage() {
         </div>
       </div>
       <ErrorNote message={error} />
+      <OrderReports days={days} />
       {!data ? <Loading /> : (
         <>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -67,5 +68,42 @@ export default function FinancePage() {
         </>
       )}
     </div>
+  );
+}
+
+type ReportRow = { id: string; placed: string; method: string; amount: number; archived: boolean; invoiced: boolean };
+
+function OrderReports({ days }: { days: number }) {
+  const path = `/admin/orders?days=${days}`;
+  const { data, error } = useLoad(() => api<{ orders: ReportRow[] }>(path), path);
+  const [failure, setFailure] = useState<string | null>(null);
+  const save = (url: string, name: string) => {
+    setFailure(null);
+    void downloadFile(url, name).catch(e => setFailure(e.message));
+  };
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="mr-auto font-semibold">Order records</h2>
+        {["orders", "audit"].map(kind => (
+          <button key={kind} className="rounded-xl bg-brand-soft px-3 py-2 text-sm font-medium text-brand"
+            onClick={() => save(path + "&export=" + kind, kind + ".csv")}>
+            {kind === "audit" ? "Audit log" : "Orders"} CSV
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-sm text-muted">Orders placed in the last {days} days. Invoice totals include delivered meals and carried fees. The audit log covers activity during this period.</p>
+      <ErrorNote message={failure || error} />
+      <div className="mt-3 max-h-80 divide-y divide-line overflow-auto">
+        {data?.orders.map(o => (
+          <div key={o.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
+            <span className="mr-auto">{new Date(o.placed).toLocaleDateString("en-AU")} · #{o.id.slice(0, 8)} · {o.method.toUpperCase()}</span>
+            <span className="text-muted">{o.archived ? "Archived" : "Archive pending"}</span>
+            {o.invoiced ? <button className="font-medium text-brand underline" onClick={() => save(`/admin/orders/${o.id}/invoice`, `invoice-${o.id}.pdf`)}>Invoice PDF · {money(o.amount)}</button> : <span>No invoice</span>}
+          </div>
+        ))}
+        {data?.orders.length === 0 && <p className="py-2 text-sm text-muted">No orders placed in this period.</p>}
+      </div>
+    </Card>
   );
 }

@@ -13,5 +13,7 @@ BEGIN
 END $$;
 \ir ../api/migrations/010_invoices.sql
 GRANT SELECT ON invoices TO mothersden_app;
+GRANT SELECT, UPDATE(archived_at) ON order_audit TO mothersden_app;
+GRANT SELECT, INSERT(action) ON order_exports TO mothersden_app;
 INSERT INTO schema_migrations VALUES ('010_invoices.sql');
 COMMIT;

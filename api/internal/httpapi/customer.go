@@ -254,7 +254,17 @@ func (s *Server) manualOrder(c *gin.Context) {
 }
 
 func (s *Server) invoice(c *gin.Context) {
-	data, err := s.Orders.Invoice(c.Request.Context(), claims(c).Sub, c.Param("id"))
+	ctx := c.Request.Context()
+	var data []byte
+	var err error
+	if c.FullPath() == "/api/v1/admin/orders/:id/invoice" {
+		data, err = s.Orders.VendorInvoice(ctx, c.Param("id"))
+		if err == nil {
+			err = s.Orders.Export(ctx, "invoice "+c.Param("id"))
+		}
+	} else {
+		data, err = s.Orders.Invoice(ctx, claims(c).Sub, c.Param("id"))
+	}
 	if err != nil {
 		s.fail(c, err)
 		return

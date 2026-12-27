@@ -64,3 +64,61 @@ BEGIN
   FOR target IN SELECT DISTINCT order_id FROM order_days WHERE status='delivered'
   LOOP PERFORM issue_invoice(target); END LOOP;
 END $$;
+
+-- A transaction creates one complete order revision, including changes to its lines.
+CREATE TABLE order_audit (
+  revision bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  order_id uuid NOT NULL REFERENCES orders(id),
+  tx bigint NOT NULL DEFAULT txid_current(),
+  actor uuid DEFAULT md_actor(),
+  recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  document jsonb NOT NULL,
+  archived_at timestamptz,
+  UNIQUE(order_id,tx)
+);
+CREATE INDEX pending_archive ON order_audit(revision) WHERE archived_at IS NULL;
+ALTER TABLE order_audit ENABLE ROW LEVEL SECURITY;
+CREATE POLICY audit_read ON order_audit FOR SELECT USING (md_vendor() OR current_setting('md.scope',true)='archive');
+CREATE POLICY archive_mark ON order_audit FOR UPDATE USING (current_setting('md.scope',true)='archive');
+
+CREATE FUNCTION record_order(target uuid) RETURNS void LANGUAGE plpgsql
+SET search_path FROM CURRENT AS $$
+BEGIN
+  IF EXISTS(SELECT FROM order_audit WHERE order_id=target AND tx=txid_current()) THEN RETURN; END IF;
+  INSERT INTO order_audit(order_id,document)
+  SELECT o.id, jsonb_build_object('order_id',o.id,'user_id',o.user_id,'created_at',o.created_at,
+    'payment_method',o.payment_method,'carried_fees',o.owed_applied_cents,'entered_by',o.entered_by,
+    'issued_at',i.issued_at,'invoice',i.snapshot,
+    'days',(SELECT jsonb_agg(jsonb_build_object('day',d.day,'id',d.id,'status',d.status,
+      'total_cents',d.total_cents,'delivery_fee_cents',d.delivery_fee_cents,
+      'cancel_fee_cents',d.cancel_fee_cents,'received_at',d.payid_received_at,'verified_by',d.payid_received_by,
+      'lines',(SELECT jsonb_agg(to_jsonb(l) ORDER BY l.id) FROM order_lines l WHERE l.order_day_id=d.id),
+      'rewards',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM order_rewards r WHERE r.order_day_id=d.id))
+      ORDER BY d.day) FROM order_days d WHERE d.order_id=o.id))
+    FROM orders o LEFT JOIN invoices i ON i.order_id=o.id WHERE o.id=target;
+END $$;
+REVOKE ALL ON FUNCTION record_order(uuid) FROM PUBLIC;
+CREATE FUNCTION audit_order_change() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path FROM CURRENT AS $$
+BEGIN
+  PERFORM record_order(NEW.order_id);
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION audit_order_change() FROM PUBLIC;
+CREATE CONSTRAINT TRIGGER order_revision AFTER INSERT OR UPDATE ON order_days
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION audit_order_change();
+DO $$
+DECLARE target uuid;
+BEGIN
+  FOR target IN SELECT id FROM orders LOOP PERFORM record_order(target); END LOOP;
+END $$;
+
+CREATE TABLE order_exports (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  actor uuid NOT NULL DEFAULT md_actor(),
+  action text NOT NULL,
+  recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+ALTER TABLE order_exports ENABLE ROW LEVEL SECURITY;
+CREATE POLICY log_export ON order_exports FOR INSERT WITH CHECK (md_vendor() AND actor=md_actor());
+CREATE POLICY list_exports ON order_exports FOR SELECT USING (md_vendor());

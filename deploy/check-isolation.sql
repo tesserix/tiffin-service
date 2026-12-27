@@ -71,11 +71,17 @@ BEGIN
     RAISE EXCEPTION 'Expected one read-only invoice for delivered order';
   END IF;
 END $$;
+SET CONSTRAINTS ALL IMMEDIATE;
+INSERT INTO order_exports(action) VALUES ('report');
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM order_audit) <> 2 THEN RAISE EXCEPTION 'Expected two revisions'; END IF;
+END $$;
 SET LOCAL md.scope = 'customer';
 SET LOCAL md.actor = '00000000-0000-0000-0000-000000000001';
 SET LOCAL md.email = 'one@example.test';
 DO $$
 BEGIN
-  IF EXISTS (SELECT FROM invoices) THEN RAISE EXCEPTION 'Another customer invoice visible'; END IF;
+  IF EXISTS (SELECT FROM order_audit) OR EXISTS (SELECT FROM order_exports) OR EXISTS (SELECT FROM invoices) THEN RAISE EXCEPTION 'Another customer invoice visible'; END IF;
 END $$;
 ROLLBACK;

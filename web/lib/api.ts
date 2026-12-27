@@ -33,3 +33,27 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   if (!res.ok) throw new ApiError(res.status, data.error ?? "Something went wrong");
   return data as T;
 }
+
+// Keep only an opaque retry key and digest. A successful checkout retires the key.
+export async function placeOrder(path: string, customer: string, body: object) {
+  const bytes = new TextEncoder().encode(JSON.stringify([path, customer, body]));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const key = "md.checkout." + Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+  const request_id = localStorage.getItem(key) || crypto.randomUUID();
+  localStorage.setItem(key, request_id);
+  await api(path, { body: { ...body, request_id } });
+  localStorage.removeItem(key);
+}
+
+export async function downloadFile(path: string, filename: string) {
+  const headers = new Headers();
+  if (cognito) headers.set("X-Mothersden", "1");
+  else headers.set("Authorization", "Bearer " + getToken());
+  const response = await fetch("/api/v1" + path, { headers, cache: "no-store" });
+  if (!response.ok) throw new Error("Download unavailable. Please refresh and try again.");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await response.blob());
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}

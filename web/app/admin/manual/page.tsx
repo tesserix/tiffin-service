@@ -2,7 +2,7 @@
 import { usePayment } from "@/components/Payment";
 import { Suspense, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { api } from "@/lib/api";
+import { api, placeOrder } from "@/lib/api";
 import { useLoad } from "@/lib/useLoad";
 import { money, longDay, sizeName, priceFor } from "@/lib/format";
 import type { CustomerRow, MenuDay } from "@/lib/types";
@@ -47,8 +47,8 @@ function Form() {
     setBusy(true);
     setError(null);
     try {
-      await api("/admin/customers/" + customer + "/orders", {
-        body: { payment_method: method, dietary, days: [{ date, lines }] },
+      await placeOrder("/admin/customers/" + customer + "/orders", customer, {
+        payment_method: method, dietary, days: [{ date, lines }],
       });
       router.push("/admin/queue?date=" + date);
     } catch (e) {

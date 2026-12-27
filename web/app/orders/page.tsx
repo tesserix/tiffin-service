@@ -3,7 +3,7 @@ import { PayIDDetails } from "@/components/Payment";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, downloadFile } from "@/lib/api";
 import { longDay, money, policyText, statusLabel } from "@/lib/format";
 import type { MenuDay, Order, OrderDay } from "@/lib/types";
 import { Select } from "@/components/Select";
@@ -135,7 +135,14 @@ function Orders() {
       <div className="mt-6 space-y-5">
         {orders?.map((o) => (
           <section key={o.id} aria-label={`Order placed ${new Date(o.created_at).toLocaleDateString("en-AU")}`}>
-            <p className="mb-2 text-sm text-muted">Placed {new Date(o.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · {o.payment_method === "payid" ? "PayID on delivery" : o.payment_method === "cod" ? "Cash on delivery" : "Card"}</p>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-muted">Placed {new Date(o.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · {o.payment_method === "payid" ? "PayID on delivery" : o.payment_method === "cod" ? "Cash on delivery" : "Card"}</p>
+            {o.days.some(d => d.status === "delivered") && o.days.every(d => ["delivered", "cancelled"].includes(d.status)) && (
+              <Button variant="soft" size="sm" onClick={() => downloadFile(`/orders/${o.id}/invoice`, `invoice-${o.id}.pdf`).catch(e => setError(e.message))}>
+                Download invoice (PDF)
+              </Button>
+            )}
+            </div>
             <div className="space-y-3">
               {o.dietary&&<p className="mb-2 break-words text-sm">Allergies &amp; dietary requirements · {o.dietary}</p>}
               {o.days.map((d) => (

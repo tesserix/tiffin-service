@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button, Empty, Loading, Stepper } from "@/components/ui";
@@ -30,11 +30,16 @@ export default function Checkout() {
     api<Quote>("/orders/quote", { body }).then((q) => { setQuote(q); setError(null); }).catch((e: Error) => { setQuote(null); setError(e.message); });
   }, [body, profileReady, lines.length]);
 
+  const attempt = useRef({ basket: "", id: "" });
   const place = async () => {
     setBusy(true);
     setError(null);
     try {
-      await api("/orders", { body });
+      const basket = JSON.stringify([user?.id, body]);
+      if (attempt.current.basket !== basket) {
+        attempt.current = { basket, id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) };
+      }
+      await api("/orders", { body: { ...body, request_id: attempt.current.id } });
       clear();
       router.replace("/orders");
     } catch (e) {

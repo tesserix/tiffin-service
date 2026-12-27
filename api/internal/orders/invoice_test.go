@@ -2,8 +2,11 @@ package orders_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"io"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/tesserix/tiffin-service/api/internal/orders"
@@ -67,5 +70,37 @@ func TestConcurrentCheckoutAndInvoice(t *testing.T) {
 		if err := os.WriteFile(dest, first, 0600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+type sink map[string]string
+
+func (s sink) Put(_ context.Context, key, _ string, r io.Reader) error {
+	b, err := io.ReadAll(r)
+	s[key] = string(b)
+	return err
+}
+
+func TestArchiveRetries(t *testing.T) {
+	e := setup(t, "3101")
+	ctx := t.Context()
+	o, err := e.orders.Create(ctx, e.userID, e.req("2026-12-21"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := sink{}
+	if err := e.orders.Archive(ctx, out); err != nil || len(out) != 1 {
+		t.Fatalf("order not archived: %v", err)
+	}
+	if _, err := e.pool.Exec(ctx, "update order_days set status='delivered' where order_id=$1", o.ID); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := e.orders.Archive(ctx, out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(out) != 3 || !strings.HasPrefix(out["orders/"+o.ID+"/invoice.pdf"], "%PDF") {
+		t.Fatal("expected two revisions and one PDF")
 	}
 }

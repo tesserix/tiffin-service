@@ -28,7 +28,7 @@ func TestFinanceSeparatesSalesFeesCashAndPointsLiability(t *testing.T) {
 	}
 	day("2026-12-18", "delivered", 2000, 350, 2350, 0)
 	day("2026-12-19", "delivered", 1000, 0, 1000, 0)
-	day("2026-12-19", "cancelled", 1800, 200, 2000, 500)
+	day("2026-12-20", "cancelled", 1800, 200, 2000, 500)
 	day("2026-12-22", "placed", 1500, 0, 1500, 0)
 	day("2026-12-30", "placed", 9999, 0, 9999, 0) // upcoming, outside the range
 	for _, l := range []struct {

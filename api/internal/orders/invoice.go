@@ -34,10 +34,18 @@ type snapshot struct {
 
 // Invoice reads only the caller's immutable snapshot, even for a vendor session.
 func (s *Service) Invoice(ctx context.Context, customer, id string) ([]byte, error) {
+	return s.invoice(ctx, customer, id, false)
+}
+
+func (s *Service) VendorInvoice(ctx context.Context, id string) ([]byte, error) {
+	return s.invoice(ctx, "", id, true)
+}
+
+func (s *Service) invoice(ctx context.Context, customer, id string, vendor bool) ([]byte, error) {
 	var data snapshot
 	var issued time.Time
 	err := s.pool.QueryRow(ctx, `select i.issued_at,i.snapshot from invoices i
-		join orders o on o.id=i.order_id where o.id::text=$1 and o.user_id=$2`, id, customer).Scan(&issued, &data)
+		join orders o on o.id=i.order_id where o.id::text=$1 and (o.user_id::text=$2 or ($3 and md_vendor()))`, id, customer, vendor).Scan(&issued, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
