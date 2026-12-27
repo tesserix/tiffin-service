@@ -123,8 +123,10 @@ func (s *Service) points(ctx context.Context, day string) (map[string]billing.Po
 }
 
 // StartRun sends every ready order out for delivery and reports how many moved.
-func (s *Service) StartRun(ctx context.Context, day string) (int, error) {
-	tag, err := s.pool.Exec(ctx, `update order_days set status = 'out_for_delivery' where day = $1::date and status = 'ready'`, day)
+func (s *Service) StartRun(ctx context.Context, day, actor string) (int, error) {
+	tag, err := s.pool.Exec(ctx, `with moved as (
+		update order_days set status = 'out_for_delivery' where day = $1::date and status = 'ready' returning id
+	) insert into kitchen_events(day_id,actor,action) select id,$2,'out_for_delivery' from moved`, day, actor)
 	if err != nil {
 		return 0, fmt.Errorf("start run: %w", err)
 	}

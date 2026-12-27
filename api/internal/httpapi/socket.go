@@ -30,6 +30,22 @@ func (s *Server) socketTicket(c *gin.Context) {
 		c.Status(403)
 		return
 	}
+	s.issueTicket(c, room, side)
+}
+
+func (s *Server) orderSocket(c *gin.Context) {
+	if s.SocketURL == "" || len(s.SocketKey) < 32 {
+		c.Status(404)
+		return
+	}
+	if c.GetBool(ctxAdmin) {
+		s.issueTicket(c, "kitchen", "staff")
+		return
+	}
+	s.issueTicket(c, "orders-"+claims(c).Sub, "customer")
+}
+
+func (s *Server) issueTicket(c *gin.Context, room, side string) {
 	raw := fmt.Sprintf("%s.%d.%d.%s", room, s.Now().Unix()+45, claims(c).Exp, side)
 	mac := hmac.New(sha256.New, []byte(s.SocketKey))
 	mac.Write([]byte(raw))

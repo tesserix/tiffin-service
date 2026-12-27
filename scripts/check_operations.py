@@ -1,0 +1,87 @@
+"""Exercise live customer and kitchen updates against the hosted static export."""
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from PIL import Image
+from playwright.sync_api import expect, sync_playwright
+import zxingcpp
+
+
+INVITE = "https://chat.whatsapp.com/JqrrcBezeERE9EOUuLaQZN"
+qr = Path("out/mothers-den-whatsapp.png")
+assert qr.read_bytes() == Path("public/mothers-den-whatsapp.png").read_bytes(), "Static export changed the QR"
+image = Image.open(qr).convert("L")
+code = zxingcpp.read_barcode(image, formats=zxingcpp.BarcodeFormat.QRCode)
+assert code is not None, f"Cannot read exported QR at {image.size}"
+assert code.bytes == (INVITE + "?mode=gi_t").encode("ascii"), f"Unexpected WhatsApp QR payload length {len(code.bytes)}"
+print("Verified WhatsApp QR and invite", flush=True)
+
+
+def exercise(browser, staff):
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.on("pageerror", lambda error: print("Portal error", error))
+    sockets = []
+    progress = ["accepted"]
+    date = "2026-12-29"
+
+    def respond(route):
+        request = route.request
+        path = urlsplit(request.url).path
+        if path.startswith("/_next/") or path.endswith(".png"):
+            return route.continue_()
+        if request.is_navigation_request():
+            return route.fulfill(path=Path("out") / (path.strip("/") + ".html"))
+        day = dict(status=progress[0], id="day", order_id="abcd1234", date=date,
+                   deliver_at=date+"T07:00:00Z", deliver_until=date+"T08:00:00Z",
+                   total_cents=1400, delivery_fee_cents=0, collect_cents=1400,
+                   customer_name="Maya", distance_km=2, payment_method="cod",
+                   dietary="Peanut allergy", rewards=[], history=[],
+                   lines=[dict(id="line", name="Dal", qty=2, item_id="dal", unit_price_cents=700)])
+        if path.endswith("/me"):
+            return route.fulfill(json=dict(user=dict(id="chef", name="Sam", email="sam@example.test", is_admin=staff)))
+        if path.endswith("/config"):
+            return route.fulfill(json=dict(today=date, timezone="Australia/Melbourne", free_lead_minutes=1440,
+                                           cancellation_tiers=[dict(lead_minutes=120, percent=50)]))
+        if path.endswith("/notifications"):
+            return route.fulfill(json=dict(events=[]))
+        if path.endswith("/order-socket"):
+            assert staff == ("/admin/" in path)
+            return route.fulfill(json=dict(url="wss://relay.example.test/live", ticket="test.1.4102444800.test"))
+        if path.endswith("/menu"):
+            return route.fulfill(json=dict(days=[]))
+        if path.endswith("/orders"):
+            return route.fulfill(json=dict(orders=[dict(id="abcd1234", created_at=date, days=[day], payment_method="cod")]))
+        if path.endswith("/queue"):
+            return route.fulfill(json=dict(date=date, cards=[day]))
+        return route.fulfill(status=204)
+
+    page.route_web_socket("wss://relay.example.test/**", lambda ws: sockets.append(ws))
+    page.route("**/*", respond)
+    page.goto("http://localhost:4173" + ("/admin/queue" if staff else "/orders"))
+    expect(page.get_by_text("Live updates", exact=False).first).to_be_visible()
+    join = page.get_by_role("link", name="Join WhatsApp group")
+    if staff:
+        expect(join).to_have_count(0)
+        expect(page.get_by_role("button", name="Claim item")).to_be_visible()
+        expect(page.get_by_text("Peanut allergy", exact=False)).to_be_visible()
+    else:
+        expect(join).to_have_attribute("href", INVITE+"?mode=gi_t")
+        page.get_by_role("button", name="Show QR code").click()
+        expect(page.get_by_role("dialog")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.get_by_role("dialog")).to_have_count(0)
+        expect(page.locator('[aria-current="step"]')).to_have_text("Accepted")
+    progress[0] = "ready"
+    sockets[-1].send("refresh")
+    if staff:
+        expect(page.get_by_role("button", name="Out for delivery")).to_be_visible(timeout=3000)
+    else:
+        expect(page.locator('[aria-current="step"]')).to_have_text("Ready", timeout=3000)
+    page.close()
+
+
+with sync_playwright() as pw:
+    chrome = pw.chromium.launch(channel="chrome")
+    exercise(chrome, True)
+    exercise(chrome, False)
+    chrome.close()

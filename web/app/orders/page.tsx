@@ -2,12 +2,13 @@
 import { PayIDDetails } from "@/components/Payment";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { api, cognito, downloadFile } from "@/lib/api";
 import { longDay, money, policyText, statusLabel } from "@/lib/format";
 import type { MenuDay, Order, OrderDay } from "@/lib/types";
 import { Select } from "@/components/Select";
 import { Button, Card, Chip, ErrorNote, Loading, Modal, Stars, Stepper, inputCls, statusTone } from "@/components/ui";
+import { useOrderUpdates } from "@/lib/useOrderUpdates";
 import { useSession } from "@/components/session";
 
 function EditDay({ day, menu, onDone, onClose }: { day: OrderDay; menu: MenuDay | undefined; onDone: () => void; onClose: () => void }) {
@@ -97,6 +98,23 @@ function ReviewDay({ day, onDone, onClose }: { day: OrderDay; onDone: () => void
   );
 }
 
+const stages = ["placed", "accepted", "preparing", "ready", "out_for_delivery", "delivered"];
+
+function Tracking({ day, zone }: { day: OrderDay; zone: string }) {
+  const step = stages.indexOf(day.status);
+  if (step < 0) return null;
+  const clock = (at: string) => new Date(at).toLocaleTimeString("en-AU", { timeZone: zone, hour: "numeric", minute: "2-digit" });
+  return <div className="my-3 rounded-xl bg-cream p-3">
+    <p className="text-sm font-medium">Delivery window · {clock(day.deliver_at)}{day.deliver_until && " – " + clock(day.deliver_until)} · {zone}</p>
+    <ol className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6" aria-label="Order progress">
+      {stages.map((stage, i) => <li key={stage} aria-current={step === i ? "step" : undefined}
+        className={`border-t-4 pt-1 text-xs ${i <= step ? "border-brand font-semibold text-brand-dark" : "border-line text-muted"}`}>
+        {i < step && "✓ "}{statusLabel[stage]}
+      </li>)}
+    </ol>
+  </div>;
+}
+
 function Orders() {
   const { user, config, ready } = useSession();
   const params = useSearchParams();
@@ -105,19 +123,26 @@ function Orders() {
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{ kind: "edit" | "cancel" | "review"; day: OrderDay } | null>(null);
 
-  const load = useCallback(async () => {
+  const latest = useRef(0);
+  const load = useCallback(async (refreshOnly = false) => {
+    const request = ++latest.current;
     try {
-      const [o, m] = await Promise.all([api<{ orders: Order[] }>("/orders"), api<{ days: MenuDay[] }>("/menu")]);
+      const [o, m] = await Promise.all([api<{ orders: Order[] }>("/orders"), refreshOnly ? null : api<{ days: MenuDay[] }>("/menu")]);
+      if (request !== latest.current) return;
+      setError(null);
       setOrders(o.orders);
-      setMenu(m.days);
+      if (m) setMenu(m.days);
     } catch (e) {
+      if (request !== latest.current) return;
       setError((e as Error).message);
     }
   }, []);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (user) void load();
+    return () => { latest.current++; };
   }, [user, load]);
+  const live = useOrderUpdates("customer", !!user, () => { void load(!!orders); });
 
   if (!ready) return <Loading />;
   if (!user)
@@ -128,6 +153,7 @@ function Orders() {
   return (
     <main className="mx-auto max-w-4xl px-6 py-6">
       <h1 className="text-2xl font-semibold">My orders</h1>
+      <p className="text-sm text-muted">{live ? "Live updates" : "Auto-refresh every 15 seconds"} · Each delivery is tracked separately</p>
       {placed && (
         <section role="status" className="mt-4 space-y-2 rounded-2xl border border-line bg-brand-soft p-5 text-brand">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -154,14 +180,16 @@ function Orders() {
               </Button>
             )}
             </div>
+            <details className="mb-2 text-xs text-muted"><summary className="cursor-pointer">Full order reference</summary><code className="break-all">{o.id}</code></details>
             <div className="space-y-3">
               {o.dietary&&<p className="mb-2 break-words text-sm">Allergies &amp; dietary requirements · {o.dietary}</p>}
               {o.days.map((d) => (
                 <Card key={d.id} className={d.status === "cancelled" ? "opacity-70" : ""}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-lg font-semibold">{longDay(d.date)}</h2>
-                    <Chip tone={statusTone(d.status)}>{statusLabel[d.status] ?? d.status}</Chip>
+                    <span role="status"><Chip tone={statusTone(d.status)}>{statusLabel[d.status] ?? d.status}</Chip></span>
                   </div>
+                  <Tracking day={d} zone={config?.timezone ?? "Australia/Melbourne"} />
                   <ul className="mt-2 text-[15px]">
                     {d.lines.map((l) => <li key={l.item_id} className="flex justify-between py-0.5"><span>{l.qty} × {l.name}</span><span className="text-muted">{money(l.qty * l.unit_price_cents)}</span></li>)}
                     {d.rewards.map((r) => <li key={r.reward_id} className="flex justify-between py-0.5"><span>{r.qty} × {r.name}</span><span className="text-muted">{(r.points_cost * r.qty).toLocaleString("en-AU")} pts</span></li>)}
