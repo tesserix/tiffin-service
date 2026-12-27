@@ -104,3 +104,29 @@ func TestArchiveRetries(t *testing.T) {
 		t.Fatal("expected two revisions and one PDF")
 	}
 }
+
+func TestCustomerNotificationEvents(t *testing.T) {
+	e := setup(t, "3101")
+	ctx := t.Context()
+	req := e.req("2026-12-21", "2026-12-22")
+	req.RequestID = "notification-fixture"
+	o, err := e.orders.Create(ctx, e.userID, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.orders.Create(ctx, e.userID, req); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"accepted", "accepted", "preparing", "ready", "out_for_delivery", "delivered"} {
+		if _, err := e.pool.Exec(ctx, "update order_days set status=$2 where id=$1", o.Days[0].ID, status); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var events string
+	if err := e.pool.QueryRow(ctx, "select string_agg(payload->>'event',',' order by id) from delivery_outbox").Scan(&events); err != nil {
+		t.Fatal(err)
+	}
+	if events != "placed,accepted,out_for_delivery,delivered" {
+		t.Fatalf("incorrect events: %s", events)
+	}
+}
