@@ -61,7 +61,7 @@ jobs:
         env:
           ISOLATION_DATABASE_URL: postgres://mothersden_app:fixture@localhost:5432/mothersden?sslmode=disable&pool_max_conns=1
         run: go test -race -tags productiondb ./internal/db
-      - run: INVOICE_FIXTURE="$RUNNER_TEMP/invoice.pdf" go test -race ./...
+      - run: INVOICE_FIXTURE="$RUNNER_TEMP/invoice.pdf" go test -count=1 -race ./...
       - name: Verify rendered invoice and reconciled totals
         run: |
           sudo apt-get update -qq && sudo apt-get install -y poppler-utils
