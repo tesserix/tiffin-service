@@ -18,7 +18,7 @@ jobs:
       - run: python3 -m pip install playwright==1.55.0
       - name: Check live sign-in in Chrome
         run: |
-          python3 scripts/check_google_browser.py 2> "$RUNNER_TEMP/browser-error" || {
+          xvfb-run -a python3 scripts/check_google_browser.py 2> "$RUNNER_TEMP/browser-error" || {
             echo "::error::Chrome could not confirm the Google sign-in screen. Redirect URLs are suppressed."
             exit 1
           }

@@ -1,11 +1,11 @@
-"""Visit both live sign-in pages in fresh Chromium contexts, without credentials."""
+"""Verify public Google sign-in in fresh Chrome sessions without credentials."""
 from urllib.parse import urlsplit, parse_qs
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
 
 
 def check(browser, host):
-    with browser.new_context() as context:
+    with browser.new_context(locale="en-US") as context:
         page = context.new_page()
         google_requests = []
 
@@ -20,17 +20,31 @@ def check(browser, host):
         page.wait_for_url("https://accounts.google.com/**", timeout=30000)
         if not google_requests:
             raise RuntimeError("Missing Google navigation")
-        print(host, "reached Google", "account picker requested:",
-              "select_account" in google_requests[0].get("prompt", []))
-        page.locator('input[type="email"]:visible, [data-identifier]:visible').first.wait_for(timeout=15000)
-        print(host, "visible Google sign-in or account selection")
+        prompt = "select_account" in google_requests[0].get("prompt", [])
+        print(host, "reached Google", "account picker requested:", prompt, flush=True)
+        try:
+            page.locator('input[type="email"]:visible, [data-identifier]:visible').first.wait_for(timeout=15000)
+        except PlaywrightTimeout:
+            text = page.locator("body").inner_text().lower()
+            clues = ["access blocked", "redirect_uri_mismatch", "couldn’t sign you in",
+                     "browser or app may not be secure", "choose an account", "email or phone",
+                     "this app", "error 400", "error 403", "unusual traffic", "captcha",
+                     "sign in with google", "sign in", "invalid_request", "try again"]
+            print(host, "Google screen markers:", [c for c in clues if c in text],
+                  "path category:", urlsplit(page.url).path.split("/")[1][:16], flush=True)
+            return False
+        print(host, "visible Google sign-in or account selection", flush=True)
+        return True
 
 
 if __name__ == "__main__":
     with sync_playwright() as p:
-        browser = p.chromium.launch(channel="chrome", headless=True)
+        browser = p.chromium.launch(channel="chrome", headless=False,
+                                    args=["--disable-dev-shm-usage"])
         try:
-            for portal in ["mothersden.fe3dr.com", "admin-mothersden.fe3dr.com"]:
-                check(browser, portal)
+            results = [check(browser, portal) for portal in
+                       ["mothersden.fe3dr.com", "admin-mothersden.fe3dr.com"]]
+            if not all(results):
+                raise SystemExit(1)
         finally:
             browser.close()
