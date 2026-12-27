@@ -9,7 +9,7 @@ import zxingcpp
 
 INVITE = "https://chat.whatsapp.com/JqrrcBezeERE9EOUuLaQZN"
 code = zxingcpp.read_barcode(Image.open("out/mothers-den-whatsapp.png"))
-assert code and code.text.split("?")[0] == INVITE, "QR must match the published WhatsApp group"
+assert code and code.text == INVITE + "?mode=gi_t", "QR must match the published WhatsApp group"
 
 
 def exercise(browser, staff):

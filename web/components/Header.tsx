@@ -1,6 +1,7 @@
 "use client";
 import { useRef } from "react";
 import Image from "next/image";
+import group from "@/lib/invite.json";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { QrCode, X, Gift, MapPin, MessageCircle, ReceiptText, ShoppingBag, Utensils } from "lucide-react";
@@ -17,15 +18,13 @@ const links = [
   { href: "/chat", label: "Chat", icon: MessageCircle },
 ];
 
-const invite = "https://chat.whatsapp.com/JqrrcBezeERE9EOUuLaQZN?mode=gi_t";
-
 function WhatsAppGroup() {
   const dialog = useRef<HTMLDialogElement>(null);
   return (
     <aside aria-label="Mother’s Den menu group" className="border-b border-emerald-100 bg-emerald-50 text-emerald-950">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-5 px-2 text-sm">
         <span className="hidden sm:inline">Get weekly menus from Mother’s Den</span>
-        <a href={invite} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 font-semibold underline underline-offset-4">
+        <a href={group.invite} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 font-semibold underline underline-offset-4">
           <MessageCircle size={17} aria-hidden />Join WhatsApp group
         </a>
         <button type="button" onClick={() => dialog.current?.showModal()} className="inline-flex min-h-11 items-center gap-1 font-medium">
@@ -37,9 +36,9 @@ function WhatsAppGroup() {
           <h2 id="menu-group-title" className="font-semibold">Mother’s Den menu group</h2>
           <button aria-label="Close QR code" className="rounded-lg p-2 hover:bg-cream" onClick={() => dialog.current?.close()}><X size={20} /></button>
         </div>
-        <Image unoptimized src="/mothers-den-whatsapp.png" width={221} height={294} className="mx-auto my-3 rounded-xl" alt="Scan to join Mother’s Den Menu Groups on WhatsApp" />
+        <Image unoptimized src="/mothers-den-whatsapp.png" width={246} height={246} className="mx-auto my-3 rounded-xl" alt="Scan to join Mother’s Den Menu Groups on WhatsApp" />
         <p className="mb-4 text-sm text-muted">Scan with your phone or open the invitation below. Group members may see your phone number.</p>
-        <a className="block rounded-lg bg-emerald-800 p-3 font-semibold text-white" href={invite} target="_blank" rel="noopener noreferrer">Open WhatsApp</a>
+        <a className="block rounded-lg bg-emerald-800 p-3 font-semibold text-white" href={group.invite} target="_blank" rel="noopener noreferrer">Open WhatsApp</a>
       </dialog>
     </aside>
   );
