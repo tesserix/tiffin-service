@@ -162,6 +162,7 @@ func New(d Deps) *gin.Engine {
 	me.POST("/chat/messages", s.chatSend)
 	me.POST("/chat/read", s.chatRead)
 	me.GET("/orders", s.listOrders)
+	me.GET("/order-socket", s.orderSocket)
 	me.GET("/orders/:id/invoice", s.invoice)
 	me.PUT("/order-days/:id", s.modifyDay)
 	me.POST("/order-days/:id/cancel", s.cancelDay)
@@ -177,7 +178,11 @@ func New(d Deps) *gin.Engine {
 	ad.DELETE("/items/:id/photos/:key", s.adminRemovePhoto)
 	ad.GET("/menu", s.adminMenu)
 	ad.PUT("/menu/:date", s.adminSetDay)
+	ad.GET("/order-socket", s.orderSocket)
 	ad.GET("/queue", s.adminQueue)
+	ad.POST("/queue/:id/work", s.adminWork)
+	ad.GET("/inventory", s.adminStatement)
+	ad.POST("/inventory", s.adminEntry)
 	ad.GET("/prep", s.adminPrep)
 	ad.POST("/queue/:id/status", s.adminAdvance)
 	ad.POST("/queue/:id/contact", s.adminDayContact)
@@ -322,7 +327,7 @@ func (s *Server) fail(c *gin.Context, err error) {
 		errors.Is(err, orders.ErrCutoff), errors.Is(err, orders.ErrProfileIncomplete), errors.Is(err, orders.ErrPaymentUnavailable),
 		errors.Is(err, menu.ErrInvalid), errors.Is(err, menu.ErrTooManyImages), errors.Is(err, menu.ErrNeedsImage), errors.Is(err, menu.ErrOutsideHorizon), errors.Is(err, menu.ErrUnknownItem),
 		errors.Is(err, customers.ErrInvalid), errors.Is(err, customers.ErrUnserviceable), errors.Is(err, secrets.ErrInvalid),
-		errors.Is(err, errBadRequest):
+		errors.Is(err, kitchen.ErrLedger), errors.Is(err, errBadRequest):
 		status, msg = http.StatusBadRequest, err.Error()
 	default:
 		s.Log.Error("request failed", "path", c.FullPath(), "err", err)
@@ -349,12 +354,13 @@ func (s *Server) dispatchCommitted(c *gin.Context) {
 	}
 	path := c.FullPath()
 	if !strings.HasSuffix(path, "/messages") && !strings.HasSuffix(path, "/orders") &&
+		!strings.HasSuffix(path, "/work") && !strings.HasSuffix(path, "/inventory") &&
 		!strings.Contains(path, "/order-days/") && !strings.HasSuffix(path, "/status") && !strings.HasSuffix(path, "/deliveries/start") {
 		return
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 900*time.Millisecond)
 	defer cancel()
-	if err := s.Publisher.Flush(ctx, 2); err != nil {
+	if err := s.Publisher.Flush(ctx, 6); err != nil {
 		s.Log.Warn("notification deferred to scheduled retry")
 	}
 }

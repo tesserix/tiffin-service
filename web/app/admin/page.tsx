@@ -1,4 +1,7 @@
 "use client";
+import Link from "next/link";
+import { useOrderUpdates } from "@/lib/useOrderUpdates";
+import type { Card as KitchenCard } from "@/lib/types";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { addDays, dayLabel, money } from "@/lib/format";
@@ -15,7 +18,14 @@ export default function Dashboard() {
   const { config } = useSession();
   const [range, setRange] = useState(30);
   const to = config?.today ?? "";
-  const { data, error } = useLoad(() => api<Overview>(`/admin/analytics?from=${addDays(to, -(range - 1))}&to=${to}`), `${to}:${range}`);
+  const { data, error, reload } = useLoad(() => api<Overview>(`/admin/analytics?from=${addDays(to, -(range - 1))}&to=${to}`), `${to}:${range}`);
+  const queue = useLoad(() => api<{ cards: KitchenCard[] }>(`/admin/queue?date=${to}`), to);
+  const ledger = useLoad(() => api<{ profit: number; costs: number; sales: number }>(`/admin/inventory?period=${to}`), to);
+  const live = useOrderUpdates("staff", !!to, () => { reload(); queue.reload(); ledger.reload(); });
+  const cards = queue.data?.cards ?? [];
+  const open = cards.filter(c => ["placed","accepted","preparing"].includes(c.status));
+  const tasks = open.flatMap(c => (c.lines ?? []).map(l => ({ ...l, event: c.history?.find(e => e.line === l.id) })));
+  const unclaimed = tasks.filter(l => !l.event || l.event.action === "release");
   if (!config) return <Loading />;
   const max = Math.max(1, ...(data?.per_day ?? []).map((d) => d.orders));
   return (
@@ -26,12 +36,24 @@ export default function Dashboard() {
           {[7, 30, 90].map((r) => <Button key={r} size="sm" variant={range === r ? "primary" : "ghost"} onClick={() => setRange(r)}>Last {r} days</Button>)}
         </div>
       </div>
-      <ErrorNote message={error} />
+      <ErrorNote message={error ?? queue.error ?? ledger.error} />
+      <Card>
+        <div className="flex flex-wrap justify-between gap-2"><h2 className="font-semibold">Today in the kitchen · {live ? "Live" : "Auto-refresh"}</h2><Link className="font-semibold text-brand underline" href="/admin/queue">Open kitchen →</Link></div>
+        {queue.data && <div className="my-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
+          <Kpi label="Awaiting acceptance" value={String(open.filter(c => c.status === "placed").length)} />
+          <Kpi label="Portions unclaimed" value={String(unclaimed.reduce((sum, l) => sum + l.qty, 0))} />
+          <Kpi label="Portions cooking" value={String(tasks.filter(l => l.event?.action === "claim").reduce((sum, l) => sum + l.qty, 0))} />
+          <Kpi label="Ready to dispatch" value={String(cards.filter(c => c.status === "ready").length)} />
+        </div>}
+        {tasks.filter(l => l.event?.action === "claim").map(l => <p className="text-sm" key={l.id}>{l.event?.chef || "Kitchen"} · {l.qty} × {l.name}</p>)}
+        {ledger.data && <Link className="mt-3 block rounded-lg bg-cream p-3 text-sm font-semibold" href="/admin/inventory">Delivered sales {money(ledger.data.sales)} · Expenses {money(ledger.data.costs)} · Operating result {money(ledger.data.profit)} →</Link>}
+      </Card>
+      <h2 className="text-lg font-semibold">Last {range} days</h2>
       {!data ? <Loading /> : (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             <Kpi label="Meal days delivered or booked" value={String(data.orders)} />
-            <Kpi label="Revenue" value={money(data.revenue_cents)} />
+            <Kpi label="Booked value" value={money(data.revenue_cents)} />
             <Kpi label="Customers" value={String(data.customers)} sub={`${data.new_customers} new · ${data.returning_customers} returning`} />
             <Kpi label="Cancellations" value={`${Math.round(data.cancellation_rate * 100)}%`} sub={`${data.cancelled_days} days · ${money(data.cancel_fee_cents)} in fees`} />
             <Kpi label="Average rating" value={data.avg_rating ? data.avg_rating.toFixed(1) : "–"} sub="across all reviews" />

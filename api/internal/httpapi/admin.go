@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/tesserix/tiffin-service/api/internal/kitchen"
 	"github.com/tesserix/tiffin-service/api/internal/menu"
 	"github.com/tesserix/tiffin-service/api/internal/settings"
 )
@@ -218,7 +219,7 @@ func (s *Server) adminAdvance(c *gin.Context) {
 	if in.PayIDReceived {
 		verifier = claims(c).Sub
 	}
-	if err := s.Kitchen.AdvanceWithReceipt(c.Request.Context(), c.Param("id"), in.Status, verifier); err != nil {
+	if err := s.Kitchen.AdvanceBy(c.Request.Context(), c.Param("id"), in.Status, verifier, claims(c).Sub); err != nil {
 		s.fail(c, err)
 		return
 	}
@@ -344,6 +345,42 @@ func (s *Server) adminSetSizes(c *gin.Context) {
 		return
 	}
 	if err := s.Menu.SetSizes(c.Request.Context(), c.Param("id"), in.Sizes); err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) adminWork(c *gin.Context) {
+	var in struct {
+		Line   string `json:"line"`
+		Action string `json:"action"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.Kitchen.Work(c.Request.Context(), claims(c).Sub, c.Param("id"), in.Line, in.Action); err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) adminStatement(c *gin.Context) {
+	report, err := s.Kitchen.Statement(c.Request.Context(), c.Query("period"))
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Data(http.StatusOK, "application/json", report)
+}
+
+func (s *Server) adminEntry(c *gin.Context) {
+	var in kitchen.Entry
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.Kitchen.Record(c.Request.Context(), claims(c).Sub, in); err != nil {
 		s.fail(c, err)
 		return
 	}

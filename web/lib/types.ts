@@ -44,10 +44,11 @@ export type LoyaltySummary = {
   user_id: string; loyalty_id: string; balance: number; lifetime: number; tier: string; next_tier: string;
   points_to_next: number; point_value_cents: number; recent: LedgerEntry[];
 };
-export type Card = { payment_reference: string; dietary?: string;
+export type KitchenEvent = { line: string; actor: string; chef: string; action: string; at: string };
+export type Card = { order_id: string; history: KitchenEvent[] | null; payment_reference: string; dietary?: string;
   id: string; date: string; deliver_at: string; status: string; customer_name: string;
   phone_masked: string; area: string; has_notes: boolean; distance_km: number; payment_method: string;
-  total_cents: number; collect_cents: number; cancel_fee_cents: number; lines: { name: string; qty: number }[] | null;
+  total_cents: number; collect_cents: number; cancel_fee_cents: number; lines: { id: string; name: string; qty: number }[] | null;
 };
 export type Stop = Card & { seq: number; located: boolean; leg_km: number; cum_km: number; eta_at: string; late: boolean };
 export type DeliveryRun = {

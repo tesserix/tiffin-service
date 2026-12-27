@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 import { Collection, advanceOrder } from "@/components/Payment";
+import { useOrderUpdates } from "@/lib/useOrderUpdates";
 import { api } from "@/lib/api";
 import { addDays, longDay, money, statusLabel } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
@@ -24,30 +25,40 @@ function KitchenRoute() {
 }
 
 function Kitchen({ initial }: { initial: string | null }) {
-  const { config } = useSession();
+  const { config, user } = useSession();
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("open");
+  const [busy, setBusy] = useState(false);
   const [date, setDate] = useState<string | null>(null);
   const day = date ?? initial ?? config?.today ?? "";
   const [actionError, setActionError] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<Record<string, DayContact>>({});
-  const queue = useLoad(() => api<{ cards: KCard[] }>(`/admin/queue?date=${day}`), day);
-  const prep = useLoad(() => api<{ items: { name: string; qty: number }[] }>(`/admin/prep?date=${day}`), day);
+  const queue = useLoad(() => api<{ date: string; cards: KCard[] }>(`/admin/queue?date=${day}`), day);
   const { reload: reloadQ } = queue;
-  const { reload: reloadP } = prep;
-  useEffect(() => {
-    if (!day) return;
-    const t = setInterval(() => { reloadQ(); reloadP(); }, 15000);
-    return () => clearInterval(t);
-  }, [day, reloadQ, reloadP]);
+  const connected = useOrderUpdates("staff", !!day, reloadQ);
+  const work = async (card: KCard, line: string, action: string) => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await api(`/admin/queue/${card.id}/work`, { body: { line, action } });
+    } catch (e) {
+      setActionError((e as Error).message);
+    } finally {
+      reloadQ();
+      setBusy(false);
+    }
+  };
   if (!config) return <Loading />;
 
   const advance = async (card: KCard, to: string) => {
+    setBusy(true);
     setActionError(null);
     try {
       await advanceOrder(card, to);
       reloadQ();
     } catch (e) {
       setActionError((e as Error).message);
-    }
+    } finally { setBusy(false); }
   };
   const reveal = async (id: string) => {
     setActionError(null);
@@ -58,8 +69,26 @@ function Kitchen({ initial }: { initial: string | null }) {
       setActionError((e as Error).message);
     }
   };
-  const live = (queue.data?.cards ?? []).filter((c) => c.status !== "cancelled");
-  const cancelled = (queue.data?.cards ?? []).filter((c) => c.status === "cancelled");
+  const cards = queue.data?.date === day ? queue.data.cards : [];
+  const live = cards.filter((c) => c.status !== "cancelled");
+  const cancelled = cards.filter((c) => c.status === "cancelled");
+  const cooking = (c: KCard) => ["placed", "accepted", "preparing"].includes(c.status);
+  const remaining = new Map<string, number>();
+  for (const c of live.filter(cooking)) {
+    for (const l of c.lines ?? []) {
+      if (!c.history?.some(e => e.line === l.id && e.action === "finish"))
+        remaining.set(l.name, (remaining.get(l.name) ?? 0) + l.qty);
+    }
+  }
+  const visible = live.filter(c => {
+    const match = [c.customer_name, c.order_id, c.dietary, c.area, ...(c.lines?.map(l => l.name) ?? [])].join(" ").toLowerCase().includes(query.trim().toLowerCase().replace(/^#/, ""));
+    if (!match) return false;
+    if (filter === "mine") return cooking(c) && c.lines?.some(l => {
+      const last = c.history?.find(e => e.line === l.id);
+      return last?.action === "claim" && last.actor === user?.id;
+    });
+    return filter === "all" || (filter === "open" ? c.status !== "delivered" : c.status === filter);
+  });
   const pending = (method: string) => live.filter(c => c.status !== "delivered" && c.payment_method === method).reduce((s, c) => s + c.collect_cents, 0);
 
   return (
@@ -74,14 +103,21 @@ function Kitchen({ initial }: { initial: string | null }) {
           <Button size="sm" variant="soft" onClick={() => setDate(config.today)}>Today</Button>
         </div>
       </div>
-      <p className="-mt-3 text-muted">{longDay(day)}</p>
+      <p className="-mt-3 text-muted">{longDay(day)} · {connected ? "Live updates" : "Auto-refresh every 15 seconds"}</p>
+      <div className="flex flex-wrap gap-2">
+        <input type="search" aria-label="Search orders" placeholder="Customer, order number, dish or allergy" className="min-w-0 flex-1 rounded-lg border border-line bg-white px-3 py-2" value={query} onChange={e => setQuery(e.target.value)} />
+        <select aria-label="Filter kitchen" className="rounded-lg border border-line bg-white px-3" value={filter} onChange={e => setFilter(e.target.value)}>
+          <option value="open">Open orders</option><option value="mine">My cooking</option><option value="all">All active and delivered</option>
+          {Object.keys(statusLabel).filter(k => k !== "cancelled").map(k => <option key={k} value={k}>{statusLabel[k]}</option>)}
+        </select>
+      </div>
       <ErrorNote message={queue.error ?? actionError} />
 
       <div className="grid gap-4 md:grid-cols-[18rem_1fr]">
         <Card className="h-fit bg-brand-soft/50">
-          <h2 className="text-lg font-semibold">To cook</h2>
-          {prep.data?.items.length ? (
-            <ul className="mt-2 space-y-1">{prep.data.items.map((p) => <li key={p.name} className="flex justify-between"><span>{p.name}</span><strong className="tabular-nums">{p.qty}</strong></li>)}</ul>
+          <h2 className="text-lg font-semibold">Still to prepare</h2>
+          {remaining.size ? (
+            <ul className="mt-2 space-y-1">{[...remaining].map(([name, qty]) => <li key={name} className="flex justify-between"><span>{name}</span><strong className="tabular-nums">{qty}</strong></li>)}</ul>
           ) : <p className="mt-2 text-sm text-muted">Nothing to cook for this day.</p>}
           <p className="mt-4 border-t border-brand/20 pt-3 text-sm text-muted">{live.length} deliveries · {money(pending("cod"))} cash · {money(pending("payid"))} PayID to collect</p>
         </Card>
@@ -89,17 +125,41 @@ function Kitchen({ initial }: { initial: string | null }) {
         <div className="space-y-3">
           {!queue.data && <Loading />}
           {queue.data && live.length === 0 && <Card className="text-muted">No orders for this day.</Card>}
-          {live.map((c) => (
+          {live.length > 0 && visible.length === 0 && <Card>No matching orders. Try another filter.</Card>}
+          {visible.map((c) => (
             <Card key={c.id}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
+                  <p className="text-xs font-semibold text-brand">#{c.order_id.slice(0, 8).toUpperCase()} · {new Date(c.deliver_at).toLocaleTimeString("en-AU", { timeZone: config.timezone, hour: "numeric", minute: "2-digit" })} · {c.area}</p>
                   <h3 className="text-lg font-semibold">{c.customer_name || "Customer"}</h3>
                   <p className="text-sm text-muted">{revealed[c.id] ? <a className="underline" href={`tel:${revealed[c.id].phone}`}>{revealed[c.id].phone}</a> : c.phone_masked} · {c.distance_km.toFixed(1)} km</p>
                 </div>
                 <Chip tone={statusTone(c.status)}>{statusLabel[c.status]}</Chip>
               </div>
               {c.dietary&&<p className="mt-2 break-words rounded-md bg-amber-100 p-3 font-semibold text-amber-950">Allergies &amp; dietary requirements · {c.dietary}</p>}
-              <ul className="mt-2 text-[15px]">{c.lines?.map((l) => <li key={l.name}><strong className="tabular-nums">{l.qty}×</strong> {l.name}</li>)}</ul>
+              <ul className="my-3 divide-y divide-line border-y border-line">{c.lines?.map(l => {
+                const last = c.history?.find(e => e.line === l.id);
+                const assigned = last?.action === "claim";
+                const canPick = ["accepted", "preparing"].includes(c.status);
+                return <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                  <span><strong>{l.qty}×</strong> {l.name}</span>
+                  {last?.action === "finish" ? <Chip tone="good">Done · {last.chef || last.actor.slice(0, 8)}</Chip>
+                    : assigned ? <div className="flex flex-wrap items-center gap-2">
+                      <Chip tone="warn">{last.chef || last.actor.slice(0, 8)}</Chip>
+                      {last.actor === user?.id && canPick && <>
+                        <Button disabled={busy} size="sm" variant="ghost" onClick={() => work(c, l.id, "release")}>Release</Button>
+                        <Button disabled={busy} size="sm" onClick={() => work(c, l.id, "finish")}>Finish</Button>
+                      </>}
+                    </div> : canPick && <Button disabled={busy} size="sm" variant="soft" onClick={() => work(c, l.id, "claim")}>Claim item</Button>}
+                </li>;
+              })}</ul>
+              <details className="mb-3 text-sm text-muted">
+                <summary className="cursor-pointer font-semibold">Order history · {c.history?.length ?? 0} actions</summary>
+                <p className="break-all font-mono text-xs">{c.order_id}</p>
+                {c.history?.map((e, i) => <p key={i} className="mt-1">
+                  {new Date(e.at).toLocaleString("en-AU", { timeZone: config.timezone })} · {e.chef || "Staff"} ({e.actor.slice(0, 8)}) · {statusLabel[e.action] ?? e.action} {c.lines?.find(l => l.id === e.line)?.name}
+                </p>)}
+              </details>
               {revealed[c.id] ? (
                 <div className="mt-2 text-sm">
                   <p>{revealed[c.id].address}</p>
@@ -111,7 +171,7 @@ function Kitchen({ initial }: { initial: string | null }) {
               )}
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
                 <span className="text-sm"><Collection card={c} /></span>
-                {next[c.status] && <Button size="sm" onClick={() => advance(c, next[c.status])}>{verb[next[c.status]]}</Button>}
+                {next[c.status] && !["accepted", "preparing"].includes(c.status) && <Button disabled={busy} size="sm" onClick={() => advance(c, next[c.status])}>{verb[next[c.status]]}</Button>}
               </div>
             </Card>
           ))}

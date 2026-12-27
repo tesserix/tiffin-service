@@ -30,11 +30,22 @@ var next = map[string]string{
 }
 
 type Line struct {
+	ID   string `json:"id"`
 	Name string `json:"name"`
 	Qty  int    `json:"qty"`
 }
 
+type Event struct {
+	Line   string    `json:"line"`
+	Actor  string    `json:"actor"`
+	Chef   string    `json:"chef"`
+	Action string    `json:"action"`
+	At     time.Time `json:"at"`
+}
+
 type Card struct {
+	OrderID          string    `json:"order_id"`
+	History          []Event   `json:"history"`
 	PaymentReference string    `json:"payment_reference"`
 	Dietary          string    `json:"dietary,omitempty"`
 	ID               string    `json:"id"`
@@ -72,7 +83,7 @@ func (s *Service) Queue(ctx context.Context, day string) ([]Card, error) {
 	rows, err := s.pool.Query(ctx, `select d.id, d.day::text, d.deliver_at, d.status, u.name, d.phone, d.address_text,
 		d.instructions <> '', d.distance_km, o.payment_method, d.total_cents,
 		p.collect_cents,p.payment_reference,
-        d.cancel_fee_cents,o.dietary
+        d.cancel_fee_cents,o.dietary,o.id
 		from order_days d join day_collections p on p.day_id=d.id join orders o on o.id = d.order_id join users u on u.id = o.user_id
 		where d.day = $1::date
 		order by array_position(array['placed','accepted','preparing','ready','out_for_delivery','delivered','cancelled'], d.status), d.created_at`, day)
@@ -83,7 +94,7 @@ func (s *Service) Queue(ctx context.Context, day string) ([]Card, error) {
 		var c Card
 		var phone, address string
 		err := r.Scan(&c.ID, &c.Date, &c.DeliverAt, &c.Status, &c.CustomerName, &phone, &address,
-			&c.HasNotes, &c.DistanceKm, &c.PaymentMethod, &c.TotalCents, &c.CollectCents, &c.PaymentReference, &c.CancelFeeCents, &c.Dietary)
+			&c.HasNotes, &c.DistanceKm, &c.PaymentMethod, &c.TotalCents, &c.CollectCents, &c.PaymentReference, &c.CancelFeeCents, &c.Dietary, &c.OrderID)
 		c.CustomerName, c.PhoneMasked, c.Area = pii.ShortName(c.CustomerName), pii.MaskPhone(phone), areaOf(address)
 		return c, err
 	})
@@ -99,7 +110,7 @@ func (s *Service) Queue(ctx context.Context, day string) ([]Card, error) {
 		ids[i] = c.ID
 		idx[c.ID] = i
 	}
-	lrows, err := s.pool.Query(ctx, `select order_day_id::text, name, qty from order_lines where order_day_id::text = any($1) order by name`, ids)
+	lrows, err := s.pool.Query(ctx, `select order_day_id::text, id, name, qty from kitchen_lines where order_day_id::text = any($1) order by name`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("load queue lines: %w", err)
 	}
@@ -107,17 +118,34 @@ func (s *Service) Queue(ctx context.Context, day string) ([]Card, error) {
 	for lrows.Next() {
 		var id string
 		var l Line
-		if err := lrows.Scan(&id, &l.Name, &l.Qty); err != nil {
+		if err := lrows.Scan(&id, &l.ID, &l.Name, &l.Qty); err != nil {
 			return nil, fmt.Errorf("scan queue line: %w", err)
 		}
 		cards[idx[id]].Lines = append(cards[idx[id]].Lines, l)
 	}
-	return cards, lrows.Err()
+	if err := lrows.Err(); err != nil {
+		return nil, err
+	}
+	events, err := s.pool.Query(ctx, `select day_id::text,coalesce(line_id::text,''),actor,u.name,action,e.created_at
+		from kitchen_events e join users u on u.id=e.actor where day_id::text=any($1) order by seq desc`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer events.Close()
+	for events.Next() {
+		var id string
+		var e Event
+		if err := events.Scan(&id, &e.Line, &e.Actor, &e.Chef, &e.Action, &e.At); err != nil {
+			return nil, err
+		}
+		cards[idx[id]].History = append(cards[idx[id]].History, e)
+	}
+	return cards, events.Err()
 }
 
 // Prep totals what to cook for a day, excluding cancelled orders.
 func (s *Service) Prep(ctx context.Context, day string) ([]PrepItem, error) {
-	rows, err := s.pool.Query(ctx, `select l.name, sum(l.qty)::int from order_lines l join order_days d on d.id = l.order_day_id
+	rows, err := s.pool.Query(ctx, `select l.name, sum(l.qty)::int from kitchen_lines l join order_days d on d.id = l.order_day_id
 		where d.day = $1::date and d.status <> 'cancelled' group by l.name order by 2 desc, l.name`, day)
 	if err != nil {
 		return nil, fmt.Errorf("load prep: %w", err)
@@ -138,6 +166,10 @@ func (s *Service) Advance(ctx context.Context, dayID, to string) error {
 }
 
 func (s *Service) AdvanceWithReceipt(ctx context.Context, dayID, to, verifier string) error {
+	return s.AdvanceBy(ctx, dayID, to, verifier, verifier)
+}
+
+func (s *Service) AdvanceBy(ctx context.Context, dayID, to, verifier, actor string) error {
 	cfg, err := s.settings.Get(ctx)
 	if err != nil {
 		return err
@@ -151,8 +183,22 @@ func (s *Service) AdvanceWithReceipt(ctx context.Context, dayID, to, verifier st
 		if err != nil {
 			return fmt.Errorf("lock day: %w", err)
 		}
-		if next[status] != to {
+		if to == "" || next[status] != to {
 			return fmt.Errorf("%w: %s to %s", ErrBadTransition, status, to)
+		}
+		if to == "ready" {
+			var assigned bool
+			if err := tx.QueryRow(ctx, `select exists(select from kitchen_events where day_id=$1 and line_id is not null)`, dayID).Scan(&assigned); err != nil {
+				return err
+			}
+			if assigned {
+				return fmt.Errorf("%w: finish each kitchen item first", ErrBadTransition)
+			}
+		}
+		if actor != "" {
+			if err := logWork(ctx, tx, actor, dayID, "", to); err != nil {
+				return err
+			}
 		}
 		if to == "delivered" && method == "payid" {
 			if verifier == "" {

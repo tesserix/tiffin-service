@@ -17,6 +17,7 @@ const nav = [
   { href: "/admin/items", label: "Items & thalis" },
   { href: "/admin/capacity", label: "Capacity" },
   { href: "/admin/customers", label: "Customers" },
+  { href: "/admin/inventory", label: "Inventory & P&L" },
   { href: "/admin/finance", label: "Finance" },
   { href: "/admin/loyalty", label: "Rewards & points" },
   { href: "/admin/reviews", label: "Reviews" },

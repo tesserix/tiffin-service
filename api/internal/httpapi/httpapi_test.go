@@ -137,7 +137,7 @@ func TestUnauthenticatedAndNonAdminAreKeptOutOfOwnerRoutes(t *testing.T) {
 		t.Fatalf("bad token admin = %d, want 401", code)
 	}
 	stranger := a.login("someone.else@gmail.com")
-	for _, p := range []string{"/api/v1/admin/items", "/api/v1/admin/queue", "/api/v1/admin/customers", "/api/v1/admin/secrets", "/api/v1/admin/analytics"} {
+	for _, p := range []string{"/api/v1/admin/items", "/api/v1/admin/queue", "/api/v1/admin/customers", "/api/v1/admin/secrets", "/api/v1/admin/analytics", "/api/v1/admin/inventory"} {
 		if code, _, _ := a.do("GET", p, stranger, nil); code != 403 {
 			t.Fatalf("customer %s = %d, want 403", p, code)
 		}
