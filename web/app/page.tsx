@@ -155,12 +155,12 @@ export default function Home() {
 
   return (
     <main className="mx-auto max-w-7xl px-6 pb-28 pt-5">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-b border-line pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-2xl bg-brand-soft p-5 sm:p-7">
         <div>
-          <h1 className="text-xl font-semibold">Home-cooked meals, delivered</h1>
+          <h1 className="mb-2 text-2xl font-semibold tracking-tight text-brand sm:text-3xl">Home-cooked meals, delivered</h1>
           <p className="text-sm text-muted">Order up to 14 days ahead. Free delivery within {config?.delivery_bands[0]?.max_km ?? 7} km. Free changes until 24 hours before.</p>
         </div>
-        {config?.loyalty.enabled && <Link href="/rewards" className="text-sm font-medium text-brand underline-offset-2 hover:underline">Earn points on every order</Link>}
+        {config?.loyalty.enabled && <Link href="/rewards" className="rounded-full bg-white px-4 py-2 text-sm font-medium text-brand shadow-sm hover:underline">Earn points on every order</Link>}
       </div>
 
       {config?.paused && <p role="status" className="mt-4 rounded-md border border-line bg-cream px-4 py-2.5 text-sm">{closedText.paused}</p>}
@@ -178,7 +178,7 @@ export default function Home() {
               const count = Object.values(cart[date] ?? {}).reduce((a, b) => a + b, 0);
               return (
                 <button key={date} role="tab" aria-selected={on} disabled={!d} onClick={() => setSelected(date)}
-                  className={`shrink-0 rounded-md border px-3.5 py-2 text-sm font-medium transition-colors ${on ? "border-ink bg-ink text-white" : d ? "border-line bg-white hover:bg-cream" : "border-transparent text-muted/50"} ${d && !d.open && !on ? "text-muted" : ""}`}>
+                  className={`shrink-0 rounded-xl border px-3.5 py-3 text-sm font-medium transition-colors ${on ? "border-brand bg-brand text-white" : d ? "border-line bg-white hover:bg-cream" : "border-transparent text-muted/50"} ${d && !d.open && !on ? "text-muted" : ""}`}>
                   {label(date)}
                   {count > 0 && <span className="ml-1.5 rounded bg-brand px-1.5 text-xs text-white">{count}</span>}
                 </button>

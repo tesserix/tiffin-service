@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { Button, Loading } from "@/components/ui";
 import { useSession } from "@/components/session";
+import { AccountMenu } from "@/components/AccountMenu";
 import { Logo } from "@/components/Logo";
 
 import { NotificationBell } from "@/components/Notifications";
@@ -23,7 +24,7 @@ const nav = [
 ];
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
-  const { user, ready, logout } = useSession();
+  const { user, ready } = useSession();
   const path = usePathname();
   if (!ready) return <Loading />;
   if (!user)
@@ -37,25 +38,26 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       </main>
     );
   return (
-    <div className="relative mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 lg:flex-row">
-      <aside className="lg:w-52 lg:shrink-0">
-        <Link href="/admin" className="mb-5 hidden lg:block"><Logo sub={false} /><span className="mt-1 block text-xs text-muted">Kitchen team</span></Link>
-        <div className="absolute right-4 top-4 z-20">
-          <NotificationBell staff />
+    <div className="min-h-screen bg-cream">
+      <header className="border-b border-line bg-white">
+        <div className="mx-auto flex max-w-7xl items-center gap-2 px-4 py-3 sm:px-6">
+          <Link href={user.is_admin ? "/admin" : "/admin/messages"} className="flex items-center gap-4">
+            <Logo sub={false} />
+            <span className="hidden border-l border-line pl-4 text-sm font-medium text-brand sm:block">Kitchen</span>
+          </Link>
+          <div className="ml-auto"><NotificationBell staff /></div>
+          <AccountMenu user={user} staff />
         </div>
-        <nav className="no-scrollbar max-lg:mr-12 -mx-4 flex gap-1 overflow-x-auto px-4 lg:mx-0 lg:flex-col lg:px-0" aria-label="Owner">
+      </header>
+      <div className="mx-auto flex max-w-7xl flex-col gap-5 px-4 py-4 sm:px-6 lg:flex-row lg:gap-8 lg:py-7">
+        <nav className="flex gap-1 overflow-x-auto rounded-2xl border border-line bg-white p-2 lg:w-52 lg:shrink-0 lg:flex-col lg:self-start" aria-label="Owner">
           {nav.filter((n) => user.is_admin || n.href === "/admin/messages").map((n) => {
             const on = n.href === "/admin" ? path === "/admin" : path.startsWith(n.href);
-            return <Link key={n.href} href={n.href} className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${on ? "bg-ink text-white" : "text-muted hover:bg-cream hover:text-ink"}`}>{n.label}</Link>;
+            return <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined} className={`whitespace-nowrap rounded-xl px-3 py-3 text-sm font-medium transition-colors ${on ? "bg-brand text-white" : "text-muted hover:bg-cream hover:text-ink"}`}>{n.label}</Link>;
           })}
         </nav>
-        <div className="mt-6 hidden border-t border-line pt-4 text-sm text-muted lg:block">
-          <p className="truncate">{user.email}</p>
-          <Link href="/" className="mt-1 block hover:text-ink">View customer site</Link>
-          <button onClick={logout} className="mt-1 hover:text-ink">Sign out</button>
-        </div>
-      </aside>
-      <main className="min-w-0 flex-1 lg:pr-12">{children}</main>
+        <main className="min-w-0 flex-1">{children}</main>
+      </div>
     </div>
   );
 }

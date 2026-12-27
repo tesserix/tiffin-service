@@ -1,0 +1,66 @@
+"""Exercise the exported portals with isolated synthetic identities in Chrome."""
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright, expect
+
+PHOTO = "https://lh3.googleusercontent.com/a/fixture"
+
+
+def check(browser, staff, width, picture):
+    with browser.new_context(viewport={"width": width, "height": 780}) as context:
+        page = context.new_page()
+        user = dict(id="1", name="Maya Rao", email="maya@example.test", is_admin=staff)
+        logout = []
+
+        def respond(route):
+            path = urlsplit(route.request.url).path
+            if path == "/api/v1/me":
+                return route.fulfill(json={"user": user, "picture": picture})
+            if path == "/api/v1/auth/logout":
+                logout.append(route.request.method)
+                return route.fulfill(status=204)
+            if path.endswith("/notifications"):
+                return route.fulfill(json={"events": []})
+            if path.startswith("/api/"):
+                return route.fulfill(status=503, json={"error": "Fixture"})
+            if route.request.url == PHOTO:
+                return route.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36"/>')
+            if path.startswith("/_next/"):
+                return route.continue_()
+            if route.request.is_navigation_request():
+                return route.fulfill(path=Path("out") / ((path.strip("/") or "index") + ".html"))
+            return route.abort()
+
+        page.route("**/*", respond)
+        page.goto("http://localhost:4173" + ("/admin" if staff else "/"))
+        trigger = page.get_by_role("button", name="Account for Maya Rao")
+        expect(trigger).to_be_visible()
+        box = trigger.bounding_box()
+        assert width - 100 <= box["x"] + box["width"] <= width and box["y"] < 50
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        if picture == PHOTO:
+            expect(trigger.locator("img")).to_have_js_property("naturalWidth", 36)
+            expect(trigger.locator("img")).to_have_attribute("referrerpolicy", "no-referrer")
+        else:
+            expect(trigger.get_by_text("MR", exact=True)).to_be_visible()
+        trigger.press("Enter")
+        panel = page.get_by_role("dialog", name="My account")
+        expect(panel.get_by_text(user["email"])).to_be_visible()
+        expect(panel.get_by_role("link", name="Settings" if staff else "My orders")).to_be_visible()
+        assert panel.bounding_box()["x"] >= 0
+        page.keyboard.press("Escape")
+        expect(trigger).to_be_focused()
+        trigger.click()
+        panel.get_by_role("button", name="Sign out").click()
+        page.wait_for_url("**/login")
+        assert logout == ["POST"]
+        print("Kitchen" if staff else "Customer", width, "passed")
+
+
+with sync_playwright() as playwright:
+    chrome = playwright.chromium.launch(channel="chrome")
+    for vendor in (False, True):
+        for size, photo in [(1280, PHOTO), (320, PHOTO + "-broken"), (768, None)]:
+            check(chrome, vendor, size, photo)
+    chrome.close()

@@ -7,6 +7,7 @@ export type MenuDay = {
   cutoff_at: string; left?: number; note?: string; delivery_start: string; delivery_end: string;
 };
 export type User = {
+  picture?: string;
   id: string; email: string; name: string; phone: string; owed_cents: number;
   is_admin: boolean; is_chef: boolean; has_address: boolean;
 };

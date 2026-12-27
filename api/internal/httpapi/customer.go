@@ -115,7 +115,11 @@ func (s *Server) getMe(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
+	c.Header("Cache-Control", "private, no-store")
 	resp := gin.H{"user": u}
+	if picture := claims(c).Picture; picture != "" {
+		resp["picture"] = picture
+	}
 	if addr, err := s.Customers.Address(c.Request.Context(), u.ID); err == nil {
 		resp["address"] = addr
 	}
