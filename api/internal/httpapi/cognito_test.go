@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -98,5 +99,43 @@ func TestPortalDestinations(t *testing.T) {
 	}
 	if destination(customerHost, "/chat?date=2027-01-02") != "/chat?date=2027-01-02" || destination(vendorHost, "/checkout") != "/admin" {
 		t.Fatal("lost chat date or vendor landing")
+	}
+}
+
+func TestSwitchAccountThroughCognito(t *testing.T) {
+	r := New(Deps{CognitoID: "test-client", Now: time.Now, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	for _, host := range []string{customerHost, vendorHost} {
+		for _, origin := range []string{"https://" + host, "https://other.fe3dr.com"} {
+			req := httptest.NewRequest("POST", "/api/v1/auth/switch", nil)
+			req.Header.Set("X-Portal", host)
+			req.Header.Set("Origin", origin)
+			req.Header.Set("X-Mothersden", "1")
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			if origin != "https://"+host {
+				if w.Code != 403 || len(w.Result().Cookies()) != 0 {
+					t.Fatal("cross-origin request affected sign-in")
+				}
+				continue
+			}
+			if w.Code != 200 {
+				t.Fatalf("account switch returned %d", w.Code)
+			}
+			var response struct {
+				URL string `json:"url"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+				t.Fatal(err)
+			}
+			u, err := url.Parse(response.URL)
+			if err != nil || u.Scheme != "https" || u.Host != "login.fe3dr.com" || u.Path != "/logout" ||
+				u.Query().Get("client_id") != "test-client" || u.Query().Get("logout_uri") != "https://"+host+"/api/v1/auth/google" {
+				t.Fatal("unexpected sign-out destination")
+			}
+			cookies := w.Result().Cookies()
+			if len(cookies) != 1 || cookies[0].Name != sessionKey || cookies[0].MaxAge >= 0 {
+				t.Fatal("local session not cleared")
+			}
+		}
 	}
 }

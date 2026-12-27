@@ -47,6 +47,7 @@ def check(host, vendor):
     headers, _ = request(target.netloc, target.path + "?" + target.query, [302, 303])
     provider = urlsplit(headers["location"])
     assert provider.scheme == "https" and provider.netloc == "accounts.google.com"
+    print("Google account selector requested:", "select_account" in parse_qs(provider.query).get("prompt", []))
 
 
 if __name__ == "__main__":
