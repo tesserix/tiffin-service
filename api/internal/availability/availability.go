@@ -151,8 +151,7 @@ func Overrides(ctx context.Context, q Queryer, days []string) (map[string]*Overr
 
 // Booked counts meals (not points rewards) on live order days.
 func Booked(ctx context.Context, q Queryer, days []string) (map[string]int, error) {
-	rows, err := q.Query(ctx, `select d.day::text, coalesce(sum(l.qty), 0)::int from order_days d
-		join order_lines l on l.order_day_id = d.id where d.status <> 'cancelled' and d.day::text = any($1) group by d.day`, days)
+	rows, err := q.Query(ctx, `select day::text, meals from daily_bookings where day::text = any($1)`, days)
 	if err != nil {
 		return nil, fmt.Errorf("count booked meals: %w", err)
 	}

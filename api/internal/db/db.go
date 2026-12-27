@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"sort"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -13,8 +14,39 @@ import (
 	"github.com/tesserix/tiffin-service/api/migrations"
 )
 
+type identity struct{ id, email, scope string }
+type identityKey struct{}
+
+func CustomerScoped(ctx context.Context) bool {
+	who, _ := ctx.Value(identityKey{}).(identity)
+	return who.scope == "customer"
+}
+
+func VerifiedLogin(ctx context.Context, email string) context.Context {
+	return context.WithValue(ctx, identityKey{}, identity{"", strings.ToLower(strings.TrimSpace(email)), "login"})
+}
+
+func WithActor(ctx context.Context, id, email string, vendor bool) context.Context {
+	scope := "customer"
+	if vendor {
+		scope = "vendor"
+	}
+	return context.WithValue(ctx, identityKey{}, identity{id, email, scope})
+}
+
 func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
-	pool, err := pgxpool.New(ctx, url)
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("parse pool configuration: %w", err)
+	}
+	// Every checkout overwrites all three settings, including anonymous
+	// requests. A failed setup discards the connection before any query.
+	cfg.PrepareConn = func(ctx context.Context, conn *pgx.Conn) (bool, error) {
+		who, _ := ctx.Value(identityKey{}).(identity)
+		_, err := conn.Exec(ctx, "select set_config('md.actor',$1,false),set_config('md.email',$2,false),set_config('md.scope',$3,false)", who.id, who.email, who.scope)
+		return err == nil, err
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open pool: %w", err)
 	}

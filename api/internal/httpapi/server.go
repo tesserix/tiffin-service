@@ -20,6 +20,7 @@ import (
 	"github.com/tesserix/tiffin-service/api/internal/billing"
 	"github.com/tesserix/tiffin-service/api/internal/chat"
 	"github.com/tesserix/tiffin-service/api/internal/customers"
+	"github.com/tesserix/tiffin-service/api/internal/db"
 	"github.com/tesserix/tiffin-service/api/internal/delivery"
 	"github.com/tesserix/tiffin-service/api/internal/kitchen"
 	"github.com/tesserix/tiffin-service/api/internal/loyalty"
@@ -208,6 +209,8 @@ func (s *Server) authn() gin.HandlerFunc {
 			return
 		}
 		c.Set(ctxUser, claims)
+		vendor := portal(c) == vendorHost && strings.HasPrefix(c.FullPath(), "/api/v1/admin/")
+		c.Request = c.Request.WithContext(db.WithActor(c.Request.Context(), claims.Sub, claims.Email, vendor))
 		if s.CognitoID != "" && (strings.Contains(c.FullPath(), "/chat") || strings.HasSuffix(c.FullPath(), "/notifications")) {
 			if err := s.Chat.Expire(c.Request.Context(), s.Now()); err != nil {
 				s.fail(c, err)
