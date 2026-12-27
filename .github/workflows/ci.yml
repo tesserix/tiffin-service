@@ -27,6 +27,8 @@ jobs:
     with:
       working_directory: api
       go_version: &go_version '1.27.5'
+      # Same-package race coverage. The API job also counts cross-package calls.
+      coverage_min_lines: 62.5
       database_enabled: true
       database_setup_script: scripts/ci-go-database.sh
   nextjs:
@@ -101,7 +103,10 @@ jobs:
         run: go test -race -tags productiondb ./internal/db
       - name: Measure 50, 100 and 1000 synthetic checkouts on disposable PostgreSQL
         run: ORDER_LOAD=isolated go test -timeout 3m -v -count=1 -run ^TestOrderBurst$ ./internal/httpapi
-      - run: INVOICE_FIXTURE="$RUNNER_TEMP/invoice.pdf" go test -count=1 -race -run '^(TestConcurrentCheckoutAndInvoice|TestInvoiceLayout)$' ./internal/orders
+      - name: Measure API integration coverage and generate invoice fixtures
+        run: |
+          INVOICE_FIXTURE="$RUNNER_TEMP/invoice.pdf" go test -count=1 -p 1 -coverpkg=./... -coverprofile="$RUNNER_TEMP/api.out" ./...
+          go tool cover -func="$RUNNER_TEMP/api.out" | awk '/^total:/ { print; coverage=$3+0 } END { exit (coverage < 70) }'
       - name: Verify rendered invoice and reconciled totals
         run: |
           sudo apt-get update -qq && sudo apt-get install -y poppler-utils
