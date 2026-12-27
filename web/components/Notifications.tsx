@@ -24,7 +24,7 @@ export function Notifications({ children }: { children: ReactNode }) {
   const page = usePathname();
   const staff = page.startsWith("/admin");
   const chatting = page === "/chat" || page === "/admin/messages";
-  const enabled = user && (!staff || user.is_admin || user.is_chef);
+  const enabled = user && (!staff || user.is_admin);
   const path = (staff ? "/admin" : "") + "/notifications";
   const key = enabled ? user.id + path : "";
   const [result, setResult] = useState<{ key: string; feed: Feed }>();

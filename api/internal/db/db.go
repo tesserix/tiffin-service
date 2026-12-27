@@ -34,6 +34,20 @@ func WithActor(ctx context.Context, id, email string, vendor bool) context.Conte
 	return context.WithValue(ctx, identityKey{}, identity{id, email, scope})
 }
 
+func WorkerScoped(ctx context.Context) bool {
+	who, _ := ctx.Value(identityKey{}).(identity)
+	return who.scope == "fulfilment"
+}
+
+func Fulfilment(ctx context.Context) context.Context {
+	who, _ := ctx.Value(identityKey{}).(identity)
+	if who.scope != "vendor" {
+		return ctx
+	}
+	who.scope = "fulfilment"
+	return context.WithValue(ctx, identityKey{}, who)
+}
+
 func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {

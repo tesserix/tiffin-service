@@ -191,6 +191,12 @@ func (s *Server) adminQueue(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
+	if !c.GetBool(ctxAdmin) {
+		for i := range cards {
+			cards[i].PhoneMasked, cards[i].PaymentReference, cards[i].PaymentMethod = "", "", ""
+			cards[i].CollectCents, cards[i].CancelFeeCents, cards[i].TotalCents = 0, 0, 0
+		}
+	}
 	c.JSON(http.StatusOK, gin.H{"date": day, "cards": cards})
 }
 
@@ -214,6 +220,14 @@ func (s *Server) adminAdvance(c *gin.Context) {
 	}
 	if !bind(c, &in) {
 		return
+	}
+	if !c.GetBool(ctxAdmin) {
+		cook := c.GetBool("chef") && in.Status == "accepted"
+		drive := c.GetBool("driver") && (in.Status == "out_for_delivery" || in.Status == "delivered")
+		if !cook && !drive {
+			c.AbortWithStatus(http.StatusForbidden)
+			return
+		}
 	}
 	verifier := ""
 	if in.PayIDReceived {
@@ -318,7 +332,11 @@ func (s *Server) adminPutSecret(c *gin.Context) {
 }
 
 func (s *Server) adminDayContact(c *gin.Context) {
-	out, err := s.Kitchen.Contact(c.Request.Context(), claims(c).Sub, c.Param("id"))
+	out, err := s.Kitchen.AssignedContact(c.Request.Context(), claims(c).Sub, c.Param("id"), c.GetBool(ctxAdmin), c.GetBool("chef"), c.GetBool("driver"))
+	if errors.Is(err, kitchen.ErrNotAssigned) {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "claim this job before opening the address"})
+		return
+	}
 	if err != nil {
 		s.fail(c, err)
 		return

@@ -27,10 +27,10 @@ export function AccountMenu({ user, staff = false }: { user: User; staff?: boole
   const { logout, address } = useSession();
   const [open, setOpen] = useState(false);
   const name = user.name.trim() || user.email.split("@")[0];
-  const role = staff ? (user.is_admin ? "Kitchen admin" : "Chef") : "Customer";
+  const role = staff ? (user.is_admin ? "Kitchen admin" : user.is_chef ? "Chef" : "Delivery") : "Customer";
   const links = staff ? [
     ...(user.is_admin ? [{ href: "/admin/settings", label: "Settings", icon: Settings }] : []),
-    { href: "/admin/messages", label: "Messages", icon: MessageCircle },
+    ...(user.is_admin ? [{ href: "/admin/messages", label: "Messages", icon: MessageCircle }] : []),
     { href: cognito ? "https://mothersden.fe3dr.com/" : "/", label: "View customer site", icon: Store },
   ] : [
     { href: "/orders", label: "My orders", icon: ReceiptText },

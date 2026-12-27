@@ -75,6 +75,12 @@ Resources:
     UpdateReplacePolicy: Retain
     Properties:
       GenerateSecretString: {PasswordLength: 32, ExcludePunctuation: true}
+  LogEncryption:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      GenerateSecretString: {PasswordLength: 32, ExcludePunctuation: true}
   OriginKey:
     Type: AWS::SecretsManager::Secret
     Properties:
@@ -147,6 +153,7 @@ Resources:
     Type: AWS::Lambda::Function
     Properties:
       FunctionName: mothersden-delivery
+      LoggingConfig: {LogFormat: JSON, SystemLogLevel: WARN, ApplicationLogLevel: ERROR}
       Runtime: python3.13
       Handler: delivery.handler
       Architectures: [arm64]
@@ -213,7 +220,7 @@ Resources:
     Type: AWS::Logs::MetricFilter
     Properties:
       LogGroupName: !Ref Logs
-      FilterPattern: '"notification dispatch failed"'
+      FilterPattern: '{ $.alarm = * }'
       MetricTransformations:
         - MetricNamespace: MothersDen
           MetricName: DispatchErrors
@@ -473,6 +480,7 @@ Resources:
     Type: AWS::Lambda::Function
     Properties:
       FunctionName: mothersden-api
+      LoggingConfig: {LogFormat: JSON, SystemLogLevel: WARN, ApplicationLogLevel: INFO}
       Runtime: provided.al2023
       Architectures: [arm64]
       Handler: bootstrap
@@ -489,6 +497,8 @@ Resources:
         SubnetIds: !Split [',', !ImportValue mothersden-subnets]
       Environment:
         Variables:
+          LOG_KEY: !Sub '{{resolve:secretsmanager:${LogEncryption}:SecretString}}'
+          AWS_LWA_LOG_LEVEL: "off"
           APP_ENV: production
           AUTH_MODE: cognito
           COGNITO_CLIENT_ID: !Ref Login

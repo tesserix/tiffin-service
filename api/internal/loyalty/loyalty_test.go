@@ -87,7 +87,7 @@ func setup(t *testing.T) *fx {
 	pool := testdb.New(t)
 	ctx := context.Background()
 	f := &fx{pool: pool, svc: loyalty.NewService(pool, settings.NewStore(pool)), cfg: settings.Default()}
-	if err := pool.QueryRow(ctx, `insert into users (email, name, phone) values ('a@x.com','A','0400') returning id`).Scan(&f.userID); err != nil {
+	if err := pool.QueryRow(ctx, `insert into users (email, name, phone) values ('a@x.com','A','0400555123') returning id`).Scan(&f.userID); err != nil {
 		t.Fatal(err)
 	}
 	var orderID string

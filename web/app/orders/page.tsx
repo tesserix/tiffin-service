@@ -189,6 +189,7 @@ function Orders() {
                     <h2 className="text-lg font-semibold">{longDay(d.date)}</h2>
                     <span role="status"><Chip tone={statusTone(d.status)}>{statusLabel[d.status] ?? d.status}</Chip></span>
                   </div>
+                  {d.address && <p className="mt-2 break-words text-sm"><strong>Delivery address</strong> · {d.address}</p>}
                   <Tracking day={d} zone={config?.timezone ?? "Australia/Melbourne"} />
                   <ul className="mt-2 text-[15px]">
                     {d.lines.map((l) => <li key={l.item_id} className="flex justify-between py-0.5"><span>{l.qty} × {l.name}</span><span className="text-muted">{money(l.qty * l.unit_price_cents)}</span></li>)}

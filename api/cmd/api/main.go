@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"fmt"
 	"log/slog"
@@ -35,9 +36,22 @@ import (
 )
 
 func main() {
-	log := slog.New(pii.NewHandler(slog.NewJSONHandler(os.Stdout, nil)))
+	key := []byte(os.Getenv("LOG_KEY"))
+	if len(key) == 0 && os.Getenv("AWS_LAMBDA_FUNCTION_NAME") == "" && env("APP_ENV", "local") == "local" {
+		key = make([]byte, 32)
+		_, _ = rand.Read(key)
+	}
+	if len(key) != 32 {
+		os.Exit(1)
+	}
+	sink, err := pii.Encrypted(os.Stdout, key)
+	if err != nil {
+		os.Exit(1)
+	}
+	log := slog.New(sink)
+	slog.SetDefault(log)
 	if err := run(log); err != nil {
-		log.Error("fatal", "err", err)
+		log.Error("fatal")
 		os.Exit(1)
 	}
 }
@@ -162,7 +176,7 @@ func run(log *slog.Logger) error {
 
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
-	log.Info("listening", "addr", srv.Addr, "env", appEnv)
+	log.Info("listening")
 	select {
 	case err := <-errc:
 		return err
@@ -178,7 +192,7 @@ func expireChats(ctx context.Context, chats *chat.Service, log *slog.Logger) {
 	defer ticker.Stop()
 	for {
 		if err := chats.Expire(ctx, time.Now()); err != nil && ctx.Err() == nil {
-			log.Error("expire chats", "err", err)
+			log.Error("expire chats")
 		}
 		select {
 		case <-ctx.Done():

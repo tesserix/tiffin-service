@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useOrderUpdates } from "@/lib/useOrderUpdates";
+import { useState } from "react";
 import { Collection, advanceOrder } from "@/components/Payment";
 import { api } from "@/lib/api";
 import { addDays, longDay, money, statusLabel, timeAt } from "@/lib/format";
@@ -12,18 +13,14 @@ const next: Record<string, string> = { placed: "accepted", accepted: "preparing"
 const verb: Record<string, string> = { accepted: "Accept", preparing: "Start cooking", ready: "Mark ready", out_for_delivery: "Out for delivery", delivered: "Mark delivered" };
 
 export default function Deliveries() {
-  const { config } = useSession();
+  const { config, user } = useSession();
   const [date, setDate] = useState<string | null>(null);
   const day = date ?? config?.today ?? "";
   const [msg, setMsg] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<Record<string, DayContact>>({});
   const run = useLoad(() => api<DeliveryRun>(`/admin/deliveries?date=${day}`), day);
   const { reload } = run;
-  useEffect(() => {
-    if (!day) return;
-    const t = setInterval(reload, 20000);
-    return () => clearInterval(t);
-  }, [day, reload]);
+  useOrderUpdates("staff", !!day, reload);
   if (!config) return <Loading />;
 
   const act = async (fn: () => Promise<unknown>) => {
@@ -39,19 +36,25 @@ export default function Deliveries() {
     const c = await api<DayContact>(`/admin/queue/${id}/contact`, { body: {} });
     setRevealed((r) => ({ ...r, [id]: c }));
   });
-  const r = run.data;
+  const r = run.data?.date === day ? run.data : null;
   const ready = r?.stops.filter((s) => s.status === "ready").length ?? 0;
   const tz = config.timezone;
 
-  const row = (s: Stop, done: boolean) => (
+  const row = (s: Stop, done: boolean) => {
+    const dispatch = s.history?.find(e => e.action === "out_for_delivery");
+    const mine = !!dispatch && dispatch.actor === user?.id;
+    const access = user?.is_admin || (mine && !done);
+    const contact = access ? revealed[s.id] : undefined;
+    return (
     <tr key={s.id} className="border-t border-line align-top">
       <td className="w-10 py-3 pr-2 text-center font-semibold tabular-nums">{done ? "" : s.seq}</td>
       <td className="py-3 pr-4">
-        <p className="font-medium">{s.customer_name || "Customer"} <span className="font-normal text-muted">· {revealed[s.id] ? <a className="underline" href={`tel:${revealed[s.id].phone}`}>{revealed[s.id].phone}</a> : s.phone_masked}</span></p>
-        {revealed[s.id] ? (
-          <p className="text-sm">{revealed[s.id].address}{revealed[s.id].instructions && <span className="text-muted"> · Note: {revealed[s.id].instructions}</span>}</p>
+        <p className="text-xs font-semibold text-brand">#{s.order_id.slice(0, 8).toUpperCase()} {dispatch && " · " + (mine ? "My delivery" : dispatch.chef || "Assigned")}</p>
+        <p className="font-medium">{s.customer_name || "Customer"} <span className="font-normal text-muted">· {contact ? <a className="underline" href={`tel:${contact.phone}`}>{contact.phone}</a> : s.phone_masked}</span></p>
+        {contact ? (
+          <p className="text-sm">{contact.address} <button className="underline" onClick={() => setRevealed({})}>Hide details</button>{contact.instructions && <span className="text-muted"> · Note: {contact.instructions}</span>}</p>
         ) : (
-          <p className="text-sm text-muted">{s.area}{s.has_notes && " · has delivery notes"} · <button type="button" className="font-medium text-ink underline" onClick={() => reveal(s.id)}>Show address</button></p>
+          <p className="text-sm text-muted">{s.area}{s.has_notes && " · has delivery notes"} · {access && <button type="button" className="font-medium text-ink underline" onClick={() => reveal(s.id)}>Show address & phone</button>}</p>
         )}
         <p className="mt-0.5 text-sm text-muted">{s.lines?.map((l) => `${l.qty}× ${l.name}`).join(", ")}</p>
       </td>
@@ -62,10 +65,10 @@ export default function Deliveries() {
       <td className="py-3 pr-4 text-sm"><Collection card={s} /></td>
       <td className="py-3 text-right"><span className="inline-flex flex-col items-end gap-1.5">
         <Chip tone={statusTone(s.status)}>{statusLabel[s.status]}</Chip>
-        {!done && next[s.status] && <Button size="sm" variant={s.status === "out_for_delivery" ? "primary" : "ghost"} onClick={() => act(() => advanceOrder(s, next[s.status]))}>{verb[next[s.status]]}</Button>}
+        {!done && (s.status === "ready" || s.status === "out_for_delivery" && access) && <Button size="sm" variant={s.status === "out_for_delivery" ? "primary" : "ghost"} onClick={() => act(() => advanceOrder(s, next[s.status]))}>{s.status === "ready" ? "Pick up delivery" : verb[next[s.status]]}</Button>}
       </span></td>
     </tr>
-  );
+  ); };
 
   return (
     <div className="space-y-5">
@@ -89,7 +92,7 @@ export default function Deliveries() {
           <Card className="p-0">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
               <p className="text-sm text-muted">Planned from the kitchen, nearest first, to keep total driving to a minimum. Arrival times assume 30 km/h plus 4 minutes a stop.</p>
-              <Button size="sm" disabled={ready === 0} onClick={() => act(() => api("/admin/deliveries/start", { body: { date: day } }))}>Start run{ready > 0 ? ` (${ready} ready)` : ""}</Button>
+              {user?.is_admin && <Button size="sm" disabled={ready === 0} onClick={() => act(() => api("/admin/deliveries/start", { body: { date: day } }))}>Start run{ready > 0 ? ` (${ready} ready)` : ""}</Button>}
             </div>
             {r.stops.length === 0 ? <p className="px-4 py-6 text-sm text-muted">Nothing left to deliver for this day.</p> : (
               <table className="w-full px-4 text-left">

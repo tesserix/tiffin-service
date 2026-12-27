@@ -217,12 +217,12 @@ func (s *Server) callback(c *gin.Context) {
 	}
 	ctx = db.VerifiedLogin(ctx, p.Email)
 	if host == vendorHost {
-		allowed, err := s.Customers.IsAdmin(ctx, p.Email)
+		member, err := s.Customers.Member(ctx, p.Email)
 		if err != nil {
 			fail()
 			return
 		}
-		if !allowed {
+		if !member.Owner && !member.Chef && !member.Driver {
 			c.Redirect(http.StatusSeeOther, "/login?error=access")
 			return
 		}
@@ -234,8 +234,15 @@ func (s *Server) callback(c *gin.Context) {
 	}
 	next := destination(host, flow[2])
 	if host == vendorHost && !u.IsAdmin {
-		c.Redirect(http.StatusSeeOther, "/login?error=access")
-		return
+		switch {
+		case u.IsChef:
+			next = "/admin/queue"
+		case u.IsDriver:
+			next = "/admin/deliveries"
+		default:
+			c.Redirect(http.StatusSeeOther, "/login?error=access")
+			return
+		}
 	}
 	token, err := s.Signer.IssueWithPicture(u.ID, u.Email, p.Picture, time.Hour)
 	if err != nil {

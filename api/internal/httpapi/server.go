@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -169,6 +168,11 @@ func New(d Deps) *gin.Engine {
 	me.POST("/order-days/:id/review", s.review)
 
 	ad := v1.Group("/admin", s.authn(), s.requireAdmin())
+	ad.GET("/team", s.teamList)
+	ad.PUT("/team", s.teamEdit)
+	cook := v1.Group("/admin", s.authn(), s.requireWorker("chef"))
+	drive := v1.Group("/admin", s.authn(), s.requireWorker("driver"))
+	staff := v1.Group("/admin", s.authn(), s.requireWorker("either"))
 	ad.GET("/items", s.adminItems)
 	ad.POST("/items", s.adminCreateItem)
 	ad.PUT("/items/:id", s.adminUpdateItem)
@@ -178,16 +182,16 @@ func New(d Deps) *gin.Engine {
 	ad.DELETE("/items/:id/photos/:key", s.adminRemovePhoto)
 	ad.GET("/menu", s.adminMenu)
 	ad.PUT("/menu/:date", s.adminSetDay)
-	ad.GET("/order-socket", s.orderSocket)
-	ad.GET("/queue", s.adminQueue)
-	ad.POST("/queue/:id/work", s.adminWork)
+	staff.GET("/order-socket", s.orderSocket)
+	cook.GET("/queue", s.adminQueue)
+	cook.POST("/queue/:id/work", s.adminWork)
 	ad.GET("/inventory", s.adminStatement)
 	ad.POST("/inventory", s.adminEntry)
 	ad.GET("/prep", s.adminPrep)
-	ad.POST("/queue/:id/status", s.adminAdvance)
-	ad.POST("/queue/:id/contact", s.adminDayContact)
+	staff.POST("/queue/:id/status", s.adminAdvance)
+	staff.POST("/queue/:id/contact", s.adminDayContact)
 	ad.POST("/customers/:id/contact", s.adminCustomerContact)
-	ad.GET("/deliveries", s.adminDeliveries)
+	drive.GET("/deliveries", s.adminDeliveries)
 	ad.POST("/deliveries/start", s.adminStartRun)
 	ad.GET("/availability", s.adminAvailability)
 	ad.PUT("/availability/:date", s.adminSetAvailability)
@@ -233,7 +237,7 @@ func New(d Deps) *gin.Engine {
 }
 
 func (s *Server) onPanic(c *gin.Context, err any) {
-	s.Log.Error("panic", "path", c.FullPath(), "err", fmt.Sprint(err))
+	s.Log.Error("panic")
 	c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "something went wrong"})
 }
 
@@ -241,7 +245,7 @@ func (s *Server) accessLog() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := s.Now()
 		c.Next()
-		s.Log.Info("request", "method", c.Request.Method, "path", c.FullPath(), "status", c.Writer.Status(), "ms", s.Now().Sub(start).Milliseconds())
+		s.Log.Info("request", "status", c.Writer.Status(), "ms", s.Now().Sub(start).Milliseconds())
 	}
 }
 
@@ -330,7 +334,7 @@ func (s *Server) fail(c *gin.Context, err error) {
 		errors.Is(err, kitchen.ErrLedger), errors.Is(err, errBadRequest):
 		status, msg = http.StatusBadRequest, err.Error()
 	default:
-		s.Log.Error("request failed", "path", c.FullPath(), "err", err)
+		s.Log.Error("request failed")
 	}
 	c.JSON(status, gin.H{"error": msg})
 }
