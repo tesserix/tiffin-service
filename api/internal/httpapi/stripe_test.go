@@ -9,6 +9,7 @@ func TestVendorStripeAccess(t *testing.T) {
 	a := newApp(t, true)
 	owner := a.login("samyak.rout@gmail.com")
 	customer := a.login("customer@example.test")
+	a.must("PUT", "/api/v1/admin/secrets/stripe_vendor_key", owner, map[string]string{"value": "bypass"}, 400)
 	const path = "/api/v1/admin/stripe"
 	a.must("GET", path, customer, nil, 403)
 	a.must("PUT", path, customer, map[string]string{"key": "invalid"}, 403)
