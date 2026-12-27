@@ -72,6 +72,7 @@ export function Header() {
             ))}
           </nav>
         )}
+        <Link href="/reviews" className="rounded-lg px-2 py-2 text-sm font-semibold text-brand hover:bg-cream" aria-current={path === "/reviews" ? "page" : undefined}>Reviews</Link>
         {user && <NotificationBell />}
         <Link href="/checkout" aria-label={`Cart, ${meals} meals`}
           className="flex min-h-11 items-center gap-1 rounded-full bg-brand px-3 text-sm font-semibold text-white hover:bg-brand-dark sm:gap-2 sm:px-4">

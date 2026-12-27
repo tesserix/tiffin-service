@@ -820,6 +820,19 @@ func restoreCarriedFees(ctx context.Context, tx pgx.Tx, userID, orderID string) 
 }
 
 func (s *Service) Review(ctx context.Context, userID, dayID, itemID string, rating int, comment string) error {
+	return s.SubmitReview(ctx, userID, dayID, itemID, rating, 0, comment, false)
+}
+
+func (s *Service) SubmitReview(ctx context.Context, userID, dayID, itemID string, rating, chef int, comment string, shared bool) error {
+	comment = strings.TrimSpace(comment)
+	if len([]rune(comment)) > 1000 || chef < 0 || chef > 5 {
+		return ErrInvalid
+	}
+	if shared {
+		if err := publicText(comment); err != nil {
+			return err
+		}
+	}
 	if rating < 1 || rating > 5 {
 		return fmt.Errorf("%w: rating must be 1-5", ErrInvalid)
 	}
@@ -838,8 +851,8 @@ func (s *Service) Review(ctx context.Context, userID, dayID, itemID string, rati
 		if !ordered {
 			return fmt.Errorf("%w: item was not part of this day", ErrInvalid)
 		}
-		tag, err := tx.Exec(ctx, `insert into reviews (user_id, item_id, order_day_id, rating, comment)
-			values ($1, $2::uuid, $3, $4, $5) on conflict do nothing`, userID, itemID, d.orderDayID, rating, comment)
+		tag, err := tx.Exec(ctx, `insert into reviews (user_id, item_id, order_day_id, rating, comment, chef_rating, shared)
+			values ($1, $2::uuid, $3, $4, $5, nullif($6::int,0), $7) on conflict do nothing`, userID, itemID, d.orderDayID, rating, comment, chef, shared)
 		if err != nil {
 			return fmt.Errorf("save review: %w", err)
 		}

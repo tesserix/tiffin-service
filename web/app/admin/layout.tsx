@@ -32,7 +32,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   if (!user)
     return <main className="mx-auto max-w-md px-6 py-16 text-center"><h1 className="text-xl font-semibold">Sign in</h1><p className="mt-2 text-sm text-muted">Sign in to continue.</p><Link href="/login?next=/admin"><Button className="mt-6">Sign in</Button></Link></main>;
   const home = user.is_admin ? "/admin" : user.is_chef ? "/admin/queue" : "/admin/deliveries";
-  const allowed = (href: string) => user.is_admin || (user.is_chef && href === "/admin/queue") || (user.is_driver && href === "/admin/deliveries");
+  const allowed = (href: string) => user.is_admin || (user.is_chef && ["/admin/queue", "/admin/reviews"].includes(href)) || (user.is_driver && href === "/admin/deliveries");
   if (path === "/admin" && !user.is_admin && (user.is_chef || user.is_driver)) redirect(home);
   if (!allowed(path))
     return (
