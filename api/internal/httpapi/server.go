@@ -134,6 +134,8 @@ func New(d Deps) *gin.Engine {
 	if s.DevAuth {
 		v1.POST("/auth/dev", s.devLogin)
 	} else if s.CognitoID != "" {
+		v1.POST("/auth/mobile/start", s.mobileStart)
+		v1.POST("/auth/mobile/exchange", s.mobileExchange)
 		v1.GET("/auth/google", s.google)
 		v1.GET("/auth/choose", s.chooseGoogle)
 		v1.POST("/auth/switch", s.switchAccount)
@@ -261,7 +263,10 @@ func (s *Server) authn() gin.HandlerFunc {
 				c.AbortWithStatus(http.StatusForbidden)
 				return
 			}
-			token, _ = c.Cookie(sessionKey)
+			token = c.GetHeader("X-MD-Mobile")
+			if token == "" {
+				token, _ = c.Cookie(sessionKey)
+			}
 			ok = token != ""
 		}
 		if !ok {
@@ -269,7 +274,7 @@ func (s *Server) authn() gin.HandlerFunc {
 			return
 		}
 		claims, err := s.Signer.Verify(token)
-		if err != nil {
+		if err != nil || (s.CognitoID != "" && claims.Mobile != (c.GetHeader("X-MD-Mobile") != "")) {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "session expired, sign in again"})
 			return
 		}
