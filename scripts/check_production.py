@@ -6,10 +6,10 @@ import os
 from urllib.parse import parse_qs, urlsplit
 
 
-def request(host, path, expected, headers=None):
+def request(host, path, expected, headers=None, method="GET"):
     conn = http.client.HTTPSConnection(host, timeout=30)
     try:
-        conn.request("GET", path, headers=headers or {})
+        conn.request(method, path, headers=headers or {})
         response = conn.getresponse()
         body = response.read()
         label = f"{host}{path.partition('?')[0]}"
@@ -63,6 +63,30 @@ def check(host, vendor):
     print("Google account selector requested:", "select_account" in parse_qs(provider.query).get("prompt", []))
 
 
+def check_release():
+    host = "mothersden.fe3dr.com"
+    for path, ttl in [("menu", 3), ("config", 5)]:
+        for _ in range(2):
+            headers, body = request(host, "/api/v1/" + path, [200])
+            assert "s-maxage=" + str(ttl) in headers["cache-control"]
+            assert "set-cookie" not in headers
+            json.loads(body)
+        print(path, headers.get("x-cache", "unknown cache status"))
+    headers, body = request(host, "/api/v1/auth/mobile/start", [200],
+                            {"X-Mothersden": "1", "Origin": "https://" + host}, method="POST")
+    assert "no-store" in headers["cache-control"]
+    flow = json.loads(body)
+    target = urlsplit(flow["url"])
+    assert target.scheme == "https" and target.netloc == "login.fe3dr.com"
+    query = parse_qs(target.query)
+    assert query["redirect_uri"] == ["app.tesserix.tiffin://callback"]
+    assert query["identity_provider"] == ["MothersDenGoogle"]
+    assert query["code_challenge_method"] == ["S256"]
+    assert query["state"] == [flow["state"]] and len(flow["verifier"]) >= 43
+
+
 if __name__ == "__main__":
     check("mothersden.fe3dr.com", False)
     check("admin-mothersden.fe3dr.com", True)
+    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        check_release()
