@@ -238,8 +238,9 @@ func (s *Store) setDay(ctx context.Context, day string, itemIDs []string) error 
 
 // window lists published days in [from, to]; activeOnly hides retired items from customers.
 func (s *Store) window(ctx context.Context, from, to string, activeOnly bool) ([]Day, error) {
-	rows, err := s.pool.Query(ctx, `select m.day::text, i.id, i.name, i.description, i.kind, i.price_cents, `+fmt.Sprintf(imgCover, "i")+`, i.active, `+fmt.Sprintf(imgPhotos, "i")+`
+	rows, err := s.pool.Query(ctx, `select m.day::text, i.id, coalesce(p.display_name,i.name), coalesce(p.label,''), i.description, i.kind, i.price_cents, `+fmt.Sprintf(imgCover, "i")+`, i.active, `+fmt.Sprintf(imgPhotos, "i")+`
 		from menu_days m join items i on i.id = m.item_id
+		left join menu_portions p on p.item_id=i.id and not p.sized
 		where m.day between $1::date and $2::date and (i.active or not $3)
 		order by m.day, i.kind desc, i.name`, from, to, activeOnly)
 	if err != nil {
@@ -250,7 +251,7 @@ func (s *Store) window(ctx context.Context, from, to string, activeOnly bool) ([
 	for rows.Next() {
 		var date string
 		var it Item
-		if err := rows.Scan(&date, &it.ID, &it.Name, &it.Description, &it.Kind, &it.PriceCents, &it.PhotoKey, &it.Active, &it.Photos); err != nil {
+		if err := rows.Scan(&date, &it.ID, &it.Name, &it.Portion, &it.Description, &it.Kind, &it.PriceCents, &it.PhotoKey, &it.Active, &it.Photos); err != nil {
 			return nil, fmt.Errorf("scan menu: %w", err)
 		}
 		if len(days) == 0 || days[len(days)-1].Date != date {
@@ -357,11 +358,7 @@ func (s *Service) SetDay(ctx context.Context, day string, itemIDs []string) erro
 
 // CustomerMenu is today through today+13 with only active items.
 func (s *Service) CustomerMenu(ctx context.Context) ([]Day, error) {
-	days, err := s.rangeFromToday(ctx, settings.CustomerWindowDays, true)
-	for _, day := range days {
-		addPortions(day.Items)
-	}
-	return days, err
+	return s.rangeFromToday(ctx, settings.CustomerWindowDays, true)
 }
 
 // OwnerMenu is today through today+29 including retired items, so the owner can fix them.

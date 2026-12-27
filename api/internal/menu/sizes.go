@@ -114,9 +114,14 @@ func (s *Store) attachSizes(ctx context.Context, items []*Item) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := s.pool.Query(ctx, `select z.item_id::text, z.size, z.price_cents, coalesce(c.component_id::text, ''), coalesce(i.name, ''), coalesce(c.qty, 0)
+	rows, err := s.pool.Query(ctx, `select z.item_id::text, z.size, z.price_cents, coalesce(p.label, ''),
+		coalesce(c.component_id::text, ''),
+		case when p.counted and cp.profile=p.profile then cp.dish || ' · ' || p.label else coalesce(i.name, '') end,
+		coalesce(c.qty, 0)
 		from item_sizes z left join item_components c on c.item_id = z.item_id and c.size = z.size
 		left join items i on i.id = c.component_id
+		left join menu_portions p on p.item_id=z.item_id and p.sized and p.size=z.size
+		left join portion_catalogue cp on cp.id=i.portion_id
 		where z.item_id::text = any($1) order by z.item_id, z.size, i.name`, ids)
 	if err != nil {
 		return fmt.Errorf("load sizes: %w", err)
@@ -124,14 +129,14 @@ func (s *Store) attachSizes(ctx context.Context, items []*Item) error {
 	defer rows.Close()
 	built := map[string][]Size{}
 	for rows.Next() {
-		var id, size, compID, compName string
+		var id, size, portion, compID, compName string
 		var price, qty int
-		if err := rows.Scan(&id, &size, &price, &compID, &compName, &qty); err != nil {
+		if err := rows.Scan(&id, &size, &price, &portion, &compID, &compName, &qty); err != nil {
 			return fmt.Errorf("scan sizes: %w", err)
 		}
 		z := built[id]
 		if n := len(z); n == 0 || z[n-1].Size != size {
-			z = append(z, Size{Size: size, PriceCents: price, Components: []Component{}})
+			z = append(z, Size{Size: size, Portion: portion, PriceCents: price, Components: []Component{}})
 		}
 		if compID != "" {
 			z[len(z)-1].Components = append(z[len(z)-1].Components, Component{ItemID: compID, Name: compName, Qty: qty})

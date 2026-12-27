@@ -19,7 +19,6 @@ import (
 	"github.com/tesserix/tiffin-service/api/internal/billing"
 	"github.com/tesserix/tiffin-service/api/internal/customers"
 	"github.com/tesserix/tiffin-service/api/internal/loyalty"
-	"github.com/tesserix/tiffin-service/api/internal/menu"
 	"github.com/tesserix/tiffin-service/api/internal/settings"
 )
 
@@ -208,65 +207,57 @@ func (s *Service) priceLines(ctx context.Context, q queryer, day string, reqs []
 		seen[l.ItemID+"/"+l.Size] = true
 		ids = append(ids, l.ItemID)
 	}
-	rows, err := q.Query(ctx, `select i.id::text, i.name, i.price_cents from menu_days m join items i on i.id = m.item_id
-		where m.day = $1::date and i.active and i.id::text = any($2)`, day, ids)
+	// Read the price and serving together, then freeze the description on the order line.
+	rows, err := q.Query(ctx, `select i.id::text, coalesce(z.size,''), coalesce(p.display_name,i.name),
+		coalesce(z.price_cents,i.price_cents), coalesce(p.label,'')
+		from menu_days m join items i on i.id=m.item_id
+		left join item_sizes z on z.item_id=i.id
+		left join menu_portions p on p.item_id=i.id and (not p.sized or p.size=z.size)
+		where m.day=$1::date and i.active and i.id::text=any($2)`, day, ids)
 	if err != nil {
 		return nil, 0, fmt.Errorf("price items: %w", err)
 	}
+	defer rows.Close()
 	type row struct {
 		name  string
 		price int
 	}
-	found := map[string]row{}
+	found := map[string]map[string]row{}
 	for rows.Next() {
-		var id string
+		var id, size, label string
 		var r row
-		if err := rows.Scan(&id, &r.name, &r.price); err != nil {
-			rows.Close()
+		if err := rows.Scan(&id, &size, &r.name, &r.price, &label); err != nil {
 			return nil, 0, fmt.Errorf("scan item: %w", err)
 		}
-		found[id] = r
+		if size != "" {
+			r.name += " (" + strings.ToUpper(size[:1]) + size[1:] + ")"
+		}
+		if label != "" {
+			r.name += " · " + label
+		}
+		if found[id] == nil {
+			found[id] = map[string]row{}
+		}
+		found[id][size] = r
 	}
-	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, 0, fmt.Errorf("read items: %w", err)
-	}
-	sizes := map[string]int{}
-	hasSizes := map[string]bool{}
-	srows, err := q.Query(ctx, `select item_id::text, size, price_cents from item_sizes where item_id::text = any($1)`, ids)
-	if err != nil {
-		return nil, 0, fmt.Errorf("price sizes: %w", err)
-	}
-	for srows.Next() {
-		var id, size string
-		var price int
-		if err := srows.Scan(&id, &size, &price); err != nil {
-			srows.Close()
-			return nil, 0, fmt.Errorf("scan size: %w", err)
-		}
-		sizes[id+"/"+size], hasSizes[id] = price, true
-	}
-	srows.Close()
-	if err := srows.Err(); err != nil {
-		return nil, 0, fmt.Errorf("read sizes: %w", err)
 	}
 	out := make([]pricedLine, 0, len(reqs))
 	total := 0
 	for _, l := range reqs {
-		r, ok := found[l.ItemID]
+		options, ok := found[l.ItemID]
 		if !ok {
 			return nil, 0, fmt.Errorf("%w: %s", ErrNotOnMenu, day)
 		}
-		if hasSizes[l.ItemID] {
-			price, ok := sizes[l.ItemID+"/"+l.Size]
-			if !ok {
-				return nil, 0, fmt.Errorf("%w: choose a size for %s", ErrInvalid, r.name)
+		r, ok := options[l.Size]
+		if !ok {
+			if single, exists := options[""]; exists {
+				return nil, 0, fmt.Errorf("%w: %s has no sizes", ErrInvalid, single.name)
 			}
-			r.price = price
-		} else if l.Size != "" {
-			return nil, 0, fmt.Errorf("%w: %s has no sizes", ErrInvalid, r.name)
+			return nil, 0, fmt.Errorf("%w: choose a valid size", ErrInvalid)
 		}
-		out = append(out, pricedLine{itemID: l.ItemID, name: menu.OrderName(r.name, l.Size), unit: r.price, qty: l.Qty})
+		out = append(out, pricedLine{itemID: l.ItemID, name: r.name, unit: r.price, qty: l.Qty})
 		total += r.price * l.Qty
 	}
 	return out, total, nil
