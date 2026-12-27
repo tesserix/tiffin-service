@@ -1,4 +1,5 @@
 "use client";
+import { useDecision } from "@/components/Decision";
 import { Select } from "@/components/Select";
 import { DatePicker } from "@/components/DatePicker";
 import { useRef, useState, type FormEvent } from "react";
@@ -21,6 +22,7 @@ export default function Inventory() {
 }
 
 function Ledger({ today, zone }: { today: string; zone: string }) {
+  const decide = useDecision();
   const [date, setDate] = useState(today);
   const [span, setSpan] = useState(10);
   const [unit, setUnit] = useState("kg");
@@ -119,8 +121,8 @@ function Ledger({ today, zone }: { today: string; zone: string }) {
           <p className="text-muted">{e.author} · {stamp(e.created_at)} · {e.note}</p>
           {e.reason && <p>Voided by {e.voided_by} · {e.voided_at && stamp(e.voided_at)} · {e.reason}</p>}
         </div>
-        {!e.reason && <Button size="sm" disabled={busy} variant="ghost" onClick={() => {
-          const note = window.prompt("Why void this entry for " + e.label + "? The original will remain in the audit history.");
+        {!e.reason && <Button size="sm" disabled={busy} variant="ghost" onClick={async () => {
+          const note = await decide({ title: "Void entry?", message: "Explain why you are voiding " + e.label + ". The original will remain in the audit history.", reason: true, danger: true, action: "Void entry" });
           if (note?.trim()) void save({ id: e.id, kind: "void", note });
         }}>Void</Button>}
       </div>)}

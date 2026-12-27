@@ -1,4 +1,5 @@
 "use client";
+import { useDecision } from "@/components/Decision";
 import { DayNavigator } from "@/components/DatePicker";
 import { useOrderUpdates } from "@/lib/useOrderUpdates";
 import { useState } from "react";
@@ -16,6 +17,7 @@ const verb: Record<string, string> = { accepted: "Accept", preparing: "Start coo
 
 export default function Deliveries() {
   const { config, user } = useSession();
+  const decide = useDecision();
   const [date, setDate] = useState<string | null>(null);
   const day = date ?? config?.today ?? "";
   const [msg, setMsg] = useState<string | null>(null);
@@ -66,7 +68,7 @@ export default function Deliveries() {
       <td className="py-3 pr-4 text-sm"><Collection card={s} /></td>
       <td className="py-3 text-right"><span className="inline-flex flex-col items-end gap-1.5">
         <Chip tone={statusTone(s.status)}>{statusLabel[s.status]}</Chip>
-        {!done && (s.status === "ready" || s.status === "out_for_delivery" && access) && <Button size="sm" variant={s.status === "out_for_delivery" ? "primary" : "ghost"} onClick={() => act(() => advanceOrder(s, next[s.status]))}>{s.status === "ready" ? "Pick up delivery" : verb[next[s.status]]}</Button>}
+        {!done && (s.status === "ready" || s.status === "out_for_delivery" && access) && <Button size="sm" variant={s.status === "out_for_delivery" ? "primary" : "ghost"} onClick={() => act(() => advanceOrder(s, next[s.status], decide))}>{s.status === "ready" ? "Pick up delivery" : verb[next[s.status]]}</Button>}
       </span></td>
     </tr>
   ); };

@@ -1,4 +1,5 @@
 "use client";
+import { useDecision } from "@/components/Decision";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { useLoad } from "@/lib/useLoad";
@@ -14,6 +15,7 @@ const roles = [
 ] as const;
 
 export default function Team() {
+  const decide = useDecision();
   const { user } = useSession();
   const team = useLoad(() => api<{ members: Member[] }>("/admin/team"), "team");
   const [form, setForm] = useState(blank);
@@ -28,7 +30,7 @@ export default function Team() {
       setError("This account already has access. Choose Edit next to their email.");
       return;
     }
-    if (!window.confirm((access ? "Save these permissions for " : "Remove all access for ") + email + "?")) return;
+    if (!await decide({ title: "Team access", message: (access ? "Save these permissions for " : "Remove all access for ") + email + "?", action: access ? "Save access" : "Remove access", danger: !access })) return;
     setError("");
     setNotice("");
     setBusy(true);

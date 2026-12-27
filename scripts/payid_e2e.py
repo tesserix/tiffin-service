@@ -43,16 +43,15 @@ def check(browser):
         card.get_by_role("button", name=label, exact=True).click()
     print("Default PayID, cash switch, amount and delivery reference passed")
 
-    def confirm(dialog):
-        assert ref in dialog.message and amount in dialog.message
-        dialog.accept()
-
     deliver = card.get_by_role("button", name="Delivered", exact=True)
-    admin.once("dialog", lambda dialog: dialog.dismiss())
+    dialog = admin.get_by_role("dialog", name="Confirm PayID receipt")
     deliver.click()
+    expect(dialog).to_contain_text(ref)
+    expect(dialog).to_contain_text(amount)
+    dialog.get_by_role("button", name="Cancel").click()
     expect(deliver).to_be_visible()
-    admin.once("dialog", confirm)
     deliver.click()
+    dialog.get_by_role("button", name="Confirm receipt").click()
     expect(card.get_by_text("Received", exact=False)).to_be_visible()
     customer.reload()
     expect(section.get_by_text("PayID received")).to_be_visible()

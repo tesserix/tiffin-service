@@ -1,4 +1,5 @@
 "use client";
+import { useDecision } from "@/components/Decision";
 import { Select } from "@/components/Select";
 import { DayNavigator } from "@/components/DatePicker";
 import Link from "next/link";
@@ -29,6 +30,7 @@ function KitchenRoute() {
 
 function Kitchen({ initial }: { initial: string | null }) {
   const { config, user } = useSession();
+  const decide = useDecision();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("open");
   const [busy, setBusy] = useState(false);
@@ -59,7 +61,7 @@ function Kitchen({ initial }: { initial: string | null }) {
     setBusy(true);
     setActionError(null);
     try {
-      await advanceOrder(card, to);
+      await advanceOrder(card, to, decide);
       reloadQ();
     } catch (e) {
       setActionError((e as Error).message);

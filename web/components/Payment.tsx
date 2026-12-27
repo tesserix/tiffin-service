@@ -1,4 +1,5 @@
 "use client";
+import type { Decide } from "./Decision";
 import { useState } from "react";
 import { useSession } from "./session";
 import { money } from "@/lib/format";
@@ -81,14 +82,15 @@ export function Collection({ card }: { card: Card }) {
   );
 }
 
-export async function advanceOrder(card: Card, status: string) {
+export async function advanceOrder(card: Card, status: string, decide: Decide) {
   const receipt = card.payment_method === "payid" && status === "delivered";
   if (
     receipt &&
     card.collect_cents > 0 &&
-    !window.confirm(
-      `Check the bank account for ${money(card.collect_cents)} with reference ${card.payment_reference}. Confirm receipt and mark delivered?`,
-    )
+    !await decide({
+      title: "Confirm PayID receipt", action: "Confirm receipt",
+      message: `Check the bank account for ${money(card.collect_cents)} with reference ${card.payment_reference}. Confirm receipt and mark delivered?`,
+    })
   )
     return;
   await api(`/admin/queue/${card.id}/status`, { body: { status, payid_received: receipt } });

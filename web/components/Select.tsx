@@ -41,7 +41,7 @@ export function Select({ value, onChange, options, label, placeholder = "Selectâ
             {options.map((o) => (
               <CommandItem
                 key={o.value}
-                value={o.value}
+                value={o.value || "__empty"}
                 keywords={[o.label, o.hint ?? ""]}
                 disabled={o.disabled}
                 className="min-h-11 cursor-pointer rounded-xl px-3 data-[selected=true]:bg-brand-soft"
