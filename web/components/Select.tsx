@@ -26,7 +26,7 @@ export function Select({ value, onChange, options, label, placeholder = "Selectâ
         aria-expanded={open}
         aria-label={label}
         className={cn(
-          "flex w-full items-center justify-between gap-2 rounded-md border border-line bg-cream px-3 py-2 text-left text-sm text-ink hover:bg-white focus-visible:outline-2 data-[state=open]:border-ink data-[state=open]:bg-white",
+          "flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-line bg-white shadow-xs px-3 py-2 text-left text-sm text-ink hover:bg-white focus-visible:outline-2 data-[state=open]:border-ink data-[state=open]:bg-white",
           className,
         )}
       >

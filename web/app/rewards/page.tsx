@@ -25,8 +25,8 @@ export default function Rewards() {
   const perDollar = config.loyalty.points_per_dollar;
 
   return (
-    <main className="mx-auto max-w-7xl px-6 py-6">
-      <h1 className="text-xl font-semibold">Rewards</h1>
+    <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <h1 className="font-display text-3xl">Rewards</h1>
       <p className="mt-1 text-sm text-muted">
         Earn {perDollar} points for every $1 of food you receive. Points are worth {config.loyalty.point_value_cents}¢ each and can be spent on extras with any order.
       </p>

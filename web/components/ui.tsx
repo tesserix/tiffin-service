@@ -1,13 +1,15 @@
 "use client";
-import { useEffect, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 
-const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
+import { cn as cx } from "@/lib/utils";
+import { Dialog, DialogContent, DialogTitle } from "./shadcn/dialog";
+import { LoaderCircle } from "lucide-react";
 
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "ghost" | "danger" | "soft"; size?: "sm" | "md" };
 export function Button({ variant = "primary", size = "md", className, ...p }: BtnProps) {
   const styles = {
-    primary: "bg-brand text-white hover:bg-brand-dark",
-    soft: "bg-cream text-ink hover:bg-line",
+    primary: "bg-brand text-white shadow-xs hover:bg-brand-dark",
+    soft: "bg-brand-soft text-brand-dark hover:bg-line",
     ghost: "border border-line bg-paper text-ink hover:bg-cream",
     danger: "bg-chili text-white hover:bg-[#b82000]",
   }[variant];
@@ -15,8 +17,8 @@ export function Button({ variant = "primary", size = "md", className, ...p }: Bt
     <button
       {...p}
       className={cx(
-        "inline-flex items-center justify-center gap-2 rounded-md font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50",
-        size === "sm" ? "px-3 py-1.5 text-sm" : "px-4 py-2 text-sm",
+        "inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50",
+        size === "sm" ? "min-h-9 rounded-lg px-3 py-1.5 text-sm" : "min-h-11 px-4 py-2 text-sm",
         styles,
         className,
       )}
@@ -25,7 +27,7 @@ export function Button({ variant = "primary", size = "md", className, ...p }: Bt
 }
 
 export const Card = ({ children, className }: { children: ReactNode; className?: string }) => (
-  <div className={cx("rounded-lg border border-line bg-paper p-4", className)}>{children}</div>
+  <div data-slot="card" className={cx("min-w-0 rounded-2xl border border-line bg-paper p-4 shadow-panel", className)}>{children}</div>
 );
 
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
@@ -39,17 +41,17 @@ export function Field({ label, children, hint }: { label: string; children: Reac
 }
 
 export const inputCls =
-  "w-full rounded-md border border-line bg-cream px-3.5 py-3 text-[15px] text-ink placeholder:text-muted/70 focus:border-ink focus:bg-white focus:outline-none";
+  "min-h-11 w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-base text-ink shadow-xs placeholder:text-muted focus:border-brand focus:ring-2 focus:ring-brand/15 sm:text-[15px]";
 
 export function Chip({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "good" | "warn" | "bad" | "brand" }) {
   const t = {
     neutral: "bg-cream text-muted border-line",
     good: "bg-leaf-soft text-leaf border-[#bfe9d2]",
-    warn: "bg-brand-soft text-brand-dark border-[#ffd2c9]",
+    warn: "bg-amber-50 text-amber-900 border-amber-200",
     bad: "bg-[#fdeceb] text-chili border-[#f6c7c3]",
     brand: "bg-ink text-cream border-ink",
   }[tone];
-  return <span className={cx("inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-medium", t)}>{children}</span>;
+  return <span className={cx("inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium", t)}>{children}</span>;
 }
 
 export const statusTone = (s: string) =>
@@ -75,26 +77,22 @@ export function Stars({ value, onChange }: { value: number; onChange?: (n: numbe
 }
 
 export function Modal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
-  useEffect(() => {
-    if (!open) return;
-    const h = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
-  }, [open, onClose]);
-  if (!open) return null;
+  const opener = useRef<HTMLElement | null>(null);
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-0 sm:items-center sm:p-4" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        onClick={(e) => e.stopPropagation()}
-        className="max-h-[90vh] w-full overflow-y-auto rounded-t-3xl bg-paper p-6 shadow-xl sm:max-w-lg sm:rounded-lg"
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent
+        onOpenAutoFocus={() => {
+          opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          opener.current?.focus();
+        }}
       >
-        <h2 className="mb-3 text-xl font-semibold">{title}</h2>
+        <DialogTitle className="mb-4 pr-10 text-xl font-semibold">{title}</DialogTitle>
         {children}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -102,7 +100,7 @@ export const ErrorNote = ({ message }: { message: string | null }) =>
   message ? <p role="alert" className="rounded-md border border-[#f6c7c3] bg-[#fdeceb] px-3.5 py-2.5 text-sm text-chili">{message}</p> : null;
 
 export const Loading = ({ label = "Loading" }: { label?: string }) => (
-  <p role="status" className="py-16 text-center text-muted">{label}…</p>
+  <p role="status" className="flex items-center justify-center gap-2 py-16 text-muted"><LoaderCircle size={18} className="animate-spin" aria-hidden />{label}…</p>
 );
 
 export function Photo({ itemKey, name, className }: { itemKey: string; name: string; kind?: string; className?: string }) {
@@ -121,7 +119,7 @@ export const VegDot = ({ kind }: { kind: string }) => <span className="sr-only">
 
 export function Stepper({ qty, onChange, label }: { qty: number; onChange: (n: number) => void; label: string }) {
   return (
-    <div className="inline-flex items-center rounded-md bg-cream" role="group" aria-label={label}>
+    <div className="inline-flex items-center rounded-xl bg-brand-soft text-brand" role="group" aria-label={label}>
       <button type="button" aria-label={`Fewer ${label}`} onClick={() => onChange(qty - 1)} disabled={qty === 0} className="h-9 w-9 rounded-md text-lg font-semibold hover:bg-line disabled:text-muted/40">−</button>
       <span className="w-6 text-center text-[15px] font-semibold tabular-nums" aria-live="polite">{qty}</span>
       <button type="button" aria-label={`More ${label}`} onClick={() => onChange(qty + 1)} className="h-9 w-9 rounded-md text-lg font-semibold hover:bg-line">+</button>

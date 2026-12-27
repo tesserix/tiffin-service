@@ -12,10 +12,10 @@ export function LogoMark({ size = 32 }: { size?: number }) {
 
 export function Logo({ sub = true }: { sub?: boolean }) {
   return (
-    <span className="inline-flex items-center gap-2.5" aria-label="Mother's Den Tiffin Service">
+    <span className="inline-flex items-center gap-2" aria-label="Mother's Den Tiffin Service">
       <LogoMark />
       <span className="leading-none">
-        <span className="block text-[17px] font-semibold tracking-tight text-ink">Mother&apos;s Den</span>
+        <span className="block font-display text-[19px] font-bold tracking-tight text-ink">Mother&apos;s Den</span>
         {sub && <span className="mt-0.5 block text-[10px] font-medium uppercase tracking-[0.16em] text-muted">Tiffin Service</span>}
       </span>
     </span>

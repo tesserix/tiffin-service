@@ -160,8 +160,8 @@ function Orders() {
   const placed = orders?.find(order => order.id === params.get("placed") && order.days.every(day => day.status === "placed"));
   const done = () => { setDialog(null); void load(); };
   return (
-    <main className="mx-auto max-w-4xl px-6 py-6">
-      <h1 className="text-2xl font-semibold">My orders</h1>
+    <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
+      <h1 className="font-display text-3xl">My orders</h1>
       <p className="text-sm text-muted">{live ? "Live updates" : "Auto-refresh every 15 seconds"} · Each delivery is tracked separately</p>
       {placed && (
         <section role="status" className="mt-4 space-y-2 rounded-2xl border border-line bg-brand-soft p-5 text-brand">

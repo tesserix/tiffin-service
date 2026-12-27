@@ -21,11 +21,11 @@ const links = [
 function WhatsAppGroup() {
   const dialog = useRef<HTMLDialogElement>(null);
   return (
-    <aside aria-label="Mother’s Den menu group" className="border-b border-emerald-100 bg-emerald-50 text-emerald-950">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-3 px-1 text-xs sm:gap-x-5 sm:px-2 sm:text-sm">
-        <Link href="/reviews" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Reviews</Link>
+    <aside aria-label="Mother’s Den menu group" className="border-b border-line bg-brand-soft text-brand-dark">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-2 px-1 text-xs sm:gap-x-5 sm:px-2 sm:text-sm">
+        <Link href="/reviews" className="inline-flex min-h-11 items-center font-semibold hover:underline underline-offset-4">Reviews</Link>
         <span className="hidden md:inline">Get weekly menus from Mother’s Den</span>
-        <a href={group.invite} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 font-semibold underline underline-offset-4">
+        <a href={group.invite} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 font-semibold hover:underline underline-offset-4">
           <MessageCircle size={17} aria-hidden />Join WhatsApp group
         </a>
         <button type="button" aria-label="Show QR code" onClick={() => dialog.current?.showModal()} className="inline-flex min-h-11 items-center gap-1 font-medium">
@@ -59,15 +59,15 @@ export function Header() {
           <Logo />
         </Link>
         <Link href={user ? "/checkout" : "/login"}
-          className="mr-auto hidden max-w-52 items-center gap-1 rounded-full bg-brand-soft px-3 py-2 text-sm text-brand xl:flex">
+          className="mr-auto hidden max-w-44 items-center gap-1 rounded-full bg-brand-soft px-3 py-2 text-sm text-brand xl:flex">
           <MapPin size={16} className="shrink-0" />
           <span className="truncate">{address ? `${address.suburb} ${address.postcode}` : "Add delivery address"}</span>
         </Link>
         {user && (
-          <nav aria-label="Customer" className="order-last flex w-full justify-between pt-1 lg:order-none lg:w-auto lg:gap-1 lg:pt-0">
+          <nav aria-label="Customer" className="order-last mt-1 grid w-full grid-cols-4 gap-1 border-t border-line pt-1 lg:order-none lg:mt-0 lg:flex lg:w-auto lg:border-0 lg:pt-0">
             {links.map(({ href, label, icon: Icon }) => (
               <Link key={href} href={href} aria-current={path === href ? "page" : undefined}
-                className="flex min-h-11 items-center gap-1 rounded-xl px-1.5 text-xs font-medium text-muted hover:bg-cream aria-[current=page]:bg-brand-soft aria-[current=page]:text-brand sm:gap-2 sm:px-3 sm:text-sm">
+                className="flex min-h-11 flex-col items-center justify-center gap-1 rounded-xl text-xs font-medium text-muted hover:bg-cream aria-[current=page]:bg-brand-soft aria-[current=page]:font-semibold aria-[current=page]:text-brand sm:flex-row sm:gap-2 sm:px-3 sm:text-sm">
                 <Icon size={16} />{label}
               </Link>
             ))}
@@ -75,8 +75,8 @@ export function Header() {
         )}
         {user && <NotificationBell />}
         <Link href="/checkout" aria-label={`Cart, ${meals} meals`}
-          className="flex min-h-11 items-center gap-1 rounded-full bg-brand px-3 text-sm font-semibold text-white hover:bg-brand-dark sm:gap-2 sm:px-4">
-          <ShoppingBag size={17} /><span className="tabular-nums">{meals}</span>
+          className="flex min-h-11 items-center gap-1 rounded-xl bg-brand px-3 text-sm font-semibold text-white hover:bg-brand-dark sm:gap-2 sm:px-4">
+          <ShoppingBag size={17} /><span className="hidden sm:inline">Cart</span><span className="tabular-nums">{meals}</span>
         </Link>
         {ready && (user ? <AccountMenu user={user} /> :
           <Link href="/login" className="rounded-full px-2 py-3 text-sm font-semibold text-brand hover:bg-brand-soft">Sign in</Link>)}
