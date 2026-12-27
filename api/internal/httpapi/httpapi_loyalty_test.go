@@ -184,3 +184,45 @@ func TestFinanceIsOwnerOnlyAndValidatesTheRange(t *testing.T) {
 		t.Fatalf("customer finance = %d, want 403", code)
 	}
 }
+
+func TestReferralRequiresDeliveredFoodOverThirtyOnce(t *testing.T) {
+	a := newApp(t, true)
+	owner := a.login("samyak.rout@gmail.com")
+	inviter := a.login("inviter@example.test")
+	summary := func(token string) map[string]any {
+		return a.must("GET", "/api/v1/me/loyalty", token, nil, 200)
+	}
+	code := summary(inviter)["loyalty_id"].(string)
+	a.must("POST", "/api/v1/auth/dev", "", map[string]string{"email": "friend@example.test", "referral_code": strings.ToLower(code)}, 200)
+	friend := a.readyCustomer("friend@example.test")
+	if got := summary(inviter); got["pending_referrals"] != float64(1) || got["balance"] != float64(0) {
+		t.Fatalf("after signup: %v", got)
+	}
+	for i, date := range []string{"2026-12-22", "2026-12-23", "2026-12-24"} {
+		item := a.liveItem(owner, map[string]any{"name": "Family meal " + date, "kind": "thali", "price_cents": 3000 + i, "active": true})
+		a.must("PUT", "/api/v1/admin/menu/"+date, owner, map[string]any{"item_ids": []any{item["id"]}}, 204)
+		order := a.must("POST", "/api/v1/orders", friend, map[string]any{"payment_method": "cod", "days": []any{
+			map[string]any{"date": date, "lines": []any{map[string]any{"item_id": item["id"], "qty": 1}}},
+		}}, 201)
+		id := order["days"].([]any)[0].(map[string]any)["id"].(string)
+		if i < 2 && summary(inviter)["balance"] != float64(0) {
+			t.Fatal("credited before delivery")
+		}
+		for _, status := range []string{"accepted", "preparing", "ready", "out_for_delivery", "delivered"} {
+			a.must("POST", "/api/v1/admin/queue/"+id+"/status", owner, map[string]any{"status": status}, 204)
+		}
+		if i == 0 {
+			if summary(inviter)["balance"] != float64(0) {
+				t.Fatal("exactly $30 qualified")
+			}
+			continue
+		}
+		if got := summary(inviter); got["balance"] != float64(200) || got["lifetime"] != float64(0) || got["completed_referrals"] != float64(1) {
+			t.Fatalf("inviter: %v", got)
+		}
+		earned := float64((i + 1) * 150)
+		if got := summary(friend); got["balance"] != earned+100 || got["lifetime"] != earned {
+			t.Fatalf("friend: %v", got)
+		}
+	}
+}
