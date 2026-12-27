@@ -1,0 +1,15 @@
+name: Refresh dependency manifests
+on:
+  push:
+    branches: [chore/align-toolchains-and-dependencies]
+    paths: [.github/workflows/refresh.yml]
+permissions:
+  contents: read
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - run: |
+          grep -Fx 'go 1.27.5' api/go.mod
+          grep -F 'FROM golang:1.27.5-alpine@sha256:' api/Dockerfile
