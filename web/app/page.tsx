@@ -10,7 +10,7 @@ import { addBulk, cartKey, parseKey, pruneCart, setQty, useCart } from "@/lib/ca
 import { addDays, cutoffPhrase, dayParts, hoursLabel, longDay, money, priceFor, sizeName, windowLabel } from "@/lib/format";
 import type { Item, MenuDay } from "@/lib/types";
 import { Select } from "@/components/Select";
-import { Button, Card, Chip, ErrorNote, Loading, Photo, Stepper } from "@/components/ui";
+import { Button, Card, Chip, ErrorNote, Loading, Modal, Photo, Stepper } from "@/components/ui";
 import { useSession } from "@/components/session";
 
 function SizePicker({ item, size, onChange }: { item: Item; size: string; onChange: (s: string) => void }) {
@@ -38,11 +38,12 @@ function ItemCard({ item, date, cart, closed }: { item: Item; date: string; cart
   const qty = cart?.[key] ?? 0;
   const parts = item.sizes.find((z) => z.size === size)?.components ?? [];
   const label = sized ? `${item.name} (${sizeName(size)})` : item.name;
-  return (
-    <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-paper shadow-panel transition-shadow hover:shadow-lift">
-      <Photo itemKey={item.photo_key} name={item.name} className="aspect-[16/10] w-full" />
-      <div className="flex flex-1 flex-col p-4">
-        <h3 className="text-lg font-semibold leading-snug">{item.name}</h3>
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState("");
+  const photos = Array.from(new Set([item.photo_key, ...(item.photos ?? [])].filter(Boolean)));
+  const active = photos.includes(selected) ? selected : photos[0];
+  const details = (
+    <>
         <p className="mt-1 text-sm text-muted">{dishDescription(item.description)}</p>
         {sized && <SizePicker item={item} size={size} onChange={setSize} />}
         <Portion item={item} size={size} />
@@ -55,13 +56,46 @@ function ItemCard({ item, date, cart, closed }: { item: Item; date: string; cart
             <Stepper qty={qty} label={label} onChange={(n) => setQty(date, key, n)} />
           )}
         </div>
+    </>
+  );
+  return (
+    <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-paper shadow-panel transition-shadow hover:shadow-lift">
+      <button type="button" className="relative" aria-label={`View ${item.name} details`} aria-haspopup="dialog" onClick={() => { setSelected(""); setOpen(true); }}>
+        <Photo itemKey={photos[0]} name={item.name} className="aspect-[16/10] w-full" />
+        <span className="absolute bottom-2 right-2 rounded-full bg-black/75 px-3 py-1.5 text-xs font-medium text-white">
+          {photos.length > 1 ? `${photos.length} photos · Details` : "View details"}
+        </span>
+      </button>
+      <div className="flex flex-1 flex-col p-4">
+        <h3 className="text-lg font-semibold leading-snug">{item.name}</h3>
+        {details}
       </div>
+      {open && <Modal open title={item.name} onClose={() => setOpen(false)}>
+        {active && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={`/media/${active}`} alt={item.name} className="max-h-[38dvh] w-full rounded-xl bg-cream object-contain" />
+        )}
+        {photos.length > 1 && <div className="my-3 flex gap-2 overflow-x-auto" role="group" aria-label="Dish photos">
+          {photos.map((photo, index) => (
+            <button key={photo} type="button" aria-label={`Show photo ${index + 1}`} aria-pressed={active === photo}
+              onClick={() => setSelected(photo)} className="shrink-0 overflow-hidden rounded-lg border-2 border-transparent aria-pressed:border-brand">
+              <Photo itemKey={photo} name="" className="h-14 w-16" />
+            </button>
+          ))}
+        </div>}
+        {details}
+        <div className="mt-4 flex flex-wrap justify-between gap-3 border-t border-line pt-3 text-sm text-brand underline">
+          <Link href="/reviews">Read reviews</Link>
+          <Link href="/orders">Review a dish after delivery</Link>
+        </div>
+      </Modal>}
     </article>
   );
 }
 
-function BulkPanel({ days: allDays }: { days: MenuDay[] }) {
-  const days = useMemo(() => allDays.filter((d) => d.open), [allDays]);
+function BulkPanel({ strip, byDate }: { strip: string[]; byDate: Map<string, MenuDay> }) {
+  const serviceDates = useMemo(() => strip.filter((d) => new Date(d + "T00:00:00Z").getUTCDay() !== 0), [strip]);
+  const days = useMemo(() => serviceDates.map((d) => byDate.get(d)).filter((day): day is MenuDay => !!day?.open), [serviceDates, byDate]);
   const items = useMemo(() => {
     const m = new Map<string, { item: Item; dates: string[] }>();
     for (const d of days) for (const it of d.items) (m.get(it.id) ?? m.set(it.id, { item: it, dates: [] }).get(it.id)!).dates.push(d.date);
@@ -90,7 +124,7 @@ function BulkPanel({ days: allDays }: { days: MenuDay[] }) {
         <ChevronDown aria-hidden className="shrink-0 group-open:rotate-180" />
       </summary>
       <div className="px-4">
-        <p className="mt-4 text-sm text-muted">Choose one dish for multiple days. For different meals, add dishes from each date’s menu below.</p>
+        <p className="mt-4 text-sm text-muted">Choose one dish across the next two weeks. For different meals, add dishes from each date’s menu below.</p>
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <div className="min-w-0 basis-full sm:flex-1">
             <span className="mb-1 block text-sm font-medium">Meal</span>
@@ -104,14 +138,17 @@ function BulkPanel({ days: allDays }: { days: MenuDay[] }) {
           </div>
         </div>
         <Portion item={current.item} size={size} />
-        <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Days">
-          {dates.map((d) => {
+        <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-6" role="group" aria-label="Days">
+          {serviceDates.map((d) => {
+            const day = byDate.get(d);
+            const unavailable = !day ? "Pending" : !day.open ? (day.reason === "sold_out" ? "Sold out" : "Closed") : !dates.includes(d) ? "Not served" : "";
             const p = dayParts(d);
             const on = chosen.includes(d);
             return (
-              <button key={d} type="button" aria-pressed={on} onClick={() => toggle(d)}
-                className={`min-h-11 rounded-lg border border-line px-3 text-sm font-semibold transition-colors ${on ? "bg-ink text-white" : "bg-white hover:bg-line"}`}>
+              <button key={d} type="button" disabled={!!unavailable} aria-pressed={on} onClick={() => toggle(d)}
+                className={`min-h-11 rounded-lg border border-line px-1 py-2 text-sm font-semibold transition-colors disabled:bg-cream disabled:text-muted ${on ? "bg-ink text-white" : "bg-white hover:bg-line"}`}>
                 {p.dow} {p.dom} {p.mon}
+                {unavailable && <span className="block text-xs font-normal">{unavailable}</span>}
               </button>
             );
           })}
@@ -214,7 +251,7 @@ export default function Home() {
       {!days && !error && <Loading label="Loading the menu" />}
       {days && (
         <>
-          <BulkPanel days={days} />
+          <BulkPanel strip={strip} byDate={byDate} />
           <div className="mt-6 mb-3 flex items-center justify-between">
             <h2 className="text-lg">Delivery date</h2>
             {strip.length > 3 && <div className="flex gap-2 md:hidden">

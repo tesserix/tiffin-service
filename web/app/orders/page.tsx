@@ -73,9 +73,9 @@ function CancelDay({ day, onDone, onClose }: { day: OrderDay; onDone: () => void
   );
 }
 
-function ReviewDay({ day, onDone, onClose }: { day: OrderDay; onDone: () => void; onClose: () => void }) {
+function ReviewDay({ day, initialItem, onDone, onClose }: { day: OrderDay; initialItem: string; onDone: () => void; onClose: () => void }) {
   const todo = day.lines.filter((l) => !l.reviewed);
-  const [itemId, setItemId] = useState(todo[0]?.item_id ?? "");
+  const [itemId, setItemId] = useState(initialItem);
   const [rating, setRating] = useState(0);
   const [chef, setChef] = useState(0);
   const [shared, setShared] = useState(false);
@@ -130,7 +130,7 @@ function Orders() {
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [menu, setMenu] = useState<MenuDay[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<{ kind: "edit" | "cancel" | "review"; day: OrderDay } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "edit" | "cancel"; day: OrderDay } | { kind: "review"; day: OrderDay; itemId: string } | null>(null);
 
   const latest = useRef(0);
   const load = useCallback(async (refreshOnly = false) => {
@@ -201,7 +201,20 @@ function Orders() {
                   {d.address && <p className="mt-2 break-words text-sm"><strong>Delivery address</strong> · {d.address}</p>}
                   <Tracking day={d} zone={config?.timezone ?? "Australia/Melbourne"} />
                   <ul className="mt-2 text-[15px]">
-                    {d.lines.map((l) => <li key={l.item_id} className="flex justify-between py-0.5"><span>{l.qty} × {l.name}</span><span className="text-muted">{money(l.qty * l.unit_price_cents)}</span></li>)}
+                    {d.lines.map((l) => (
+                      <li key={l.item_id} className="flex justify-between gap-2 py-0.5">
+                        <div>
+                          {l.qty} × {l.name}
+                          {d.status === "delivered" && !l.reviewed && (
+                            <button type="button" className="block py-2 font-medium text-brand underline"
+                              aria-label={`Review ${l.name}`} onClick={() => setDialog({ kind: "review", day: d, itemId: l.item_id })}>
+                              Review food &amp; chef
+                            </button>
+                          )}
+                        </div>
+                        <span className="text-muted">{money(l.qty * l.unit_price_cents)}</span>
+                      </li>
+                    ))}
                     {d.rewards.map((r) => <li key={r.reward_id} className="flex justify-between py-0.5"><span>{r.qty} × {r.name}</span><span className="text-muted">{(r.points_cost * r.qty).toLocaleString("en-AU")} pts</span></li>)}
                     <li className="flex justify-between py-0.5 text-muted"><span>Delivery</span><span>{money(d.delivery_fee_cents)}</span></li>
                   </ul>
@@ -210,7 +223,6 @@ function Orders() {
                     <span className="flex gap-2">
                       {d.can_modify && <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "edit", day: d })}>Change</Button>}
                       {d.can_cancel && <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "cancel", day: d })}>Cancel</Button>}
-                      {d.status === "delivered" && d.lines.some((l) => !l.reviewed) && <Button size="sm" variant="soft" onClick={() => setDialog({ kind: "review", day: d })}>Review food &amp; chef</Button>}
                     </span>
                   </div>
                   <PayIDDetails order={o} day={d} />
@@ -224,7 +236,7 @@ function Orders() {
       {config && <p className="mt-8 text-xs leading-relaxed text-muted">{policyText(config)}</p>}
       {dialog?.kind === "edit" && <EditDay day={dialog.day} menu={menu.find((m) => m.date === dialog.day.date)} onDone={done} onClose={() => setDialog(null)} />}
       {dialog?.kind === "cancel" && <CancelDay day={dialog.day} onDone={done} onClose={() => setDialog(null)} />}
-      {dialog?.kind === "review" && <ReviewDay day={dialog.day} onDone={done} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "review" && <ReviewDay day={dialog.day} initialItem={dialog.itemId} onDone={done} onClose={() => setDialog(null)} />}
     </main>
   );
 }
