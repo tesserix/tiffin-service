@@ -1,26 +1,31 @@
 "use client";
 import { useRef, useState } from "react";
 import { api, photoLimit, photoTooLarge } from "@/lib/api";
+import { photoChanges, savePortionPhotos } from "@/lib/portionPhotos";
 import type { Item } from "@/lib/types";
 import { Button, ErrorNote, Modal } from "@/components/ui";
 
 const MAX = 5;
 
-export function PhotoManager({ item, onChanged }: { item: Item; onChanged: () => void }) {
+export function PhotoManager({ item, items = [], onChanged }: { item: Item; items?: Item[]; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const changes = photoChanges(items, item);
+  const [saved, setSaved] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const photos = item.photos;
 
   const run = async (fn: () => Promise<unknown>) => {
+    setSaved(false);
     setBusy(true);
     setError(null);
     try {
       await fn();
-      onChanged();
+
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      onChanged();
       setBusy(false);
     }
   };
@@ -63,17 +68,25 @@ export function PhotoManager({ item, onChanged }: { item: Item; onChanged: () =>
         )}
       </ul>
       <input ref={input} type="file" multiple accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
+      {changes.length > 0 && <div className="space-y-2 rounded-xl bg-cream p-3 text-sm">
+        <p>Replace the galleries for {changes.map(c => c.item.name).join(", ")} with these photos, in this order.</p>
+        <Button variant="soft" disabled={busy} onClick={() => run(async () => {
+          await savePortionPhotos(changes);
+          setSaved(true);
+        })}>Sync portion photos</Button>
+      </div>}
+      {saved && <p role="status">Portion photos saved.</p>}
       <ErrorNote message={error} />
     </div>
   );
 }
 
-export function Gallery({ item, onClose, onChanged }: { item: Item | null; onClose: () => void; onChanged: () => void }) {
+export function Gallery({ item, items, onClose, onChanged }: { items?: Item[]; item: Item | null; onClose: () => void; onChanged: () => void }) {
   return (
     <Modal open={!!item} onClose={onClose} title={item ? `Photos · ${item.name}` : "Photos"}>
       {item && (
         <div className="space-y-4">
-          <PhotoManager item={item} onChanged={onChanged} />
+          <PhotoManager items={items} item={item} onChanged={onChanged} />
           <div className="flex justify-end"><Button onClick={onClose}>Done</Button></div>
         </div>
       )}

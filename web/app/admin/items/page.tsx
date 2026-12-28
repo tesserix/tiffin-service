@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { api, photoLimit, photoTooLarge } from "@/lib/api";
 import { dishDescription } from "@/lib/dishes";
+import { photoChanges, savePortionPhotos } from "@/lib/portionPhotos";
 import { money } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
 import type { Item } from "@/lib/types";
@@ -20,7 +21,7 @@ export default function Items() {
   const [formError, setFormError] = useState<string | null>(null);
   const [gallery, setGallery] = useState<string | null>(null);
   const [files, setFiles] = useState<File[]>([]);
-  const [filter, setFilter] = useState("All");
+  const [filter, setFilter] = useState("Available");
   const [query, setQuery] = useState("");
   const [removing, setRemoving] = useState<Item | null>(null);
   const [sizing, setSizing] = useState<Item | null>(null);
@@ -88,8 +89,22 @@ export default function Items() {
 
   if (!data) return error ? <><ErrorNote message={error} /><Button onClick={reload}>Retry</Button></> : <Loading />;
   const editing = draft?.id ? data.items.find((i) => i.id === draft.id) : undefined;
+  const missing = photoChanges(data.items);
+  const fillPhotos = async () => {
+    setBusy(true);
+    try {
+      await savePortionPhotos(missing);
+      setNotice("Empty galleries filled for " + missing.length + " portions.");
+    } catch (e) {
+      setNotice((e as Error).message);
+    } finally {
+      reload();
+      setBusy(false);
+    }
+  };
   const visible = data.items.filter((i) => {
     if (!i.name.toLowerCase().includes(query.trim().toLowerCase())) return false;
+    if (filter === "Available") return i.active;
     if (filter === "Hidden") return !i.active;
     if (filter === "Thalis") return i.kind === "thali";
     if (filter === "Singles") return i.kind === "item";
@@ -110,7 +125,7 @@ export default function Items() {
           <input type="search" className={inputCls} aria-label="Search items" placeholder="Search items and thalis" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
         <div role="group" aria-label="Filter items" className="flex flex-wrap gap-1 rounded-xl border border-line bg-paper p-1">
-          {["All", "Singles", "Thalis", "Hidden"].map((label) => (
+          {["Available", "All", "Singles", "Thalis", "Hidden"].map((label) => (
             <button key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}
               className="min-h-10 rounded-lg px-2 text-sm font-medium text-muted hover:bg-cream aria-pressed:bg-ink aria-pressed:text-paper sm:px-4">
               {label}
@@ -118,6 +133,10 @@ export default function Items() {
           ))}
         </div>
       </div>
+      {missing.length > 0 && <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
+        <Button size="sm" variant="soft" disabled={busy} onClick={fillPhotos}>Fill missing photos ({missing.length})</Button>
+        Copy the first available gallery for each dish to its empty portions, including hidden ones.
+      </div>}
       <ErrorNote message={error} />
       {notice && <p role="status">{notice}</p>}
       <Card className="divide-y divide-line p-0">
@@ -155,7 +174,7 @@ export default function Items() {
           <Button variant="danger" disabled={busy || !!usedIn.length} onClick={remove}>{busy ? "Deleting…" : "Delete item"}</Button>
         </div>
       </Modal>
-      <Gallery item={data.items.find((i) => i.id === gallery) ?? null} onClose={() => setGallery(null)} onChanged={reload} />
+      <Gallery items={data.items} item={data.items.find((i) => i.id === gallery) ?? null} onClose={() => setGallery(null)} onChanged={reload} />
       <Modal open={!!draft} onClose={() => !busy && setDraft(null)} title={draft?.id ? "Edit item" : "New item"}>
         {draft && (
           <fieldset disabled={busy} className="min-w-0 space-y-3">
