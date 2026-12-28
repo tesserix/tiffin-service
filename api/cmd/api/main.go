@@ -185,6 +185,7 @@ func run(log *slog.Logger) error {
 		GoogleID: os.Getenv("GOOGLE_CLIENT_ID"),
 	})
 	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: handler,
+		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelError),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 
 	errc := make(chan error, 1)

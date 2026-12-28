@@ -3,7 +3,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { Button, Card, ErrorNote, Field, inputCls } from "@/components/ui";
 import { Logo } from "@/components/Logo";
-import { useSession } from "@/components/session";
+import { resetAccount, useSession } from "@/components/session";
 import { api, cognito } from "@/lib/api";
 
 // Only plain same-site paths: no protocol-relative (//host), backslashes or control characters.
@@ -35,6 +35,7 @@ function LoginForm() {
     setSwitching(true);
     try {
       const { url } = await api<{ url: string }>(`/auth/switch?ref=${encodeURIComponent(referral)}`, { method: "POST" });
+      resetAccount();
       window.location.assign(url);
     } catch {
       setSwitching(false);

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -21,7 +20,7 @@ const maxPhotoBytes = 5 << 20
 var photoTypes = map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 
 func (s *Server) getPhoto(c *gin.Context) {
-	if s.Photos == nil || strings.Contains(c.Param("key"), "/") {
+	if s.Photos == nil || !menu.PublicPhotoKey(c.Param("key")) {
 		c.Status(http.StatusNotFound)
 		return
 	}

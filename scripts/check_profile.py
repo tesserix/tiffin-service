@@ -278,9 +278,11 @@ def check(browser, staff, width, picture):
         page.keyboard.press("Escape")
         expect(trigger).to_be_focused()
         trigger.click()
+        page.evaluate("localStorage.setItem('tiffin.cart', JSON.stringify({privateFixture: 1}))")
         panel.get_by_role("button", name="Sign out").click()
         page.wait_for_url("**/login")
         assert logout == ["POST"]
+        assert page.evaluate("localStorage.getItem('tiffin.cart')") in (None, "{}")
         if not staff and width in (320, 1280):
             code = "MD-1234-5678"
             context.grant_permissions(["clipboard-read", "clipboard-write"])

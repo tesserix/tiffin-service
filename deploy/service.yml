@@ -562,6 +562,19 @@ Resources:
           else if (!r.uri.includes('.')) r.uri = r.uri.replace(/\/$/, '') + '.html';
           return r;
         }
+  BrowserPrivacy:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: mothersden-browser-privacy
+        SecurityHeadersConfig:
+          StrictTransportSecurity: {Override: true, AccessControlMaxAgeSec: 31536000}
+          ReferrerPolicy: {Override: true, ReferrerPolicy: no-referrer}
+          ContentTypeOptions: {Override: true}
+          FrameOptions: {Override: true, FrameOption: DENY}
+          ContentSecurityPolicy:
+            Override: true
+            ContentSecurityPolicy: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
   PublicCatalogueCache:
     Type: AWS::CloudFront::CachePolicy
     Properties:
@@ -601,6 +614,7 @@ Resources:
           TargetOriginId: site
           ViewerProtocolPolicy: redirect-to-https
           Compress: true
+          ResponseHeadersPolicyId: !Ref BrowserPrivacy
           CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
           FunctionAssociations:
             - {EventType: viewer-request, FunctionARN: !GetAtt Router.FunctionARN}
@@ -609,6 +623,7 @@ Resources:
             TargetOriginId: api
             ViewerProtocolPolicy: https-only
             Compress: true
+            ResponseHeadersPolicyId: !Ref BrowserPrivacy
             CachePolicyId: !Ref PublicCatalogueCache
             FunctionAssociations:
               - {EventType: viewer-request, FunctionARN: !GetAtt Router.FunctionARN}
@@ -616,6 +631,7 @@ Resources:
             TargetOriginId: api
             ViewerProtocolPolicy: https-only
             Compress: true
+            ResponseHeadersPolicyId: !Ref BrowserPrivacy
             CachePolicyId: !Ref PublicCatalogueCache
             FunctionAssociations:
               - {EventType: viewer-request, FunctionARN: !GetAtt Router.FunctionARN}
@@ -623,6 +639,7 @@ Resources:
             TargetOriginId: api
             ViewerProtocolPolicy: https-only
             Compress: true
+            ResponseHeadersPolicyId: !Ref BrowserPrivacy
             CachePolicyId: !Ref PublicCatalogueCache
             FunctionAssociations:
               - {EventType: viewer-request, FunctionARN: !GetAtt Router.FunctionARN}
@@ -630,6 +647,7 @@ Resources:
             TargetOriginId: api
             ViewerProtocolPolicy: https-only
             AllowedMethods: [GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE]
+            ResponseHeadersPolicyId: !Ref BrowserPrivacy
             CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
             OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
             FunctionAssociations:
@@ -637,6 +655,7 @@ Resources:
           - PathPattern: /media/*
             TargetOriginId: api
             ViewerProtocolPolicy: https-only
+            ResponseHeadersPolicyId: !Ref BrowserPrivacy
             CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
             FunctionAssociations:
               - {EventType: viewer-request, FunctionARN: !GetAtt Router.FunctionARN}
