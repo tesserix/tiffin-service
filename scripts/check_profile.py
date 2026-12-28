@@ -114,7 +114,8 @@ def check(browser, staff, width, picture):
                     cancellation_tiers=[dict(lead_minutes=120, percent=50)]))
             if path == "/api/v1/menu":
                 dishes = [dict(id=name, name=name, kind="single", sizes=[], price_cents=700,
-                               description="Fresh · Photo credits: /media/md27-credits.txt", photo_key="md27-chapati-0-7d01819526.jpg") for name in ("Dal", "Rice")]
+                               description="Fresh · Photo credits: /media/md27-credits.txt", photo_key="md27-chapati-0-7d01819526.jpg",
+                               photos=["md27-chapati-0-7d01819526.jpg", "second.webp"]) for name in ("Dal", "Rice")]
                 dishes[1].update(id="chicken", name="Chicken Curry Thali", kind="thali", sizes=[
                     dict(size="small", price_cents=700, portion="2 chicken pieces", components=[]),
                     dict(size="large", price_cents=900, portion="5 chicken pieces", components=[])])
@@ -197,6 +198,16 @@ def check(browser, staff, width, picture):
             expect(page.get_by_role("article").first).to_contain_text("Fresh")
             expect(page.get_by_text("Photo credits:", exact=False)).to_have_count(0)
             expect(page.get_by_role("article").filter(has_text="Dal").locator("img")).to_have_attribute("src", "/media/md27-chapati-0-7d01819526.jpg")
+            opener = page.get_by_role("button", name="View Dal details", exact=True)
+            opener.click()
+            gallery = page.get_by_role("dialog", name="Dal")
+            expect(gallery).to_contain_text("Fresh")
+            expect(gallery).to_contain_text("$7.00")
+            gallery.get_by_role("button", name="Show photo 2").click()
+            expect(gallery.get_by_role("img", name="Dal", exact=True)).to_have_attribute("src", "/media/second.webp")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.keyboard.press("Escape")
+            expect(opener).to_be_focused()
             sheets = json.loads(Path("menu-assets/seed.json").read_text())["sheets"]
             assert {p.stem for p in Path("out/dishes").glob("*.webp")} == {
                 asset for assets in sheets.values() for asset in assets
@@ -339,6 +350,23 @@ def check(browser, staff, width, picture):
             page.get_by_role("button", name="Add missing dishes").click()
             expect(page.get_by_text("Import complete. 0 sets added.", exact=True)).to_be_visible()
             assert repr(catalogue) == before
+            rajma = next(i for i in catalogue if i["name"] == "Rajma · 200 ml")
+            source = next(i for i in catalogue if i["name"] == "Rajma · 150 g")
+            source.update(photos=["edited.webp"], photo_key="edited.webp")
+            page.goto("http://localhost:4173/admin/items")
+            expect(page.get_by_role("heading", name=rajma["name"])).to_have_count(0)
+            page.get_by_role("button", name="Fill missing photos", exact=False).click()
+            expect(page.get_by_text("Empty galleries filled", exact=False)).to_be_visible()
+            assert rajma["photos"] == ["edited.webp"] and not rajma["active"]
+            assert plate["photos"] == ["custom.jpg"]
+            page.reload()
+            page.get_by_role("button", name="Hidden", exact=True).click()
+            expect(page.get_by_alt_text(rajma["name"], exact=True)).to_have_attribute("src", "/media/edited.webp")
+            page.get_by_role("button", name="Available", exact=True).click()
+            page.get_by_role("group", name=source["name"], exact=True).get_by_role("button", name="Photos (1)").click()
+            page.get_by_role("button", name="Sync portion photos").click()
+            expect(page.get_by_text("Portion photos saved.", exact=True)).to_be_visible()
+            assert all(i["photos"] == source["photos"] for i in catalogue if i["name"].startswith("Rajma · "))
             page.goto("http://localhost:4173/admin/items")
             page.get_by_role("button", name="Edit", exact=True).first.click()
             page.get_by_label("Name", exact=True).fill("Gobi lunch")

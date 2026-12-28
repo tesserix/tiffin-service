@@ -38,6 +38,9 @@ def exercise(browser, staff):
                    customer_name="Maya", distance_km=2, payment_method="cod",
                    dietary="Peanut allergy", rewards=[], history=[],
                    lines=[dict(id="line", name="Dal", qty=2, item_id="dal", unit_price_cents=700)])
+        if not staff and progress[0] == "delivered":
+            day["lines"][0]["qty"] = 1
+            day["lines"].append(dict(id="second", name="Rice", qty=1, item_id="rice", unit_price_cents=700))
         if path.endswith("/me"):
             return route.fulfill(json=dict(user=dict(id="chef", name="Sam", email="sam@example.test", is_admin=staff)))
         if path.endswith("/config"):
@@ -103,7 +106,7 @@ def exercise(browser, staff):
     if not staff:
         progress[0] = "delivered"
         sockets[-1].send("refresh")
-        page.get_by_role("button", name="Review food & chef").click()
+        page.get_by_role("button", name="Review Rice").click()
         dialog = page.get_by_role("dialog", name="Review your meal")
         expect(dialog.get_by_role("checkbox")).not_to_be_checked()
         expect(dialog.get_by_role("button", name="Send privately")).to_be_disabled()
@@ -112,7 +115,7 @@ def exercise(browser, staff):
         dialog.get_by_role("checkbox").check()
         with page.expect_request("**/order-days/day/review") as posted:
             dialog.get_by_role("button", name="Post publicly").click()
-        assert posted.value.post_data_json == dict(item_id="dal", rating=4, chef_rating=5, public=True, comment="")
+        assert posted.value.post_data_json == dict(item_id="rice", rating=4, chef_rating=5, public=True, comment="")
     if staff:
         burst[0] = True
         sockets[-1].send("refresh")
@@ -131,7 +134,7 @@ def check_preorder(browser, width):
     page.clock.set_fixed_time("2027-01-04T12:59:00Z")
     dish = dict(id="dal", name="Dal", kind="single", description="Yellow dal",
                 price_cents=300, sizes=[], photos=[])
-    dates = ["2027-01-04", "2027-01-05", "2027-01-09"]
+    dates = ["2027-01-04", "2027-01-05", "2027-01-09", "2027-01-16"]
     days = [dict(date=d, open=i != 1, reason="cutoff" if i == 1 else None,
                  cutoff_at=d+"T09:00:00+11:00", delivery_start="19:30",
                  delivery_end="21:30", items=[dish]) for i, d in enumerate(dates)]
@@ -157,11 +160,16 @@ def check_preorder(browser, width):
     assert summary.bounding_box()["y"] < page.get_by_role("heading", name="Delivery date").bounding_box()["y"]
     summary.click()
     panel = page.locator("details").filter(has=summary)
-    expect(panel.get_by_text("Tue 5 Jan", exact=True)).to_have_count(0)
+    choices = panel.get_by_role("group", name="Days", exact=True).get_by_role("button")
+    expect(choices).to_have_count(12)
+    expect(choices.filter(has_text="Sun")).to_have_count(0)
+    expect(choices.filter(has_text="Tue 5 Jan")).to_be_disabled()
+    expect(choices.filter(has_text="Wed 6 Jan")).to_be_disabled()
+    expect(choices.filter(has_text="Sat 16 Jan")).to_be_enabled()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     panel.get_by_role("button", name="All days").click()
-    panel.get_by_role("button", name="Add 2 days to cart").click()
-    expect(page.get_by_role("link", name="Sign in to order")).to_contain_text("$6.00")
+    panel.get_by_role("button", name="Add 3 days to cart").click()
+    expect(page.get_by_role("link", name="Sign in to order")).to_contain_text("$9.00")
     tabs = page.get_by_role("tab")
     expect(tabs).to_have_count(14)
     expect(tabs.last).to_contain_text("17 Jan")
