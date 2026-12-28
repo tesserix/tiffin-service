@@ -17,9 +17,7 @@ export class ApiError extends Error {
 export const getToken = () => SecureStore.getItemAsync(TOKEN_KEY);
 export const setToken = (t: string | null) => (t ? SecureStore.setItemAsync(TOKEN_KEY, t) : SecureStore.deleteItemAsync(TOKEN_KEY));
 export function mediaUrl(key: string) {
-  const dish = /^md27-([a-z0-9]+)(?:-0-[a-f0-9]+)?\.jpg$/.exec(key)?.[1];
-  const covers = "biryani dal egg eggcurry goat jamun kasha masala pickle raita rice canb3 chicken gobi dum chapati".split(" ");
-  return dish && covers.includes(dish) ? `${API_URL}/dishes/${dish}.webp` : `${API_URL}/media/${key}`;
+  return `${API_URL}/media/${key}`;
 }
 
 export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {

@@ -1,6 +1,5 @@
 "use client";
 import { useRef, useState } from "react";
-import { dishImage } from "@/lib/dishes";
 import { api, photoLimit, photoTooLarge } from "@/lib/api";
 import type { Item } from "@/lib/types";
 import { Button, ErrorNote, Modal } from "@/components/ui";
@@ -50,7 +49,7 @@ export function PhotoManager({ item, onChanged }: { item: Item; onChanged: () =>
         {photos.map((k, n) => (
           <li key={k} className="overflow-hidden rounded-md border border-line">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={n === 0 ? dishImage(k, item.name) : `/media/${k}`} alt={`${item.name} photo ${n + 1}`} className="aspect-square w-full object-cover" />
+            <img src={`/media/${k}`} alt={`${item.name} photo ${n + 1}`} className="aspect-square w-full object-cover" />
             <div className="flex items-center justify-between gap-1 p-1.5 text-xs">
               {n === 0 ? <span className="font-medium text-brand">Cover</span> : <button type="button" disabled={busy} onClick={() => cover(k)} className="text-muted hover:text-ink">Make cover</button>}
               <button type="button" disabled={busy || onlyOne} onClick={() => remove(k)} title={onlyOne ? "An available item needs at least 1 photo" : undefined} className="text-chili hover:underline disabled:text-muted/50 disabled:no-underline">Remove</button>

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { VegetarianSets } from "./VegetarianSets";
+import { CatalogueSetup } from "./CatalogueSetup";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { addDays, dayParts, dayLabel, longDay } from "@/lib/format";
@@ -179,7 +179,7 @@ export default function MenuPlanner() {
           {!!published.length && <Button variant="ghost" className="w-full text-chili" onClick={() => setRemoving(published)}>Remove selected dates ({published.length})</Button>}
         </Card>
       </fieldset>
-      <VegetarianSets items={items.data.items} reload={items.reload} />
+      <CatalogueSetup items={items.data.items} reload={items.reload} />
     </div>
   );
 }
