@@ -65,6 +65,17 @@ def check(host, vendor):
 
 def check_release():
     host = "mothersden.fe3dr.com"
+    admin = "admin-mothersden.fe3dr.com"
+    for portal in (host, admin):
+        headers, body = request(portal, "/brand/mothers-den.webp", [200])
+        assert body.startswith(b"RIFF") and body[8:12] == b"WEBP"
+        headers, _ = request(portal, "/api/v1/admin/recipes", [401 if portal == admin else 403],
+                             {"X-Mothersden": "1"})
+        assert "no-store" in headers["cache-control"]
+    request(host, "/admin/recipes", [404])
+    for path in ("/admin/recipes", "/admin/menu", "/admin/items"):
+        headers, body = request(admin, path, [200])
+        assert "text/html" in headers["content-type"] and b"/_next/" in body
     headers, body = request(host, "/address", [200])
     assert "text/html" in headers["content-type"] and b"/_next/" in body
     for path, ttl in [("menu", 3), ("config", 5), ("rewards", 5)]:
