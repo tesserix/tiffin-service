@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Plus, Search, Truck, X } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, Plus, Search, Truck, X } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { LogoMark } from "@/components/Logo";
 import { availableItem, dishDescription, portionFor } from "@/lib/dishes";
@@ -71,49 +71,59 @@ function BulkPanel({ days: allDays }: { days: MenuDay[] }) {
   const [bulkSize, setBulkSize] = useState("");
   const [qty, setQ] = useState(1);
   const [picked, setPicked] = useState<string[]>([]);
-  const current = items.find((i) => i.item.id === (itemId || items[0]?.item.id));
+  const current = items.find((i) => i.item.id === itemId) ?? items[0];
   if (!current) return null;
   const dates = current.dates;
   const size = current.item.sizes.find((z) => z.size === bulkSize)?.size ?? current.item.sizes[0]?.size;
-  const chosen = picked.filter((d) => dates.includes(d));
-  const toggle = (d: string) => setPicked(chosen.includes(d) ? chosen.filter((x) => x !== d) : [...chosen, d]);
+  const chosen = itemId && current.item.id !== itemId ? [] : picked.filter((d) => dates.includes(d));
+  const pickDates = (dates: string[]) => { setItemId(current.item.id); setPicked(dates); };
+  const toggle = (d: string) => pickDates(chosen.includes(d) ? chosen.filter((x) => x !== d) : [...chosen, d]);
   const weekdays = dates.filter((d) => !dayParts(d).weekend);
   return (
-    <details className="rounded-2xl border border-line bg-paper p-4">
-      <summary className="cursor-pointer font-semibold text-brand">Order a dish for multiple days</summary>
-      <p className="mt-1 text-muted">Choose a meal and set the quantity for each selected date.</p>
-      <div className="mt-4 flex flex-wrap items-end gap-3">
-        <div className="min-w-48 flex-1">
-          <span className="mb-1 block text-sm font-medium">Meal</span>
-          <Select label="Meal" value={current.item.id} onChange={(v) => { setItemId(v); setPicked([]); }}
-            options={items.map(({ item, dates: ds }) => ({ value: item.id, label: item.name, hint: `${item.sizes.length > 1 ? "from " : ""}${money(item.price_cents)} · ${ds.length} days` }))} />
+    <details className="group mt-4 rounded-2xl border border-line bg-paper open:pb-4">
+      <summary className="flex cursor-pointer list-none items-center gap-3 rounded-2xl bg-brand-soft p-4 text-brand-dark [&::-webkit-details-marker]:hidden">
+        <CalendarDays aria-hidden className="hidden shrink-0 sm:block" />
+        <span className="flex-1">
+          <span className="block font-semibold">Preorder for the week</span>
+          <span className="mt-1 block text-sm">Know your plans? Ordering for the whole week helps our family prepare fresh meals and deliver on time.</span>
+        </span>
+        <ChevronDown aria-hidden className="shrink-0 group-open:rotate-180" />
+      </summary>
+      <div className="px-4">
+        <p className="mt-4 text-sm text-muted">Choose one dish for multiple days. For different meals, add dishes from each date’s menu below.</p>
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          <div className="min-w-0 basis-full sm:flex-1">
+            <span className="mb-1 block text-sm font-medium">Meal</span>
+            <Select label="Meal" value={current.item.id} onChange={(v) => { setItemId(v); setPicked([]); }}
+              options={items.map(({ item, dates: ds }) => ({ value: item.id, label: item.name, hint: `${item.sizes.length > 1 ? "from " : ""}${money(item.price_cents)} · ${ds.length} days` }))} />
+          </div>
+          {size && <div><span className="mb-1 block text-sm font-medium">Size</span><SizePicker item={current.item} size={size} onChange={setBulkSize} /></div>}
+          <div>
+            <span className="mb-1 block text-sm font-medium">Per day</span>
+            <Stepper qty={qty} label="meals per day" onChange={(n) => setQ(Math.max(1, n))} />
+          </div>
         </div>
-        {size && <div><span className="mb-1 block text-sm font-medium">Size</span><SizePicker item={current.item} size={size} onChange={setBulkSize} /></div>}
-        <div>
-          <span className="mb-1 block text-sm font-medium">Per day</span>
-          <Stepper qty={qty} label="meals per day" onChange={(n) => setQ(Math.max(1, n))} />
+        <Portion item={current.item} size={size} />
+        <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Days">
+          {dates.map((d) => {
+            const p = dayParts(d);
+            const on = chosen.includes(d);
+            return (
+              <button key={d} type="button" aria-pressed={on} onClick={() => toggle(d)}
+                className={`min-h-11 rounded-lg border border-line px-3 text-sm font-semibold transition-colors ${on ? "bg-ink text-white" : "bg-white hover:bg-line"}`}>
+                {p.dow} {p.dom} {p.mon}
+              </button>
+            );
+          })}
         </div>
-      </div>
-      <Portion item={current.item} size={size} />
-      <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Days">
-        {dates.map((d) => {
-          const p = dayParts(d);
-          const on = chosen.includes(d);
-          return (
-            <button key={d} type="button" aria-pressed={on} onClick={() => toggle(d)}
-              className={`rounded-md px-4 py-2 text-sm font-semibold transition-colors ${on ? "bg-ink text-white" : "bg-white hover:bg-line"}`}>
-              {p.dow} {p.dom}
-            </button>
-          );
-        })}
-      </div>
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="ghost" onClick={() => setPicked(dates)}>All days</Button>
-        <Button size="sm" variant="ghost" onClick={() => setPicked(weekdays)}>Weekdays</Button>
-        <Button size="sm" variant="ghost" onClick={() => setPicked([])}>Clear</Button>
-        <Button className="ml-auto" disabled={!chosen.length} onClick={() => { addBulk(cartKey(current.item.id, size), qty, chosen); setPicked([]); }}>
-          Add {chosen.length || ""} {chosen.length === 1 ? "day" : "days"} to cart
-        </Button>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="ghost" onClick={() => pickDates(dates)}>All days</Button>
+          <Button size="sm" variant="ghost" onClick={() => pickDates(weekdays)}>Weekdays</Button>
+          <Button size="sm" variant="ghost" onClick={() => setPicked([])}>Clear</Button>
+          <Button className="ml-auto" disabled={!chosen.length} onClick={() => { addBulk(cartKey(current.item.id, size), qty, chosen); setPicked([]); }}>
+            Add {chosen.length || ""} {chosen.length === 1 ? "day" : "days"} to cart
+          </Button>
+        </div>
       </div>
     </details>
   );
@@ -203,6 +213,7 @@ export default function Home() {
 
       {days && days.length > 0 && (
         <>
+          <BulkPanel days={days} />
           <div className="mt-6 mb-3 flex items-center justify-between">
             <h2 className="text-lg">Delivery date</h2>
             {strip.length > 3 && <div className="flex gap-2">
@@ -271,7 +282,6 @@ export default function Home() {
             )}
           </Tabs.Root>
 
-          <div className="mt-8"><BulkPanel days={days} /></div>
         </>
       )}
 
