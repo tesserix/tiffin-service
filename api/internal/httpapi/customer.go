@@ -328,7 +328,7 @@ func (s *Server) deliveryEstimate(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	a, err := s.Customers.Estimate(c.Request.Context(), in)
+	a, err := s.Customers.Estimate(c.Request.Context(), claims(c).Sub, in)
 	if err != nil {
 		s.fail(c, err)
 		return

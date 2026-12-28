@@ -36,6 +36,8 @@ type User struct {
 }
 
 type Address struct {
+	route routeStamp
+
 	NeedsCheck   bool    `json:"needs_check,omitempty"`
 	Line1        string  `json:"line1"`
 	Suburb       string  `json:"suburb"`
@@ -138,33 +140,42 @@ func (s *Service) Locate(ctx context.Context, in AddressInput) (billing.Point, e
 
 var auPostcode = regexp.MustCompile(`^[0-9]{4}$`)
 
-func (s *Service) Estimate(ctx context.Context, in AddressInput) (Address, error) {
-	pt, err := s.Locate(ctx, in)
-	if err != nil {
+func (s *Service) Estimate(ctx context.Context, userID string, in AddressInput) (Address, error) {
+	saved, err := s.Address(ctx, userID)
+	if err != nil && !errors.Is(err, ErrNotFound) {
 		return Address{}, err
+	}
+	pt := billing.Point{Lat: saved.Lat, Lng: saved.Lng}
+	if err != nil || saved.NeedsCheck || saved.Line1 != strings.TrimSpace(in.Line1) ||
+		saved.Suburb != strings.TrimSpace(in.Suburb) || saved.Postcode != strings.TrimSpace(in.Postcode) {
+		pt, err = s.Locate(ctx, in)
+		if err != nil {
+			return Address{}, err
+		}
 	}
 	cfg, err := s.settings.Get(ctx)
 	if err != nil {
 		return Address{}, err
 	}
-	km, err := s.geo.DriveKm(ctx, cfg.Kitchen, pt)
+	km, route, err := savedRoute(ctx, s.pool, s.geo, userID, cfg.Kitchen, pt)
 	if err != nil {
 		return Address{}, err
 	}
-	return Address{Line1: strings.TrimSpace(in.Line1), Suburb: strings.TrimSpace(in.Suburb), Postcode: strings.TrimSpace(in.Postcode),
+	return Address{route: route, Line1: strings.TrimSpace(in.Line1), Suburb: strings.TrimSpace(in.Suburb), Postcode: strings.TrimSpace(in.Postcode),
 		Instructions: strings.TrimSpace(in.Instructions), Lat: pt.Lat, Lng: pt.Lng, DistanceKm: km, Fee: billing.DeliveryFee(cfg.DeliveryBands(), km)}, nil
 }
 
 func (s *Service) SetAddress(ctx context.Context, userID string, in AddressInput) (Address, error) {
-	a, err := s.Estimate(ctx, in)
+	a, err := s.Estimate(ctx, userID, in)
 	if err != nil {
 		return Address{}, err
 	}
-	_, err = s.pool.Exec(ctx, `insert into addresses (user_id, line1, suburb, postcode, lat, lng, distance_km, instructions)
-		values ($1,$2,$3,$4,$5,$6,$7,$8)
+	_, err = s.pool.Exec(ctx, `insert into addresses (user_id, line1, suburb, postcode, lat, lng, distance_km, instructions, route_points, route_checked_at)
+		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 		on conflict (user_id) do update set line1=excluded.line1, suburb=excluded.suburb, postcode=excluded.postcode,
-		lat=excluded.lat, lng=excluded.lng, distance_km=excluded.distance_km, instructions=excluded.instructions`,
-		userID, a.Line1, a.Suburb, a.Postcode, a.Lat, a.Lng, a.DistanceKm, a.Instructions)
+		lat=excluded.lat, lng=excluded.lng, distance_km=excluded.distance_km, instructions=excluded.instructions,
+		route_points=excluded.route_points, route_checked_at=excluded.route_checked_at`,
+		userID, a.Line1, a.Suburb, a.Postcode, a.Lat, a.Lng, a.DistanceKm, a.Instructions, a.route.points, a.route.checked)
 	if err != nil {
 		return Address{}, fmt.Errorf("save address: %w", err)
 	}

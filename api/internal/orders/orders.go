@@ -129,12 +129,8 @@ type CancelResult struct {
 	RefundCents int `json:"refund_cents"`
 }
 
-type Router interface {
-	DriveKm(context.Context, billing.Point, billing.Point) (float64, error)
-}
-
 type Service struct {
-	Router        Router
+	Router        customers.Router
 	pool          *pgxpool.Pool
 	settings      *settings.Store
 	av            *availability.Service
@@ -362,7 +358,7 @@ func (s *Service) routedProfile(ctx context.Context, userID string, kitchen bill
 	if customers.LegacyPoint(point) {
 		return profile{}, customers.ErrVerifyAddress
 	}
-	p.distanceKm, err = s.Router.DriveKm(ctx, kitchen, point)
+	p.distanceKm, err = customers.DeliveryDistance(ctx, s.pool, s.Router, userID, kitchen, point)
 	return p, err
 }
 

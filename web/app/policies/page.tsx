@@ -16,7 +16,7 @@ export default function Policies() {
       </section>
       <section className="space-y-3">
         <h2 className="text-xl font-semibold">How we use your information</h2>
-        <p>We use your sign-in details, contact information, delivery address, orders, messages and payment records to manage your account, prepare meals, deliver, confirm payment and resolve issues. Please leave sensitive medical information out of messages and delivery instructions.</p>
+        <p>We use your sign-in details, contact information, delivery address, orders, messages and payment records to manage your account, prepare meals, deliver, confirm payment and resolve issues. We save your address and coordinates for repeat orders and reuse the driving distance for up to seven days while both locations stay the same. Please leave sensitive medical information out of messages and delivery instructions.</p>
         <p>Authorised team members access details for their roles. We use Google for sign-in and AWS services for hosting, address lookup, routing and notifications. These services may process information outside Australia.</p>
         <p>Reviews are private unless you choose to publish them. Public reviews use a guest alias. Leave personal details out of public comments. Joining our WhatsApp group is optional and may reveal your profile or phone number to other members.</p>
         <p>We use cookies to keep you signed in and browser storage for your cart, preferences and checkout retries. Sign out on shared devices. We keep order and payment records for fulfilment, support and legal record-keeping.</p>
