@@ -41,7 +41,11 @@ func setup(t *testing.T, postcodes ...string) *fx {
 		if _, err := c.SetAddress(ctx, u.ID, customers.AddressInput{Line1: "1 St", Suburb: "X", Postcode: pc}); err != nil {
 			t.Fatal(err)
 		}
-		ord, err := o.Create(ctx, u.ID, orders.CreateReq{PaymentMethod: "cod", Days: []orders.DayReq{{Date: "2026-12-22", Lines: []orders.LineReq{{ItemID: thali.ID, Qty: 1}}}}})
+		qty := 1
+		if pc == "3977" {
+			qty = 8
+		}
+		ord, err := o.Create(ctx, u.ID, orders.CreateReq{PaymentMethod: "cod", Days: []orders.DayReq{{Date: "2026-12-22", Lines: []orders.LineReq{{ItemID: thali.ID, Qty: qty}}}}})
 		if err != nil {
 			t.Fatal(err)
 		}

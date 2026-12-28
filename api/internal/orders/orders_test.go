@@ -102,13 +102,25 @@ func TestNearAddressPaysNoDeliveryFee(t *testing.T) {
 func TestQuoteMatchesCreatedTotal(t *testing.T) {
 	e := setup(t, "3064")
 	ctx := context.Background()
-	q, err := e.orders.Quote(ctx, e.userID, e.req("2026-12-21", "2026-12-22"))
+	req := e.req("2026-12-21", "2026-12-22")
+	req.Days[0].Lines[0].Qty = 7
+	if _, err := e.orders.Quote(ctx, e.userID, req); !errors.Is(err, orders.ErrInvalid) {
+		t.Fatal("combined weekly spend bypassed the delivery minimum")
+	}
+	if _, err := e.orders.Create(ctx, e.userID, req); !errors.Is(err, orders.ErrInvalid) {
+		t.Fatal("placed an undersized delivery")
+	}
+	req.Days[1].Lines[0].Qty = 7
+	q, err := e.orders.Quote(ctx, e.userID, req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	o, err := e.orders.Create(ctx, e.userID, e.req("2026-12-21", "2026-12-22"))
+	o, err := e.orders.Create(ctx, e.userID, req)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := e.orders.ModifyDay(ctx, e.userID, o.Days[0].ID, e.req("2026-12-21").Days[0].Lines); !errors.Is(err, orders.ErrInvalid) {
+		t.Fatal("edit bypassed the delivery minimum")
 	}
 	sum := 0
 	for _, d := range o.Days {
