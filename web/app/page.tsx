@@ -150,7 +150,10 @@ export default function Home() {
   }, [days]);
 
   const byDate = useMemo(() => new Map((days ?? []).map((d) => [d.date, d])), [days]);
-  const strip = useMemo(() => days?.map((day) => day.date) ?? [], [days]);
+  const today = config?.today;
+  const strip = useMemo(() => today
+    ? Array.from({ length: 14 }, (_, index) => addDays(today, index))
+    : [], [today]);
   const active = selected && byDate.has(selected) ? selected : (days?.find((d) => d.open) ?? days?.[0])?.date ?? null;
   const activeDay = active ? byDate.get(active) : undefined;
 
@@ -209,14 +212,12 @@ export default function Home() {
       {ready && !user && <p className="mt-4 text-sm text-muted">You can browse without an account. To order, you will sign in and share your delivery address.</p>}
       {error && <div className="mt-4"><ErrorNote message={error} /></div>}
       {!days && !error && <Loading label="Loading the menu" />}
-      {days && days.length === 0 && <Card className="mt-5">The menu for the coming days is being planned. Please check back soon.</Card>}
-
-      {days && days.length > 0 && (
+      {days && (
         <>
           <BulkPanel days={days} />
           <div className="mt-6 mb-3 flex items-center justify-between">
             <h2 className="text-lg">Delivery date</h2>
-            {strip.length > 3 && <div className="flex gap-2">
+            {strip.length > 3 && <div className="flex gap-2 md:hidden">
               {([-1, 1] as const).map((direction) => (
                 <button key={direction} aria-label={direction < 0 ? "Earlier dates" : "Later dates"}
                   className="grid size-10 place-items-center rounded-full border border-line bg-white hover:bg-brand-soft"
@@ -227,22 +228,25 @@ export default function Home() {
             </div>}
           </div>
           <Tabs.Root value={active ?? ""} onValueChange={(date) => { setSelected(date); setQuery(""); setCategory("All dishes"); }}>
-            <Tabs.List ref={dates} aria-label="Days" className="no-scrollbar flex gap-2 overflow-x-auto p-1">
-              {strip.map((date) => {
+            <Tabs.List ref={dates} aria-label="Delivery dates for the next 14 days" className="no-scrollbar flex gap-2 overflow-x-auto p-1 md:grid md:grid-cols-7">
+              {(today ? strip : days.map((day) => day.date)).map((date, index) => {
                 const d = byDate.get(date);
+                const closed = config?.schedule?.[new Date(date + "T00:00:00Z").getUTCDay()]?.open === false;
                 const count = Object.values(cart[date] ?? {}).reduce((a, b) => a + b, 0);
                 const { dow, dom, mon } = dayParts(date);
                 return (
                   <Tabs.Trigger key={date} value={date} disabled={!d}
-                    className="relative flex min-w-20 max-w-32 flex-1 flex-col items-center gap-1 rounded-2xl border border-line bg-white px-2 py-3 text-xs font-medium text-muted hover:border-brand disabled:opacity-50 data-[state=active]:border-brand data-[state=active]:bg-brand data-[state=active]:text-white">
-                    <span>{config && date === config.today ? "Today" : config && date === addDays(config.today, 1) ? "Tomorrow" : dow}</span>
+                    className="relative flex min-w-20 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl border border-line bg-white px-1 py-2 text-xs font-medium text-muted enabled:hover:border-brand disabled:bg-cream disabled:border-dashed data-[state=active]:border-brand data-[state=active]:bg-brand data-[state=active]:text-white">
+                    <span>{today && index === 0 ? "Today" : today && index === 1 ? "Tomorrow" : dow}</span>
                     <strong className="text-sm">{dom} {mon}</strong>
+                    {!d && <span>{closed ? "Closed" : "Pending"}</span>}
                     {d && !d.open && <span>{d.reason === "sold_out" ? "Sold out" : "Closed"}</span>}
                     {count > 0 && <span className="absolute top-0 right-0 rounded-full bg-amber-200 px-1.5 text-xs text-ink">{count}</span>}
                   </Tabs.Trigger>
                 );
               })}
             </Tabs.List>
+            {days.length === 0 && <Card className="mt-5">The menu for the coming days is being planned. Please check back soon.</Card>}
             {activeDay && (
               <Tabs.Content value={activeDay.date} className="mt-6">
                 <div className="mb-5 flex flex-wrap items-center justify-between gap-3">

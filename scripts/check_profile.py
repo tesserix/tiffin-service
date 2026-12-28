@@ -194,7 +194,11 @@ def check(browser, staff, width, picture):
             expect(page.get_by_text("Photo credits:", exact=False)).to_have_count(0)
             expect(page.get_by_role("article").filter(has_text="Dal").locator("img")).to_have_attribute("src", "/dishes/chapati.webp")
             assert len(list(Path("out/dishes").glob("*.webp"))) == 40
-            expect(page.get_by_role("tab")).to_have_count(2)
+            dates = page.get_by_role("tab")
+            expect(dates).to_have_count(14)
+            expect(dates.first).to_contain_text("29 Dec")
+            expect(dates.last).to_contain_text("11 Jan")
+            expect(dates.last).to_be_disabled()
             page.get_by_role("button", name="Thalis", exact=True).click()
             expect(page.get_by_role("article")).to_have_count(1)
             expect(page.get_by_role("article")).to_contain_text("Chicken Curry Thali")
