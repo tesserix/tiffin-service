@@ -120,7 +120,7 @@ def check(browser, staff, width, picture):
                     dict(size="small", price_cents=700, portion="2 chicken pieces", components=[]),
                     dict(size="large", price_cents=900, portion="5 chicken pieces", components=[])])
                 delivery = dict(delivery_start="18:00", delivery_end="19:00", cutoff_at="2026-12-28T22:00:00Z")
-                return route.fulfill(json=dict(days=[
+                return route.fulfill(json=dict(community=dict(customers=1234, orders=11), days=[
                     dict(date="2026-12-29", open=True, items=dishes, **delivery),
                     dict(date="2026-12-30", open=False, reason="closed_day", items=[], **delivery),
                 ]))
@@ -194,6 +194,9 @@ def check(browser, staff, width, picture):
                 expect(page.get_by_label("Street address", exact=False)).to_have_value("1 Test Street")
                 page.goto("http://localhost:4173/")
                 expect(page.get_by_role("link", name="Richmond 3121")).to_be_visible()
+            community = page.get_by_role("region", name="Our community")
+            expect(community).to_contain_text("1,234 customers")
+            expect(community).to_contain_text("11 orders placed")
             search = page.get_by_role("searchbox", name="Search dishes")
             expect(page.get_by_role("article").first).to_contain_text("Fresh")
             expect(page.get_by_text("Photo credits:", exact=False)).to_have_count(0)

@@ -19,6 +19,9 @@ INSERT INTO chat_messages(thread_id,sender_id,sender_role,body,client_msg_id)
 SET LOCAL ROLE mothersden_app;
 DO $$
 BEGIN
+  IF NOT EXISTS (SELECT FROM public_community WHERE customers=2 AND orders IS NULL) THEN
+    RAISE EXCEPTION 'Public aggregate must exclude staff and suppress small order totals';
+  END IF;
   IF EXISTS (SELECT FROM users) OR EXISTS (SELECT FROM day_collections)
     OR EXISTS (SELECT FROM orders) OR EXISTS (SELECT FROM admin_emails)
     OR EXISTS (SELECT FROM chat_messages) THEN
