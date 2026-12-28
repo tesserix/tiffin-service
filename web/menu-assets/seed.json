@@ -1,0 +1,38 @@
+{
+  "sets": [
+    {"name":"Paneer Lababdar","image":"lababdar","source":"Aloo Gobi"},
+    {"name":"Rajma","image":"rajma","source":"Aloo Gobi"},
+    {"name":"Cholle Ki Sabji","image":"cholle","source":"Aloo Gobi"},
+    {"name":"Mix Veg Curry","image":"mixveg","source":"Aloo Gobi"},
+    {"name":"Mushroom Curry","image":"mushroom","source":"Aloo Dum"},
+    {"name":"Paneer Bhurji","image":"bhurji","source":"Aloo Gobi"}
+  ],
+  "legacyPrefix": "md27-",
+  "plates": {
+    "Aloo Gobi Thali":"gobi-plate", "Aloo Dum Thali":"dum-plate",
+    "Chicken Curry Thali":"chicken-plate", "Chicken Curry Mixed Thali":"chicken-mixed",
+    "Chicken Kasha Thali":"kasha-plate", "Chicken Kasha Mixed Thali":"kasha-mixed",
+    "Chicken Masala Thali":"masala-plate", "Chicken Masala Mixed Thali":"masala-mixed",
+    "Special Goat Curry Thali":"goat-plate", "Special Goat Curry Mixed Thali":"goat-mixed",
+    "Egg Masala Thali":"egg-plate", "Egg Masala Mixed Thali":"egg-mixed",
+    "Egg Curry Thali":"eggcurry-plate", "Egg Curry Mixed Thali":"eggcurry-mixed",
+    "Kadai Paneer Thali":"kadai-plate", "Matar Paneer Thali":"matar-plate", "Palak Paneer Thali":"palak-plate",
+    "Mix Veg Curry Thali":"mixveg-plate", "Paneer Bhurji Thali":"bhurji-plate", "Mushroom Curry Thali":"mushroom-plate"
+  },
+  "covers":["biryani","dal","egg","eggcurry","goat","jamun","kasha","masala","pickle","raita","rice","canb3","chicken","gobi","dum","chapati"],
+  "sheets": {
+    "beans":["rajma","rajma-plate","cholle","cholle-plate"],
+    "lababdar":["lababdar","lababdar-plate"],
+    "vegPlates":["gobi-plate","mixveg-plate","bhurji-plate","mushroom-plate"],
+    "chickenPlates":["chicken-plate","chicken-mixed","kasha-plate","kasha-mixed"],
+    "eggPlates":["egg-plate","egg-mixed","eggcurry-plate","eggcurry-mixed"],
+    "specialPlates":["goat-plate","goat-mixed","masala-plate","masala-mixed"],
+    "paneerPlates":["dum-plate","kadai-plate","matar-plate","palak-plate"],
+    "vegetables":["aloogobi","mixveg","bhurji","mushroom"],
+    "mains":["biryani","dal","egg","eggcurry"],
+    "curries":["goat","jamun","kasha","masala"],
+    "sides":["pickle","raita","rice","canb3"],
+    "classics":["chicken","gobi","dum"],
+    "phulka":["chapati"]
+  }
+}

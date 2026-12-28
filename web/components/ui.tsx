@@ -2,7 +2,6 @@
 import { useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { cn as cx } from "@/lib/utils";
 import { Dialog, DialogContent, DialogTitle } from "./shadcn/dialog";
-import { dishImage } from "@/lib/dishes";
 import { LoaderCircle } from "lucide-react";
 
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "ghost" | "danger" | "soft"; size?: "sm" | "md" };
@@ -106,7 +105,7 @@ export const Loading = ({ label = "Loading" }: { label?: string }) => (
 export function Photo({ itemKey, name, className }: { itemKey: string; name: string; kind?: string; className?: string }) {
   if (itemKey) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={dishImage(itemKey, name)} alt={name} loading="lazy" className={cx("object-cover", className, name.endsWith(" Thali") && "object-contain bg-[#39261e]")} />;
+    return <img src={`/media/${itemKey}`} alt={name} loading="lazy" className={cx("object-cover", className, name.endsWith(" Thali") && "object-contain bg-[#39261e]")} />;
   }
   return (
     <div aria-hidden className={cx("flex items-center justify-center bg-cream text-line", className)}>
