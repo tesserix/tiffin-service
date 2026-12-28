@@ -406,7 +406,17 @@ func TestRoadFeeQuotedPerDayAndCheckedBeforePlacement(t *testing.T) {
 		t.Fatal("expected free delivery at 5 km")
 	}
 	req.ExpectedDelivery = &q.Days[0].DeliveryFeeCents
+	expire := func() {
+		t.Helper()
+		if _, err := e.pool.Exec(ctx, "update addresses set route_checked_at=now()-interval '8 days' where user_id=$1", e.userID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	r.km = 5.001
+	if cached, err := e.orders.Quote(ctx, e.userID, req); err != nil || cached.TotalCents != 7400 {
+		t.Fatal("repeat quote did not use stored driving distance")
+	}
+	expire()
 	if _, err := e.orders.Create(ctx, e.userID, req); !errors.Is(err, orders.ErrDeliveryChanged) {
 		t.Fatal("changed delivery charge accepted without review")
 	}
@@ -419,10 +429,12 @@ func TestRoadFeeQuotedPerDayAndCheckedBeforePlacement(t *testing.T) {
 	if err != nil || len(o.Days) != 2 || o.Days[0].DeliveryFeeCents != 350 || o.Days[1].DeliveryFeeCents != 350 {
 		t.Fatal("placed fees differ from quote")
 	}
+	expire()
 	r.km = 15
 	if _, err := e.orders.Quote(ctx, e.userID, req); err != nil {
 		t.Fatal("minimum applied at exactly 15 km")
 	}
+	expire()
 	r.km = 15.001
 	if _, err := e.orders.Quote(ctx, e.userID, req); !errors.Is(err, orders.ErrInvalid) {
 		t.Fatal("minimum must use the driving route")

@@ -128,3 +128,66 @@ func TestSaveUsesDrivingDistanceBeyondDemoPostcodes(t *testing.T) {
 		t.Fatal("road distance did not persist")
 	}
 }
+
+type countingLocation struct {
+	routedAddress
+	lookups, drives int
+}
+
+func (c *countingLocation) Locate(ctx context.Context, line, suburb, postcode string) (billing.Point, error) {
+	c.lookups++
+	return c.routedAddress.Locate(ctx, line, suburb, postcode)
+}
+
+func (c *countingLocation) DriveKm(ctx context.Context, from, to billing.Point) (float64, error) {
+	c.drives++
+	return c.routedAddress.DriveKm(ctx, from, to)
+}
+
+func TestSavedLocationReuse(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	store := settings.NewStore(pool)
+	geo := &countingLocation{}
+	svc := customers.NewService(pool, store, geo)
+	user, err := svc.Upsert(ctx, "repeat@example.test", "Fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := customers.AddressInput{Line1: "1 Test Road", Suburb: "Box Hill", Postcode: "3128"}
+	if _, err := svc.SetAddress(ctx, user.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	geo = &countingLocation{}
+	svc = customers.NewService(pool, store, geo)
+	in.Instructions = "Door"
+	if _, err := svc.SetAddress(ctx, user.ID, in); err != nil || geo.lookups != 0 || geo.drives != 0 {
+		t.Fatal("repeated lookup after restarting or editing instructions", err)
+	}
+	cfg := settings.Default()
+	cfg.Bands[2].Cents = 750
+	if err := store.Put(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := svc.Estimate(ctx, user.ID, in); err != nil || a.Fee != 750 || geo.drives != 0 {
+		t.Fatal("cached price instead of route", err)
+	}
+	cfg.Kitchen.Lat += 0.01
+	if err := store.Put(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Estimate(ctx, user.ID, in); err != nil || geo.drives != 1 || geo.lookups != 0 {
+		t.Fatal("kitchen move did not refresh the route", err)
+	}
+	other, err := svc.Upsert(ctx, "another@example.test", "Other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Estimate(ctx, other.ID, in); err != nil || geo.lookups != 1 {
+		t.Fatal("another customer inherited the saved address", err)
+	}
+	in.Line1 = "2 Test Road"
+	if _, err := svc.SetAddress(ctx, user.ID, in); err != nil || geo.lookups != 2 {
+		t.Fatal("new street reused old location", err)
+	}
+}
