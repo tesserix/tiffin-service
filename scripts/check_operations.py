@@ -128,6 +128,7 @@ def exercise(browser, staff):
 
 def check_preorder(browser, width):
     page = browser.new_page(viewport={"width": width, "height": 844})
+    page.clock.set_fixed_time("2027-01-04T12:59:00Z")
     dish = dict(id="dal", name="Dal", kind="single", description="Yellow dal",
                 price_cents=300, sizes=[], photos=[])
     dates = ["2027-01-04", "2027-01-05", "2027-01-09"]
@@ -135,12 +136,15 @@ def check_preorder(browser, width):
                  cutoff_at=d+"T09:00:00+11:00", delivery_start="19:30",
                  delivery_end="21:30", items=[dish]) for i, d in enumerate(dates)]
 
+    today = dates[0]
+
     def respond(route):
         path = urlsplit(route.request.url).path
         if path.endswith("/menu"):
-            return route.fulfill(json=dict(days=days))
+            return route.fulfill(json=dict(days=[d for d in days if d["date"] >= today]))
         if path.endswith("/config"):
-            return route.fulfill(json=dict(today=dates[0], timezone="Australia/Melbourne",
+            return route.fulfill(json=dict(today=today, timezone="Australia/Melbourne",
+                                           schedule=[dict(open=i != 0) for i in range(7)],
                                            delivery_bands=[], free_lead_minutes=0))
         if "/api/" in path:
             return route.fulfill(status=401)
@@ -158,6 +162,24 @@ def check_preorder(browser, width):
     panel.get_by_role("button", name="All days").click()
     panel.get_by_role("button", name="Add 2 days to cart").click()
     expect(page.get_by_role("link", name="Sign in to order")).to_contain_text("$6.00")
+    tabs = page.get_by_role("tab")
+    expect(tabs).to_have_count(14)
+    expect(tabs.last).to_contain_text("17 Jan")
+    expect(tabs.last).to_contain_text("Closed")
+    expect(tabs.nth(2)).to_contain_text("Pending")
+    expect(tabs.nth(2)).to_be_disabled()
+    today = dates[1]
+    page.clock.set_fixed_time("2027-01-04T13:01:00Z")
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(tabs.first).to_contain_text("5 Jan")
+    expect(tabs.last).to_contain_text("18 Jan")
+    expect(tabs).to_have_count(14)
+    expect(page.get_by_role("tab", name="Sat 9 Jan")).to_have_attribute("aria-selected", "true")
+    days.clear()
+    page.reload()
+    expect(page.get_by_text("The menu for the coming days", exact=False)).to_be_visible()
+    expect(tabs).to_have_count(14)
+    expect(page.get_by_role("tab", disabled=False)).to_have_count(0)
     page.close()
 
 

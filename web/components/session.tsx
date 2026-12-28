@@ -69,10 +69,36 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (event.key === null || event.key === "tiffin.token" || event.key === "tiffin.logout") window.location.reload();
     };
     window.addEventListener("storage", syncSession);
-    api<PublicConfig>("/config").then(setConfig).catch(() => undefined);
+    // Recheck the kitchen date across midnight, including tabs waking from sleep.
+    const controller = new AbortController();
+    let latest: PublicConfig | undefined;
+    let pending = false;
+    async function syncConfig() {
+      if (pending || document.hidden) return;
+      if (latest && new Date().toLocaleDateString("sv-SE", { timeZone: latest.timezone }) === latest.today) return;
+      pending = true;
+      try {
+        latest = await api<PublicConfig>("/config", { signal: controller.signal });
+        if (!controller.signal.aborted) setConfig(latest);
+      } catch {
+        // Keep the last server date until the next refresh succeeds.
+      } finally {
+        pending = false;
+      }
+    }
+    void syncConfig();
+    const timer = window.setInterval(syncConfig, 30000);
+    window.addEventListener("focus", syncConfig);
+    document.addEventListener("visibilitychange", syncConfig);
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh();
-    return () => window.removeEventListener("storage", syncSession);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", syncConfig);
+      document.removeEventListener("visibilitychange", syncConfig);
+      window.removeEventListener("storage", syncSession);
+    };
   }, [refresh]);
 
   const login = useCallback(async (email: string, name: string, referralCode?: string) => {
