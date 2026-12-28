@@ -104,6 +104,7 @@ jobs:
           psql -X -d mothersden -f ../deploy/021.sql
           psql -X -d mothersden -f ../deploy/022.sql
           psql -X -d postgres -f ../deploy/check-isolation.sql
+          psql -X -d mothersden -f ../deploy/check-boundaries.sql
           psql -X -d mothersden -v ON_ERROR_STOP=1 -c "ALTER ROLE mothersden_app LOGIN PASSWORD 'fixture'"
       - name: Check identity isolation across reused connections
         env:
@@ -207,6 +208,8 @@ jobs:
           pool = Integer(File.read("api/cmd/api/main.go")[/pool_max_conns=(\d+)/, 1])
           abort "Unsafe database budget" unless limit == 16 && limit * pool <= 32
           routes = resources.dig("Distribution", "Properties", "DistributionConfig", "CacheBehaviors")
+          default = resources.dig("Distribution", "Properties", "DistributionConfig", "DefaultCacheBehavior")
+          abort "Missing browser protections" unless (routes + [default]).all? { |r| r["ResponseHeadersPolicyId"] == "BrowserPrivacy" }
           cached = routes.select { |r| r["CachePolicyId"] == "PublicCatalogueCache" }
           abort "Unexpected public API paths" unless cached.map { |r| r["PathPattern"] }.sort == %w[/api/v1/config /api/v1/menu /api/v1/rewards]
           api = routes.find { |r| r["PathPattern"] == "/api/*" }

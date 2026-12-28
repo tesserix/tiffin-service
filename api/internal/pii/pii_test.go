@@ -72,3 +72,15 @@ func TestLogHandlerRedactsValuesErrorsAndSensitiveKeys(t *testing.T) {
 		t.Fatalf("harmless attributes were dropped:\n%s", out)
 	}
 }
+
+func TestLogHandlerRejectsUntrustedFields(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(pii.NewHandler(slog.NewJSONHandler(&buf, nil)))
+	logger.With("sessionCookie", "private-fixture").Error("private-fixture",
+		"payload", map[string]string{"notes": "private-fixture"},
+		"err", errors.New("private-fixture"),
+		slog.Group("request", "cancel_reason", "private-fixture", "path", "/api/v1/orders?token=private-fixture"))
+	if strings.Contains(buf.String(), "private-fixture") {
+		t.Fatal("untrusted data reached log sink")
+	}
+}
