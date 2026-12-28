@@ -253,16 +253,14 @@ def check(browser, staff, width, picture):
                 expect(page.get_by_role("link", name="Cart, 2 meals", exact=True)).to_be_visible()
                 expect(page.get_by_text("5 chicken pieces per serving")).to_be_visible()
                 page.get_by_label("Spice level").select_option("medium")
-                page.get_by_label("Allergies or dietary requirements", exact=False).fill("Peanut allergy")
-                requests = page.get_by_label("Special requests")
-                requests.fill("x" * 500)
+                expect(page.get_by_label("Allergies or dietary requirements", exact=False)).to_have_count(0)
+                expect(page.get_by_label("Special requests")).to_have_count(0)
+                expect(page.get_by_text("may contain gluten", exact=False)).to_be_visible()
                 place = page.get_by_role("button", name="Place order", exact=False)
-                expect(place).to_be_disabled()
-                requests.fill("No onion")
                 place.click()
                 page.wait_for_url("**/orders?placed=abc12345", timeout=5000)
                 assert len(submitted) == 1 and submitted[0]["spice_level"] == "medium"
-                assert submitted[0]["dietary"] == "Peanut allergy" and submitted[0]["kitchen_notes"] == "No onion"
+                assert "dietary" not in submitted[0] and "kitchen_notes" not in submitted[0]
             page.goto("http://localhost:4173/orders?placed=unknown")
             expect(page.get_by_text("Order #ABC12345 · Placed", exact=False)).to_be_visible()
             expect(page.get_by_text("Order received", exact=True)).to_have_count(0)
