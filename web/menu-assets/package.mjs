@@ -5,6 +5,8 @@ const require = createRequire(import.meta.url);
 const sharp = require(require.resolve("sharp", { paths: [require.resolve("next/package.json")] }));
 
 const sheets = {
+  beans: ["rajma", "rajma-plate", "cholle", "cholle-plate"],
+  lababdar: ["lababdar", "lababdar-plate"],
   vegPlates: ["gobi-plate", "mixveg-plate", "bhurji-plate", "mushroom-plate"],
   chickenPlates: ["chicken-plate", "chicken-mixed", "kasha-plate", "kasha-mixed"],
   eggPlates: ["egg-plate", "egg-mixed", "eggcurry-plate", "eggcurry-mixed"],
@@ -25,10 +27,12 @@ async function pack() {
   for (const [sheet, names] of Object.entries(sheets)) {
     const image = sharp(`menu-assets/${sheet}.png`);
     const { width, height } = await image.metadata();
+    const tileHeight = Math.floor(height / Math.ceil(names.length / 2));
+    const tileWidth = Math.floor(width / 2);
     for (const [i, name] of names.entries()) {
       await image.clone().extract({
-        left: i % 2 * width / 2 + 5, top: Math.floor(i / 2) * height / 2 + 5,
-        width: width / 2 - 10, height: height / 2 - 10,
+        left: i % 2 * tileWidth + 5, top: Math.floor(i / 2) * tileHeight + 5,
+        width: tileWidth - 10, height: tileHeight - 10,
       }).webp({ quality: 84 }).toFile(`public/dishes/${name}.webp`);
     }
   }

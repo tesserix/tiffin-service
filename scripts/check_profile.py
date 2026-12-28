@@ -193,7 +193,7 @@ def check(browser, staff, width, picture):
             expect(page.get_by_role("article").first).to_contain_text("Fresh")
             expect(page.get_by_text("Photo credits:", exact=False)).to_have_count(0)
             expect(page.get_by_role("article").filter(has_text="Dal").locator("img")).to_have_attribute("src", "/dishes/chapati.webp")
-            assert len(list(Path("out/dishes").glob("*.webp"))) == 40
+            assert len(list(Path("out/dishes").glob("*.webp"))) == 46
             dates = page.get_by_role("tab")
             expect(dates).to_have_count(14)
             expect(dates.first).to_contain_text("29 Dec")
@@ -321,6 +321,23 @@ def check(browser, staff, width, picture):
             assert len(catalogue) == 8
             assert all(i["active"] and i["photos"] for i in catalogue)
             assert sorted(i["price_cents"] for i in catalogue[4:]) == [400, 700, 900, 1200]
+            catalogue[0]["sizes"] = [dict(size="small", price_cents=1200, components=[
+                dict(item_id="main", name="Aloo Gobi · 200 ml", qty=1),
+                dict(item_id="bread", name="Chapati", qty=2)])]
+            catalogue[7]["sizes"] = catalogue[0]["sizes"]
+            for curry in ("Rajma", "Cholle Ki Sabji", "Paneer Lababdar"):
+                page.get_by_role("button", name="Create " + curry).click(timeout=5000)
+                expect(page.get_by_role("checkbox", name=curry + " Thali")).to_be_visible()
+                plate = next(i for i in catalogue if i["name"] == curry + " Thali")
+                main = next(i for i in catalogue if i["name"] == curry + " · 200 ml")
+                assert not main["active"]
+                assert plate["sizes"][0]["components"] == [
+                    dict(item_id=main["id"], qty=1), dict(item_id="bread", qty=2)]
+            repair = page.get_by_role("button", name="Fix thali portions for Mix Veg Curry")
+            repair.click()
+            expect(repair).to_have_count(0)
+            veg = next(i for i in catalogue if i["name"] == "Mix Veg Curry · 200 ml")
+            assert catalogue[7]["sizes"][0]["components"][0]["item_id"] == veg["id"]
             page.goto("http://localhost:4173/admin/items")
             page.get_by_role("button", name="Edit", exact=True).first.click()
             page.get_by_label("Name", exact=True).fill("Gobi lunch")
