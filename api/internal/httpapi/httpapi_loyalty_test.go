@@ -226,3 +226,40 @@ func TestReferralRequiresDeliveredFoodOverThirtyOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestPublicCommunityCounts(t *testing.T) {
+	a := newApp(t, true)
+	owner := a.login("samyak.rout@gmail.com")
+	id := a.menuDay(owner, "2026-12-22")
+	customer := a.readyCustomer("asha@example.com")
+	a.login("asha@example.com")
+
+	check := func(token string, wantOrders float64) {
+		t.Helper()
+		out := a.must("GET", "/api/v1/menu", token, nil, 200)
+		counts, ok := out["community"].(map[string]any)
+		if !ok || counts["customers"] != float64(1) {
+			t.Fatalf("expected one unique non-staff account, got %v", counts)
+		}
+		orders, shown := counts["orders"]
+		if shown != (wantOrders > 0) || (shown && orders != wantOrders) {
+			t.Fatalf("expected order count %v (zero means omitted), got %v", wantOrders, counts)
+		}
+	}
+	check("", 0)
+	order := map[string]any{"payment_method": "cod", "days": []any{
+		map[string]any{"date": "2026-12-22", "lines": []any{map[string]any{"item_id": id, "qty": 2}}},
+	}}
+	for range 10 {
+		a.must("POST", "/api/v1/orders", customer, order, 201)
+	}
+	check("", 0)
+	check(customer, 0)
+	a.must("POST", "/api/v1/orders", customer, order, 201)
+	check("", 11)
+	check(customer, 11)
+	cfg := a.must("GET", "/api/v1/admin/settings", owner, nil, 200)
+	cfg["hide_order_count"] = true
+	a.must("PUT", "/api/v1/admin/settings", owner, cfg, 200)
+	check("", 0)
+}

@@ -154,3 +154,18 @@ func (s *Service) Reviews(ctx context.Context) ([]ReviewRow, error) {
 	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[ReviewRow])
 	return out, err
 }
+
+// Community contains only totals suitable for the public menu.
+type Community struct {
+	Customers int64  `json:"customers"`
+	Orders    *int64 `json:"orders,omitempty"`
+}
+
+func (s *Service) Community(ctx context.Context, hideOrders bool) (Community, error) {
+	var totals Community
+	err := s.pool.QueryRow(ctx, "select customers, orders from public_community").Scan(&totals.Customers, &totals.Orders)
+	if hideOrders {
+		totals.Orders = nil
+	}
+	return totals, err
+}

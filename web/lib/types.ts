@@ -74,6 +74,7 @@ export type CustomerRow = {
 };
 export type ReviewRow = { chef_rating: number; customer_name: string; item_name: string; rating: number; comment: string; created_at: string };
 export type Settings = {
+  hide_order_count?: boolean;
   payid: string; payid_name: string;
   timezone: string; schedule: DayRule[]; max_meals_per_day: number; pause_orders: boolean;
   kitchen: { Lat: number; Lng: number }; modify_lead_minutes: number; free_lead_minutes: number;

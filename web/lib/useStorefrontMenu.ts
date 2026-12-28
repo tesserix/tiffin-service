@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 import type { MenuDay } from "./types";
 
+type MenuResponse = { days: MenuDay[]; community?: { customers: number; orders?: number } };
+
 export function useStorefrontMenu() {
-  const [days, setDays] = useState<MenuDay[] | null>(null);
+  const [menu, setMenu] = useState<MenuResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -12,9 +14,9 @@ export function useStorefrontMenu() {
       if (pending || document.hidden) return;
       pending = true;
       try {
-        const result = await api<{ days: MenuDay[] }>("/menu", { signal: controller.signal });
+        const result = await api<MenuResponse>("/menu", { signal: controller.signal });
         if (!controller.signal.aborted) {
-          setDays(result.days);
+          setMenu(result);
           setError(null);
         }
       } catch (e) {
@@ -34,5 +36,5 @@ export function useStorefrontMenu() {
       window.removeEventListener("focus", refresh);
     };
   }, []);
-  return { days, error };
+  return { days: menu?.days ?? null, community: menu?.community, error };
 }

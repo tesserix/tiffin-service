@@ -85,7 +85,13 @@ func (s *Server) customerMenu(c *gin.Context) {
 		out = append(out, openDay{Day: d, Status: status[d.Date], DeliveryStart: rule.DeliveryStart, DeliveryEnd: rule.DeliveryEnd})
 	}
 	c.Header("Cache-Control", "public, max-age=0, s-maxage=3")
-	c.JSON(http.StatusOK, gin.H{"days": out})
+	response := gin.H{"days": out}
+	if counts, err := s.Analytics.Community(ctx, cfg.HideOrderCount); err == nil {
+		response["community"] = counts
+	} else {
+		s.Log.Warn("community totals unavailable")
+	}
+	c.JSON(http.StatusOK, response)
 }
 
 func (s *Server) publicRewards(c *gin.Context) {

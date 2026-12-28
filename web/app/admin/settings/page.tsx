@@ -138,6 +138,15 @@ export default function SettingsPage() {
       <ErrorNote message={err ?? error} />
       {msg && <p role="status" className="rounded-md border border-[#bfe9d2] bg-leaf-soft px-4 py-2.5 text-leaf">{msg}</p>}
       <Card className="space-y-4">
+        <h2 className="text-lg font-semibold">Homepage community counts</h2>
+        <p className="text-sm text-muted">Visitors see the number of registered customers. The order total appears automatically from the 11th order. A weekly checkout counts once.</p>
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <input type="checkbox" className="size-4 accent-brand" checked={!!cfg.hide_order_count}
+            onChange={e => set({ hide_order_count: e.target.checked })} />
+          Keep the order total hidden even after 10 orders
+        </label>
+      </Card>
+      <Card className="space-y-4">
         <h2 className="text-lg font-semibold">PayID on delivery</h2>
         <p className="text-sm text-muted">Customers see these details after ordering. PayID is the default when configured. Clear both fields to offer cash only. Changes apply to new orders.</p>
         <div className="grid gap-3 md:grid-cols-2">

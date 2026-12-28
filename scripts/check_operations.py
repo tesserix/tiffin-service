@@ -144,7 +144,7 @@ def check_preorder(browser, width):
     def respond(route):
         path = urlsplit(route.request.url).path
         if path.endswith("/menu"):
-            return route.fulfill(json=dict(days=[d for d in days if d["date"] >= today]))
+            return route.fulfill(json=dict(community=dict(customers=1), days=[d for d in days if d["date"] >= today]))
         if path.endswith("/config"):
             return route.fulfill(json=dict(today=today, timezone="Australia/Melbourne",
                                            schedule=[dict(open=i != 0) for i in range(7)],
@@ -155,6 +155,8 @@ def check_preorder(browser, width):
 
     page.route("**/*", respond)
     page.goto("http://localhost:4173/")
+    community = page.get_by_role("region", name="Our community")
+    expect(community).to_have_text("1 customer")
     summary = page.locator("summary").filter(has_text="Preorder for the week")
     expect(summary).to_be_in_viewport()
     assert summary.bounding_box()["y"] < page.get_by_role("heading", name="Delivery date").bounding_box()["y"]
