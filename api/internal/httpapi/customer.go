@@ -222,7 +222,21 @@ func (s *Server) modifyDay(c *gin.Context) {
 }
 
 func (s *Server) cancelDay(c *gin.Context) {
-	res, err := s.Orders.CancelDay(c.Request.Context(), claims(c).Sub, c.Param("id"))
+	var in struct {
+		Reason *string `json:"reason"`
+	}
+	if c.Request.ContentLength != 0 && !bind(c, &in) {
+		return
+	}
+	admin := c.GetBool(ctxAdmin)
+	reason := ""
+	if in.Reason != nil {
+		reason = *in.Reason
+	} else if !admin {
+		// Older mobile clients send an empty object.
+		reason = "Cancelled by customer"
+	}
+	res, err := s.Orders.CancelWithReason(c.Request.Context(), claims(c).Sub, c.Param("id"), reason, admin)
 	if err != nil {
 		s.fail(c, err)
 		return

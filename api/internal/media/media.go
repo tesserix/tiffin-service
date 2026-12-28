@@ -47,7 +47,7 @@ func NewS3(ctx context.Context, c Config) (*S3, error) {
 
 func (s *S3) Put(ctx context.Context, key, contentType string, body io.Reader) error {
 	input := &s3.PutObjectInput{Bucket: &s.bucket, Key: &key, Body: body, ContentType: &contentType}
-	if strings.HasPrefix(key, "orders/") {
+	if strings.HasPrefix(key, "orders/") || strings.HasPrefix(key, "private/") {
 		input.IfNoneMatch = aws.String("*")
 		input.CacheControl = aws.String("private, no-store")
 	}

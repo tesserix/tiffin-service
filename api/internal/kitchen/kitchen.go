@@ -45,6 +45,9 @@ type Event struct {
 }
 
 type Card struct {
+	CancelReason     string    `json:"cancel_reason,omitempty"`
+	CancelledBy      string    `json:"cancelled_by,omitempty"`
+	HasPayIDProof    bool      `json:"has_payid_proof,omitempty"`
 	OrderID          string    `json:"order_id"`
 	History          []Event   `json:"history"`
 	PaymentReference string    `json:"payment_reference"`
@@ -84,7 +87,7 @@ func (s *Service) Queue(ctx context.Context, day string) ([]Card, error) {
 	rows, err := s.pool.Query(ctx, `select d.id, d.day::text, d.deliver_at, d.status, u.name, d.phone, d.address_text,
 		d.instructions <> '', d.distance_km, o.payment_method, d.total_cents,
 		p.collect_cents,p.payment_reference,
-        d.cancel_fee_cents,o.dietary,o.id
+        d.cancel_fee_cents,o.dietary,o.id,d.cancel_reason,d.cancelled_by,d.payid_proof_key is not null
 		from order_days d join day_collections p on p.day_id=d.id join orders o on o.id = d.order_id join users u on u.id = o.user_id
 		where d.day = $1::date
 		order by array_position(array['placed','accepted','preparing','ready','out_for_delivery','delivered','cancelled'], d.status), d.created_at`, day)
@@ -95,7 +98,7 @@ func (s *Service) Queue(ctx context.Context, day string) ([]Card, error) {
 		var c Card
 		var phone, address string
 		err := r.Scan(&c.ID, &c.Date, &c.DeliverAt, &c.Status, &c.CustomerName, &phone, &address,
-			&c.HasNotes, &c.DistanceKm, &c.PaymentMethod, &c.TotalCents, &c.CollectCents, &c.PaymentReference, &c.CancelFeeCents, &c.Dietary, &c.OrderID)
+			&c.HasNotes, &c.DistanceKm, &c.PaymentMethod, &c.TotalCents, &c.CollectCents, &c.PaymentReference, &c.CancelFeeCents, &c.Dietary, &c.OrderID, &c.CancelReason, &c.CancelledBy, &c.HasPayIDProof)
 		c.CustomerName, c.PhoneMasked, c.Area = pii.ShortName(c.CustomerName), pii.MaskPhone(phone), areaOf(address)
 		return c, err
 	})

@@ -170,6 +170,7 @@ func New(d Deps) *gin.Engine {
 	me.GET("/orders/:id/invoice", s.invoice)
 	me.PUT("/order-days/:id", s.modifyDay)
 	me.POST("/order-days/:id/cancel", s.cancelDay)
+	me.POST("/order-days/:id/payid-proof", s.uploadProof)
 	me.POST("/order-days/:id/review", s.review)
 
 	ad := v1.Group("/admin", s.authn(), s.requireAdmin())
@@ -197,6 +198,8 @@ func New(d Deps) *gin.Engine {
 	cook.POST("/queue/:id/work", s.adminWork)
 	ad.GET("/inventory", s.adminStatement)
 	ad.POST("/inventory", s.adminEntry)
+	ad.POST("/queue/:id/cancel", s.cancelDay)
+	ad.GET("/queue/:id/payid-proof", s.viewProof)
 	ad.GET("/prep", s.adminPrep)
 	staff.POST("/queue/:id/status", s.adminAdvance)
 	staff.POST("/queue/:id/contact", s.adminDayContact)
@@ -344,7 +347,7 @@ func (s *Server) fail(c *gin.Context, err error) {
 		status, msg = http.StatusBadRequest, err.Error()
 	case errors.Is(err, loyalty.ErrInvalid), errors.Is(err, loyalty.ErrUnknownReward):
 		status, msg = http.StatusBadRequest, err.Error()
-	case errors.Is(err, menu.ErrRecipeConflict), errors.Is(err, menu.ErrComponent), errors.Is(err, menu.ErrPortionConflict), errors.Is(err, orders.ErrDeliveryChanged), errors.Is(err, customers.ErrVerifyAddress), errors.Is(err, orders.ErrRequestConflict), errors.Is(err, orders.ErrLocked), errors.Is(err, orders.ErrNotCancellable), errors.Is(err, billing.ErrTooLate),
+	case errors.Is(err, orders.ErrProofClosed), errors.Is(err, menu.ErrRecipeConflict), errors.Is(err, menu.ErrComponent), errors.Is(err, menu.ErrPortionConflict), errors.Is(err, orders.ErrDeliveryChanged), errors.Is(err, customers.ErrVerifyAddress), errors.Is(err, orders.ErrRequestConflict), errors.Is(err, orders.ErrLocked), errors.Is(err, orders.ErrNotCancellable), errors.Is(err, billing.ErrTooLate),
 		errors.Is(err, kitchen.ErrBadTransition), errors.Is(err, orders.ErrNotDelivered):
 		status, msg = http.StatusConflict, err.Error()
 	case errors.Is(err, orders.ErrInvalid), errors.Is(err, orders.ErrOutsideWindow), errors.Is(err, orders.ErrNotOnMenu),
