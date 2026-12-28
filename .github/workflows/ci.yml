@@ -102,6 +102,7 @@ jobs:
           psql -X -d mothersden -f ../deploy/019.sql
           psql -X -d mothersden -f ../deploy/020.sql
           psql -X -d mothersden -f ../deploy/021.sql
+          psql -X -d mothersden -f ../deploy/022.sql
           psql -X -d postgres -f ../deploy/check-isolation.sql
           psql -X -d mothersden -v ON_ERROR_STOP=1 -c "ALTER ROLE mothersden_app LOGIN PASSWORD 'fixture'"
       - name: Check identity isolation across reused connections

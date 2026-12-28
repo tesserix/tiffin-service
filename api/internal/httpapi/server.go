@@ -92,8 +92,18 @@ func New(d Deps) *gin.Engine {
 			if event.Job == "dispatch" && s.Publisher != nil {
 				ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 				defer cancel()
+				accepted, acceptErr := s.Kitchen.AcceptDue(ctx)
+				if acceptErr != nil {
+					s.Log.Error("automatic acceptance failed")
+				} else if accepted > 0 {
+					s.Log.Info("deliveries automatically accepted", "count", accepted)
+				}
 				if err := s.Publisher.Flush(ctx, 50); err != nil {
 					s.Log.Error("notification dispatch failed")
+					c.Status(500)
+					return
+				}
+				if acceptErr != nil {
 					c.Status(500)
 					return
 				}

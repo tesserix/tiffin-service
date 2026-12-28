@@ -24,7 +24,7 @@ export function Notifications({ children }: { children: ReactNode }) {
   const page = usePathname();
   const staff = page.startsWith("/admin");
   const chatting = page === "/chat" || page === "/admin/messages";
-  const enabled = user && (!staff || user.is_admin);
+  const enabled = user && (!staff || user.is_admin || user.is_chef);
   const path = (staff ? "/admin" : "") + "/notifications";
   const key = enabled ? user.id + path : "";
   const [result, setResult] = useState<{ key: string; feed: Feed }>();
@@ -127,7 +127,7 @@ export function NotificationBell({ staff = false }: { staff?: boolean }) {
                 ? "/admin/messages?thread=" + e.subject
                 : "/chat"
               : staff
-                ? "/admin/queue?date=" + e.subject
+                ? "/admin/queue?date=" + e.subject.slice(0, 10)
                 : "/orders";
             return (
               <li key={e.id}>
@@ -139,7 +139,7 @@ export function NotificationBell({ staff = false }: { staff?: boolean }) {
                   }}
                   className={`block rounded px-2 py-2 text-sm hover:bg-cream ${e.seen ? "text-muted" : "bg-brand-soft/50 font-semibold"}`}
                 >
-                  {labels[e.kind] ?? `Order ${e.kind.slice(6).replaceAll("_", " ")} · ${e.subject}`}
+                  {e.kind === "order.auto_accepted" ? `Order automatically accepted · ${e.subject}` : labels[e.kind] ?? `Order ${e.kind.slice(6).replaceAll("_", " ")} · ${e.subject}`}
                   <span className="block text-xs font-normal text-muted">
                     {new Date(e.at).toLocaleString("en-AU")}
                   </span>

@@ -286,3 +286,11 @@ func (s *Service) AssignedContact(ctx context.Context, adminID, dayID string, ow
 	}
 	return c, err
 }
+
+// AcceptDue runs on the minute timer. PostgreSQL serializes each transition
+// with manual acceptance and cancellation and emits the notifications.
+func (s *Service) AcceptDue(ctx context.Context) (int, error) {
+	var accepted int
+	err := s.pool.QueryRow(db.AcceptanceWorker(ctx), "select accept_due_deliveries()").Scan(&accepted)
+	return accepted, err
+}

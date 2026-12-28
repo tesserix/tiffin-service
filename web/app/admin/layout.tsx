@@ -99,7 +99,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
               {user.is_admin ? "Owner workspace" : user.is_chef ? "Kitchen workspace" : "Delivery workspace"}
             </span>
           </Link>
-          <div className="ml-auto">{user.is_admin && <NotificationBell staff />}</div>
+          <div className="ml-auto">{(user.is_admin || user.is_chef) && <NotificationBell staff />}</div>
           <AccountMenu user={user} staff />
         </div>
       </header>

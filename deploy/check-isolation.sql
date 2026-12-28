@@ -166,4 +166,39 @@ DO $$ BEGIN
  EXCEPTION WHEN insufficient_privilege THEN NULL;
  END;
 END $$;
+-- A request must not be able to trigger the scheduled transition.
+DO $$ BEGIN
+  PERFORM accept_due_deliveries();
+  RAISE EXCEPTION 'customer triggered acceptance';
+EXCEPTION WHEN insufficient_privilege THEN NULL;
+END $$;
+RESET ROLE;
+UPDATE order_days SET deliver_at=now()+interval '4 hours 1 minute',status='placed'
+ WHERE id='00000000-0000-0000-0000-000000000002';
+SET LOCAL ROLE mothersden_app;
+SET LOCAL md.scope='acceptance';
+DO $$ BEGIN
+  IF accept_due_deliveries()<>0 THEN RAISE EXCEPTION 'accepted too early'; END IF;
+END $$;
+RESET ROLE;
+UPDATE order_days SET deliver_at=now()+interval '4 hours'
+ WHERE id='00000000-0000-0000-0000-000000000002';
+SET LOCAL ROLE mothersden_app;
+DO $$ BEGIN
+  IF accept_due_deliveries()<>1 THEN RAISE EXCEPTION 'missed deadline'; END IF;
+  IF accept_due_deliveries()<>0 THEN RAISE EXCEPTION 'accepted twice'; END IF;
+END $$;
+SET LOCAL md.scope='vendor';
+DO $$ BEGIN
+  IF (SELECT count(*) FROM notifications WHERE staff AND kind='order.auto_accepted')<>1
+    THEN RAISE EXCEPTION 'chef feed missing or leaked'; END IF;
+  UPDATE notifications SET seen=true WHERE staff AND kind='order.auto_accepted';
+  IF NOT FOUND THEN RAISE EXCEPTION 'chef cannot mark as read'; END IF;
+END $$;
+RESET ROLE;
+DO $$ BEGIN
+  IF (SELECT count(DISTINCT recipient) FROM notifications WHERE staff AND kind='order.auto_accepted')<>2
+    OR (SELECT count(*) FROM order_days WHERE auto_accepted_at IS NOT NULL AND status='accepted')<>1
+    THEN RAISE EXCEPTION 'owner/chef notification or transition mismatch'; END IF;
+END $$;
 ROLLBACK;

@@ -115,3 +115,8 @@ func ArchiveWorker(ctx context.Context) context.Context {
 func DeliveryWorker(ctx context.Context) context.Context {
 	return context.WithValue(ctx, identityKey{}, identity{"", "", "delivery"})
 }
+
+// AcceptanceWorker enables only the scheduled transition of due deliveries.
+func AcceptanceWorker(ctx context.Context) context.Context {
+	return context.WithValue(ctx, identityKey{}, identity{"", "", "acceptance"})
+}
