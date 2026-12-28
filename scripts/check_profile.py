@@ -350,6 +350,23 @@ def check(browser, staff, width, picture):
             page.get_by_role("button", name="Add missing dishes").click()
             expect(page.get_by_text("Import complete. 0 sets added.", exact=True)).to_be_visible()
             assert repr(catalogue) == before
+            rajma = next(i for i in catalogue if i["name"] == "Rajma · 200 ml")
+            source = next(i for i in catalogue if i["name"] == "Rajma · 150 g")
+            source.update(photos=["edited.webp"], photo_key="edited.webp")
+            page.goto("http://localhost:4173/admin/items")
+            expect(page.get_by_role("heading", name=rajma["name"])).to_have_count(0)
+            page.get_by_role("button", name="Fill missing photos", exact=False).click()
+            expect(page.get_by_text("Empty galleries filled", exact=False)).to_be_visible()
+            assert rajma["photos"] == ["edited.webp"] and not rajma["active"]
+            assert plate["photos"] == ["custom.jpg"]
+            page.reload()
+            page.get_by_role("button", name="Hidden", exact=True).click()
+            expect(page.get_by_alt_text(rajma["name"], exact=True)).to_have_attribute("src", "/media/edited.webp")
+            page.get_by_role("button", name="Available", exact=True).click()
+            page.get_by_role("group", name=source["name"], exact=True).get_by_role("button", name="Photos (1)").click()
+            page.get_by_role("button", name="Sync portion photos").click()
+            expect(page.get_by_text("Portion photos saved.", exact=True)).to_be_visible()
+            assert all(i["photos"] == source["photos"] for i in catalogue if i["name"].startswith("Rajma · "))
             page.goto("http://localhost:4173/admin/items")
             page.get_by_role("button", name="Edit", exact=True).first.click()
             page.get_by_label("Name", exact=True).fill("Gobi lunch")
