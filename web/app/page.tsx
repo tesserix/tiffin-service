@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, Plus, Search, Truck, X } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, Plus, Search, ShoppingBag, Truck, Users, X } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { LogoMark } from "@/components/Logo";
 import { availableItem, dishDescription, portionFor } from "@/lib/dishes";
@@ -176,7 +176,7 @@ const closedText: Record<string, string> = {
 export default function Home() {
   const { config, user, ready } = useSession();
   const cart = useCart();
-  const { days, error } = useStorefrontMenu();
+  const { days, community, error } = useStorefrontMenu();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All dishes");
   const dates = useRef<HTMLDivElement>(null);
@@ -243,6 +243,20 @@ export default function Home() {
           {config?.delivery_bands?.[0]?.cents === 0 && <li className="flex items-center gap-2"><Truck size={17} />Free delivery within {config.delivery_bands[0].max_km} km</li>}
           {config && config.free_lead_minutes > 0 && <li className="flex items-center gap-2"><Clock3 size={17} />Free cancellation until {hoursLabel(config.free_lead_minutes)} before delivery</li>}
         </ul>
+        {community && (
+          <section aria-label="Our community" className="mt-4 flex flex-wrap gap-2 text-sm">
+            <span className="inline-flex items-center gap-2 rounded-full bg-white/70 px-3 py-1.5">
+              <Users size={16} aria-hidden />
+              <span><strong className="tabular-nums">{community.customers.toLocaleString("en-AU")}</strong> {community.customers === 1 ? "customer" : "customers"}</span>
+            </span>
+            {community.orders != null && (
+              <span className="inline-flex items-center gap-2 rounded-full bg-white/70 px-3 py-1.5">
+                <ShoppingBag size={16} aria-hidden />
+                <span><strong className="tabular-nums">{community.orders.toLocaleString("en-AU")}</strong> orders placed</span>
+              </span>
+            )}
+          </section>
+        )}
       </section>
 
       {config?.paused && <p role="status" className="mt-4 rounded-md border border-line bg-cream px-4 py-2.5 text-sm">{closedText.paused}</p>}

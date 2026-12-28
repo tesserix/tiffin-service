@@ -50,6 +50,7 @@ type Loyalty struct {
 }
 
 type Config struct {
+	HideOrderCount    bool          `json:"hide_order_count"`
 	PayID             string        `json:"payid"`
 	PayIDName         string        `json:"payid_name"`
 	Timezone          string        `json:"timezone"`
