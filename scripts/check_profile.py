@@ -114,7 +114,8 @@ def check(browser, staff, width, picture):
                     cancellation_tiers=[dict(lead_minutes=120, percent=50)]))
             if path == "/api/v1/menu":
                 dishes = [dict(id=name, name=name, kind="single", sizes=[], price_cents=700,
-                               description="Fresh · Photo credits: /media/md27-credits.txt", photo_key="md27-chapati-0-7d01819526.jpg") for name in ("Dal", "Rice")]
+                               description="Fresh · Photo credits: /media/md27-credits.txt", photo_key="md27-chapati-0-7d01819526.jpg",
+                               photos=["md27-chapati-0-7d01819526.jpg", "second.webp"]) for name in ("Dal", "Rice")]
                 dishes[1].update(id="chicken", name="Chicken Curry Thali", kind="thali", sizes=[
                     dict(size="small", price_cents=700, portion="2 chicken pieces", components=[]),
                     dict(size="large", price_cents=900, portion="5 chicken pieces", components=[])])
@@ -197,6 +198,16 @@ def check(browser, staff, width, picture):
             expect(page.get_by_role("article").first).to_contain_text("Fresh")
             expect(page.get_by_text("Photo credits:", exact=False)).to_have_count(0)
             expect(page.get_by_role("article").filter(has_text="Dal").locator("img")).to_have_attribute("src", "/media/md27-chapati-0-7d01819526.jpg")
+            opener = page.get_by_role("button", name="View Dal details", exact=True)
+            opener.click()
+            gallery = page.get_by_role("dialog", name="Dal")
+            expect(gallery).to_contain_text("Fresh")
+            expect(gallery).to_contain_text("$7.00")
+            gallery.get_by_role("button", name="Show photo 2").click()
+            expect(gallery.get_by_role("img", name="Dal", exact=True)).to_have_attribute("src", "/media/second.webp")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.keyboard.press("Escape")
+            expect(opener).to_be_focused()
             sheets = json.loads(Path("menu-assets/seed.json").read_text())["sheets"]
             assert {p.stem for p in Path("out/dishes").glob("*.webp")} == {
                 asset for assets in sheets.values() for asset in assets
