@@ -173,3 +173,35 @@ metadata when troubleshooting. For an uncertain SES response, a sending
 receipt blocks blind retries. Reconcile with SES before authorizing remediation.
 A sent receipt means SES accepted the email. It does not certify inbox delivery.
 Never redrive the entire queue to retry one event.
+
+## Customer and staff isolation (023)
+
+One database serves one kitchen. The customer and admin domains are two
+portals for that kitchen. There is no business identifier on orders, staff
+memberships, catalogue entries or storage objects. Keep independent businesses
+in separate deployments with separate roles, databases, keys and buckets.
+
+Apply deploy/023.sql after 022 with the database owner's connection and
+specific migration approval. It changes policies, functions and views in one
+transaction without rewriting orders. The runtime role must remain a
+non-owner without BYPASSRLS or schema creation privileges. The API is the
+trust boundary for the PostgreSQL session settings. Never distribute its
+database credentials to clients.
+
+| Tables | Boundary |
+| --- | --- |
+| users, addresses, orders, order_days, order_lines, order_rewards, invoices | Verified customer identity or owner. Fulfilment access depends on role, date and status. Invoices exclude fulfilment. |
+| reviews, review_replies | Private submissions by default. The public view includes opted-in, visible reviews with aliases and kitchen replies. |
+| points_ledger, referrals | Customer records, authorized operations and delivery credit. |
+| chat_threads, chat_messages, notifications | Own conversations and recipient feeds. The queue view returns only the caller's position and count. |
+| admin_emails, chef_emails, driver_emails, team_identities, role_changes | Membership checks and owner-managed roles. |
+| kitchen_events, item_recipes, portion_rules, inventory_entries, inventory_voids | Kitchen role policies. Recipe writes and inventory access require the owner. Portion edits also allow chefs. |
+| secrets, pii_access, order_exports, order_audit, delivery_outbox | Privileged actions and separate background processing scopes. |
+| items, item_components, item_images, item_sizes, menu_days, day_overrides, rewards, settings | Shared service reads and owner writes. Keep the public API projection explicit because raw settings contain private kitchen details. |
+| portion_catalogue, schema_migrations, portion_changes | No runtime writes. The first two are readable metadata. The audit table has no runtime grant. |
+
+Run check-isolation.sql and check-boundaries.sql only in disposable hosted CI.
+After rollout verify the migration record, runtime grants and RLS metadata.
+The expected count is 36 of 39 tables with RLS. All runtime-writable tables
+must have RLS. Invoice downloads return the authorized PDF directly. The API
+can archive it without read access to the archive bucket.
