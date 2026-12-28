@@ -126,8 +126,45 @@ def exercise(browser, staff):
     page.close()
 
 
+def check_preorder(browser, width):
+    page = browser.new_page(viewport={"width": width, "height": 844})
+    dish = dict(id="dal", name="Dal", kind="single", description="Yellow dal",
+                price_cents=300, sizes=[], photos=[])
+    dates = ["2027-01-04", "2027-01-05", "2027-01-09"]
+    days = [dict(date=d, open=i != 1, reason="cutoff" if i == 1 else None,
+                 cutoff_at=d+"T09:00:00+11:00", delivery_start="19:30",
+                 delivery_end="21:30", items=[dish]) for i, d in enumerate(dates)]
+
+    def respond(route):
+        path = urlsplit(route.request.url).path
+        if path.endswith("/menu"):
+            return route.fulfill(json=dict(days=days))
+        if path.endswith("/config"):
+            return route.fulfill(json=dict(today=dates[0], timezone="Australia/Melbourne",
+                                           delivery_bands=[], free_lead_minutes=0))
+        if "/api/" in path:
+            return route.fulfill(status=401)
+        return route.continue_()
+
+    page.route("**/*", respond)
+    page.goto("http://localhost:4173/")
+    summary = page.locator("summary").filter(has_text="Preorder for the week")
+    expect(summary).to_be_in_viewport()
+    assert summary.bounding_box()["y"] < page.get_by_role("heading", name="Delivery date").bounding_box()["y"]
+    summary.click()
+    panel = page.locator("details").filter(has=summary)
+    expect(panel.get_by_text("Tue 5 Jan", exact=True)).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    panel.get_by_role("button", name="All days").click()
+    panel.get_by_role("button", name="Add 2 days to cart").click()
+    expect(page.get_by_role("link", name="Sign in to order")).to_contain_text("$6.00")
+    page.close()
+
+
 with sync_playwright() as pw:
     chrome = pw.chromium.launch(channel="chrome")
+    for width in (390, 1280):
+        check_preorder(chrome, width)
     exercise(chrome, True)
     exercise(chrome, False)
     chrome.close()
