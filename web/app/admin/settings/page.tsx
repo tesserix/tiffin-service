@@ -147,7 +147,7 @@ export default function SettingsPage() {
         </label>
       </Card>
       <Card className="space-y-4">
-        <h2 className="text-lg font-semibold">PayID on delivery</h2>
+        <h2 className="text-lg font-semibold">PayID payments</h2>
         <p className="text-sm text-muted">Customers see these details after ordering. PayID is the default when configured. Clear both fields to offer cash only. Changes apply to new orders.</p>
         <div className="grid gap-3 md:grid-cols-2">
           <Field label="PayID" hint="Email, Australian mobile or 11-digit ABN"><input className={inputCls} value={cfg.payid} maxLength={254} onChange={e => set({ payid: e.target.value.trim() })} /></Field>

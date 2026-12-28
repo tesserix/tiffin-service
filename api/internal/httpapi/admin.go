@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -20,7 +21,7 @@ const maxPhotoBytes = 5 << 20
 var photoTypes = map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 
 func (s *Server) getPhoto(c *gin.Context) {
-	if s.Photos == nil {
+	if s.Photos == nil || strings.Contains(c.Param("key"), "/") {
 		c.Status(http.StatusNotFound)
 		return
 	}
@@ -193,6 +194,7 @@ func (s *Server) adminQueue(c *gin.Context) {
 	}
 	if !c.GetBool(ctxAdmin) {
 		for i := range cards {
+			cards[i].CancelReason, cards[i].HasPayIDProof = "", false
 			cards[i].PhoneMasked, cards[i].PaymentReference, cards[i].PaymentMethod = "", "", ""
 			cards[i].CollectCents, cards[i].CancelFeeCents, cards[i].TotalCents = 0, 0, 0
 		}

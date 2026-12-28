@@ -17,7 +17,7 @@ export type RewardLine = { reward_id: string; name: string; points_cost: number;
 export type OrderDay = {
   collect_cents: number; payment_reference: string;
   id: string; date: string; deliver_at: string; deliver_until: string; status: string; items_cents: number;
-  delivery_fee_cents: number; total_cents: number; cancel_fee_cents: number; lines: Line[];
+  delivery_fee_cents: number; total_cents: number; cancel_fee_cents: number; cancelled_by?: string; cancel_reason?: string; has_payid_proof?: boolean; lines: Line[];
   rewards: RewardLine[]; points_spent: number;
   can_modify: boolean; can_cancel: boolean; cancel_fee_now_cents: number;
 };
@@ -48,7 +48,7 @@ export type LoyaltySummary = {
 export type Card = {
   id: string; date: string; deliver_at: string; status: string; customer_name: string;
   phone_masked: string; area: string; has_notes: boolean; distance_km: number; payment_method: string;
-  total_cents: number; collect_cents: number; cancel_fee_cents: number; lines: { name: string; qty: number }[] | null;
+  total_cents: number; collect_cents: number; cancel_fee_cents: number; cancelled_by?: string; cancel_reason?: string; has_payid_proof?: boolean; lines: { name: string; qty: number }[] | null;
 };
 export type Stop = Card & { seq: number; located: boolean; leg_km: number; cum_km: number; eta_at: string; late: boolean };
 export type DeliveryRun = {

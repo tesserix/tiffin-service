@@ -90,6 +90,9 @@ type Line struct {
 }
 
 type Day struct {
+	CancelReason      string             `json:"cancel_reason,omitempty"`
+	CancelledBy       string             `json:"cancelled_by,omitempty"`
+	HasPayIDProof     bool               `json:"has_payid_proof,omitempty"`
 	Address           string             `json:"address"`
 	PaymentReference  string             `json:"payment_reference"`
 	CollectCents      int                `json:"collect_cents"`
@@ -579,7 +582,7 @@ func (s *Service) list(ctx context.Context, userID, onlyOrder string) ([]Order, 
 	if len(ids) == 0 {
 		return out, nil
 	}
-	drows, err := s.pool.Query(ctx, `select order_id::text, id, day::text, deliver_at, coalesce(deliver_until, deliver_at), status, items_cents, delivery_fee_cents, total_cents, cancel_fee_cents, p.payment_reference,p.collect_cents,address_text
+	drows, err := s.pool.Query(ctx, `select order_id::text, id, day::text, deliver_at, coalesce(deliver_until, deliver_at), status, items_cents, delivery_fee_cents, total_cents, cancel_fee_cents, p.payment_reference,p.collect_cents,address_text,cancel_reason,cancelled_by,payid_proof_key is not null
  from order_days join day_collections p on p.day_id=order_days.id where order_id = any($1::text[]::uuid[]) order by day, created_at`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("list days: %w", err)
@@ -593,7 +596,7 @@ func (s *Service) list(ctx context.Context, userID, onlyOrder string) ([]Order, 
 	for drows.Next() {
 		var oid string
 		var d Day
-		if err := drows.Scan(&oid, &d.ID, &d.Date, &d.DeliverAt, &d.DeliverUntil, &d.Status, &d.ItemsCents, &d.DeliveryFeeCents, &d.TotalCents, &d.CancelFeeCents, &d.PaymentReference, &d.CollectCents, &d.Address); err != nil {
+		if err := drows.Scan(&oid, &d.ID, &d.Date, &d.DeliverAt, &d.DeliverUntil, &d.Status, &d.ItemsCents, &d.DeliveryFeeCents, &d.TotalCents, &d.CancelFeeCents, &d.PaymentReference, &d.CollectCents, &d.Address, &d.CancelReason, &d.CancelledBy, &d.HasPayIDProof); err != nil {
 			drows.Close()
 			return nil, fmt.Errorf("scan day: %w", err)
 		}
@@ -797,12 +800,32 @@ func (s *Service) dayByID(ctx context.Context, userID, dayID string) (Day, error
 }
 
 func (s *Service) CancelDay(ctx context.Context, userID, dayID string) (CancelResult, error) {
+	return s.CancelWithReason(ctx, userID, dayID, "Cancelled by customer", false)
+}
+
+func (s *Service) CancelWithReason(ctx context.Context, actor, dayID, reason string, admin bool) (CancelResult, error) {
+	reason = strings.TrimSpace(reason)
+	if reason == "" || len([]rune(reason)) > 400 || strings.ContainsRune(reason, 0) {
+		return CancelResult{}, fmt.Errorf("%w: enter a cancellation reason up to 400 characters", ErrInvalid)
+	}
 	cfg, err := s.settings.Get(ctx)
 	if err != nil {
 		return CancelResult{}, err
 	}
 	var res CancelResult
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		userID, role := actor, "customer"
+		if admin {
+			role = "admin"
+			err := tx.QueryRow(ctx, `select o.user_id from order_days d join orders o on o.id=d.order_id
+				join users u on u.id::text=$2 join admin_emails a on a.email=u.email where d.id::text=$1`, dayID, actor).Scan(&userID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+		}
 		d, err := lockDay(ctx, tx, userID, dayID)
 		if err != nil {
 			return err
@@ -811,12 +834,15 @@ func (s *Service) CancelDay(ctx context.Context, userID, dayID string) (CancelRe
 			return ErrNotCancellable
 		}
 		now := s.now()
-		fee, err := billing.CancellationFee(cfg.Policy(), now, d.deliverAt, d.totalCents)
-		if err != nil {
-			return err
+		fee := 0
+		if !admin {
+			fee, err = billing.CancellationFee(cfg.Policy(), now, d.deliverAt, d.totalCents)
+			if err != nil {
+				return err
+			}
 		}
-		if _, err := tx.Exec(ctx, `update order_days set status = 'cancelled', cancel_fee_cents = $2, cancelled_at = $3 where id = $1`,
-			d.orderDayID, fee, now); err != nil {
+		if _, err := tx.Exec(ctx, `update order_days set status = 'cancelled', cancel_fee_cents = $2, cancelled_at = $3, cancel_reason=$4, cancelled_by=$5, cancel_actor=$6 where id = $1`,
+			d.orderDayID, fee, now, reason, role, actor); err != nil {
 			return fmt.Errorf("cancel day: %w", err)
 		}
 		if fee > 0 && (d.paymentMethod == "cod" || d.paymentMethod == "payid") {

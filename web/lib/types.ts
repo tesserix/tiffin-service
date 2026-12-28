@@ -19,7 +19,7 @@ export type OrderDay = {
   address?: string;
   collect_cents: number; payment_reference: string;
   id: string; date: string; deliver_at: string; deliver_until: string; status: string; items_cents: number;
-  delivery_fee_cents: number; total_cents: number; cancel_fee_cents: number; lines: Line[];
+  delivery_fee_cents: number; total_cents: number; cancel_fee_cents: number; cancelled_by?: string; cancel_reason?: string; has_payid_proof?: boolean; lines: Line[];
   rewards: RewardLine[]; points_spent: number;
   can_modify: boolean; can_cancel: boolean; cancel_fee_now_cents: number;
 };
@@ -51,7 +51,7 @@ export type KitchenEvent = { line: string; actor: string; chef: string; action: 
 export type Card = { order_id: string; history: KitchenEvent[] | null; payment_reference: string; dietary?: string;
   id: string; date: string; deliver_at: string; status: string; customer_name: string;
   phone_masked: string; area: string; has_notes: boolean; distance_km: number; payment_method: string;
-  total_cents: number; collect_cents: number; cancel_fee_cents: number; lines: { id: string; name: string; qty: number }[] | null;
+  total_cents: number; collect_cents: number; cancel_fee_cents: number; cancelled_by?: string; cancel_reason?: string; has_payid_proof?: boolean; lines: { id: string; name: string; qty: number }[] | null;
 };
 export type Stop = Card & { seq: number; located: boolean; leg_km: number; cum_km: number; eta_at: string; late: boolean };
 export type DeliveryRun = {
