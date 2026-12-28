@@ -83,7 +83,7 @@ func newAppAt(t *testing.T, devAuth bool, at time.Time) *app {
 		Menu: menu.NewService(menu.NewStore(pool), st, now), Customers: cust, Orders: orders.NewService(pool, st, now),
 		Availability: availability.NewService(pool, now), Loyalty: loyalty.NewService(pool, st), Delivery: delivery.NewService(pool, st, kit, now),
 		Kitchen: kit, Analytics: analytics.NewService(pool), Secrets: secrets.NewStore(pool, box),
-		Settings: st, Chat: chat.NewService(pool), Photos: photos, Signer: signer, DevAuth: devAuth, Now: now, Log: slog.New(pii.NewHandler(slog.NewTextHandler(logs, nil))),
+		Settings: st, Chat: chat.NewService(pool), Photos: photos, Archive: &memPhotos{m: map[string][]byte{}}, Signer: signer, DevAuth: devAuth, Now: now, Log: slog.New(pii.NewHandler(slog.NewTextHandler(logs, nil))),
 	})
 	return &app{t: t, h: h, photos: photos, logs: logs}
 }
