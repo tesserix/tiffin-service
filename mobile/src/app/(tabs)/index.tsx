@@ -120,7 +120,7 @@ export default function MenuScreen() {
                 {day && !day.open && <Text style={s.notice}>{closedText[day.reason ?? "cutoff"]} Pick another day.</Text>}
               </View>
             }
-            ListEmptyComponent={day && !day.open ? null : <Text style={[s.notice, { marginTop: 24 }]}>{query ? "No matches. Try another dish." : "The next menu is being planned. Please check back soon."}</Text>}
+            ListEmptyComponent={day && !day.open ? undefined : <Text style={[s.notice, { marginTop: 24 }]}>{query ? "No matches. Try another dish." : "The next menu is being planned. Please check back soon."}</Text>}
           />
           {meals > 0 && (
             <View style={s.barWrap} pointerEvents="box-none">

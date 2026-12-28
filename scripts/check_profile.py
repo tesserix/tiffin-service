@@ -289,6 +289,8 @@ def check(browser, staff, width, picture):
             page.get_by_role("button", name="All", exact=True).click()
             page.get_by_role("searchbox", name="Search items").fill("150 g")
             page.get_by_role("link", name="Recipe", exact=True).click()
+            page.wait_for_url("**/admin/recipes?item=1")
+            expect(page.get_by_role("heading", name="Recipes", exact=True)).to_be_visible()
             expect(page.get_by_role("heading", name="Aloo Gobi · 150 g")).to_be_visible()
             page.goto("http://localhost:4173/admin/menu")
             page.get_by_role("checkbox", name="Select Tuesday").first.check()
