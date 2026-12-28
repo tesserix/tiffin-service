@@ -17,6 +17,10 @@ const sheets = {
   classics: ["chicken", "gobi", "dum"],
 };
 async function pack() {
+  fs.mkdirSync("public/brand", { recursive: true });
+  const logo = sharp("menu-assets/mothers-den.png");
+  await logo.clone().resize(320).webp({ quality: 95 }).toFile("public/brand/mothers-den.webp");
+  await logo.clone().resize(96).png().toFile("public/brand/icon.png");
   fs.mkdirSync("public/dishes", { recursive: true });
   for (const [sheet, names] of Object.entries(sheets)) {
     const image = sharp(`menu-assets/${sheet}.png`);

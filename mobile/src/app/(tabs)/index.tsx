@@ -1,11 +1,12 @@
+import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { matchesDish, mealPrice, parseItem } from "@/lib/portal";
+import { availableItem, matchesDish, mealPrice, parseItem } from "@/lib/portal";
 import { TextInput, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ErrorState, Loading, Photo, Screen, Stepper } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useCart } from "@/lib/cart";
-import { addDays, longDay, money, shortDay } from "@/lib/format";
+import { addDays, clock12, longDay, money, shortDay } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { color, font, radius, shadow } from "@/lib/theme";
 import type { Item, MenuDay } from "@/lib/types";
@@ -33,7 +34,11 @@ export default function MenuScreen() {
   useEffect(load, [load]);
 
   const byDate = useMemo(() => new Map((days ?? []).map((d) => [d.date, d])), [days]);
-  const strip = useMemo(() => (config ? Array.from({ length: 14 }, (_, i) => addDays(config.today, i)) : []), [config]);
+  const strip = days?.map((d) => d.date) ?? [];
+  const needsReview = Object.entries(cart).some(([date, lines]) => Object.keys(lines).some((key) => {
+    const { item_id, size } = parseItem(key);
+    return !availableItem(byDate.get(date), item_id, size);
+  }));
   const active = selected && byDate.has(selected) ? selected : (days?.find((d) => d.open) ?? days?.[0])?.date ?? null;
   const day = active ? byDate.get(active) : undefined;
   const items = useMemo(() => (day?.items ?? []).filter(i => matchesDish(i, query)).sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "thali" ? -1 : 1)), [day, query]);
@@ -87,36 +92,42 @@ export default function MenuScreen() {
             ListHeaderComponent={
               <View>
                 <View style={s.hero}>
-                  <Text style={s.heroTitle}>Home-cooked meals, delivered</Text>
-                  <Text style={s.heroSub}>Order up to 14 days ahead. Free delivery within {config?.delivery_bands[0]?.max_km ?? 5} km.</Text>
+                  <Image source={require("../../../assets/images/mothers-den.png")} accessibilityLabel="Mother’s Den" style={s.logo} contentFit="contain" />
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.heroTitle}>Home-cooked meals, delivered</Text>
+                    <Text style={s.heroSub}>Plan up to 14 days ahead.</Text>
+                    {config?.delivery_bands?.[0]?.cents === 0 && <Text style={s.heroSub}>Free delivery within {config.delivery_bands[0].max_km} km</Text>}
+                  </View>
                 </View>
                 {!user && <Text style={s.notice}><Text style={{ fontWeight: font.bold }}>Browse freely.</Text> To order, you&apos;ll sign in and share your delivery address.</Text>}
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip} accessibilityRole="tablist">
                   {strip.map((d) => {
-                    const has = byDate.has(d);
+                    const delivery = byDate.get(d);
                     const on = d === active;
                     return (
-                      <Pressable key={d} disabled={!has} accessibilityRole="tab" accessibilityState={{ selected: on, disabled: !has }} onPress={() => { setQuery(""); setSelected(d); }}
-                        style={[s.dayChip, on && { backgroundColor: color.ink }, !has && { opacity: 0.35 }]}>
-                        <Text style={[s.dayText, on && { color: color.white }]}>{label(d)}</Text>
+                      <Pressable key={d} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => { setQuery(""); setSelected(d); }}
+                        style={({ pressed }) => [s.dayChip, on && { backgroundColor: color.brand }, pressed && { opacity: 0.75 }]}>
+                        <Text style={[s.dayText, on && { color: color.white }]}>{label(d)}{delivery?.open ? "" : delivery?.reason === "sold_out" ? " · Sold out" : " · Closed"}</Text>
                       </Pressable>
                     );
                   })}
                 </ScrollView>
-                <TextInput accessibilityLabel="Search dishes" placeholder="Search dishes" value={query} onChangeText={setQuery}
-                  style={{ margin: 16, marginTop: 4, paddingHorizontal: 16, minHeight: 48, borderRadius: radius.md, backgroundColor: color.surface, fontSize: 16 }} />
                 {day && <Text style={s.dayTitle}>{longDay(day.date)}</Text>}
+                {day?.open && <Text style={s.meta}>Delivery {clock12(day.delivery_start)} – {clock12(day.delivery_end)}</Text>}
+                {!!day?.note && <Text style={s.notice}>{day.note}</Text>}
+                {!!day?.items.length && <TextInput clearButtonMode="while-editing" accessibilityLabel="Search dishes" placeholder="Search dishes" value={query} onChangeText={setQuery}
+                  style={{ margin: 16, marginTop: 4, paddingHorizontal: 16, minHeight: 48, borderRadius: radius.md, backgroundColor: color.surface, fontSize: 16 }} />}
                 {day && !day.open && <Text style={s.notice}>{closedText[day.reason ?? "cutoff"]} Pick another day.</Text>}
               </View>
             }
-            ListEmptyComponent={<Text style={[s.notice, { marginTop: 24 }]}>{query ? "No matches. Try another dish." : "No dishes scheduled. Choose another day."}</Text>}
+            ListEmptyComponent={day && !day.open ? null : <Text style={[s.notice, { marginTop: 24 }]}>{query ? "No matches. Try another dish." : "The next menu is being planned. Please check back soon."}</Text>}
           />
           {meals > 0 && (
             <View style={s.barWrap} pointerEvents="box-none">
               <Pressable accessibilityRole="button" onPress={() => router.push(user ? "/checkout" : "/account")} style={({ pressed }) => [s.bar, shadow, pressed && { opacity: 0.9 }]}>
                 <View style={s.count}><Text style={{ color: color.white, fontWeight: font.bold }}>{meals}</Text></View>
-                <Text style={s.barText}>{user ? "View cart" : "Sign in to order"}</Text>
-                <Text style={s.barText}>{money(itemsCents)}</Text>
+                <Text style={s.barText}>{user ? needsReview ? "Review cart" : "View cart" : "Sign in to order"}</Text>
+                {!needsReview && <Text style={s.barText}>{money(itemsCents)}</Text>}
               </Pressable>
             </View>
           )}
@@ -127,9 +138,10 @@ export default function MenuScreen() {
 }
 
 const s = StyleSheet.create({
-  hero: { margin: 16, backgroundColor: color.brand, padding: 20, borderRadius: radius.lg },
-  heroTitle: { color: color.white, fontSize: 22, fontWeight: font.bold },
-  heroSub: { color: color.white, fontSize: 14, marginTop: 4 },
+  hero: { margin: 16, backgroundColor: "#fff3d5", padding: 14, borderRadius: radius.lg, flexDirection: "row", alignItems: "center", gap: 12 },
+  logo: { width: 88, height: 88, borderRadius: 44 },
+  heroTitle: { color: color.brandDark, fontSize: 20, fontWeight: font.bold },
+  heroSub: { color: color.brandDark, fontSize: 14, marginTop: 4 },
   meta: { marginHorizontal: 16, marginBottom: 10, color: color.muted, fontSize: 13 },
   heroPill: { alignSelf: "flex-start", backgroundColor: color.white, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 7, marginTop: 14 },
   notice: { marginHorizontal: 16, marginBottom: 8, padding: 14, borderRadius: radius.md, backgroundColor: color.surface, color: color.ink, fontSize: 14 },

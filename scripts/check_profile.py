@@ -16,6 +16,8 @@ def check(browser, staff, width, picture):
                           photos=["md27-gobi.jpg"], photo_key="md27-gobi.jpg", kind="thali" if i == 0 else "item")
                      for i, (suffix, price) in enumerate(zip([" Thali", " · 150 g", " · 300 g", " · 450 g"],
                                                            [1200, 400, 700, 900]))]
+        published = [dict(date="2026-12-29", items=[catalogue[0]])]
+        recipe = dict(item_id="0", name=catalogue[0]["name"], servings=0, ingredients="", steps="", notes="", revision=0)
         address = {}
         logout = []
         submitted = []
@@ -65,6 +67,9 @@ def check(browser, staff, width, picture):
                 return route.fulfill(json={"items": catalogue})
             if path.startswith("/api/v1/admin/items/"):
                 entry = catalogue[int(path.split("/")[5])]
+                if route.request.method == "DELETE":
+                    catalogue.remove(entry)
+                    return route.fulfill(status=204)
                 if path.endswith("/photos"):
                     entry.update(photos=["fixture.webp"], photo_key="fixture.webp")
                 else:
@@ -76,8 +81,19 @@ def check(browser, staff, width, picture):
             if path == "/api/v1/admin/portions/chicken" and route.request.method == "PUT":
                 portions[:] = route.request.post_data_json["sizes"]
                 return route.fulfill(status=204)
+            if path == "/api/v1/admin/recipes":
+                missing = dict(recipe, item_id="1", name=catalogue[1]["name"], revision=0, steps="", ingredients="")
+                return route.fulfill(json={"recipes": [recipe, missing]})
+            if path == "/api/v1/admin/recipes/0" and route.request.method == "PUT":
+                recipe.update(route.request.post_data_json)
+                recipe["revision"] += 1
+                return route.fulfill(status=204)
             if path == "/api/v1/admin/menu":
-                return route.fulfill(json={"days": []})
+                return route.fulfill(json={"days": published})
+            if path == "/api/v1/admin/menu/2026-12-29":
+                assert route.request.post_data_json == {"item_ids": []}
+                published.clear()
+                return route.fulfill(status=204)
             if path == "/api/v1/admin/analytics":
                 return route.fulfill(json=dict(orders=0, revenue_cents=0, customers=0, new_customers=0,
                     returning_customers=0, cancellation_rate=0, cancelled_days=0, cancel_fee_cents=0,
@@ -107,7 +123,7 @@ def check(browser, staff, width, picture):
                 return route.fulfill(status=503, json={"error": "Fixture"})
             if route.request.url == PHOTO:
                 return route.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36"/>')
-            if path.startswith(("/_next/", "/dishes/")):
+            if path.startswith(("/_next/", "/dishes/", "/brand/")):
                 return route.continue_()
             if route.request.is_navigation_request():
                 return route.fulfill(path=Path("out") / ((path.strip("/") or "index") + ".html"))
@@ -121,6 +137,8 @@ def check(browser, staff, width, picture):
             expect(alert).to_have_count(0)
         trigger = page.get_by_role("button", name="Account for Maya Rao")
         expect(trigger).to_be_visible()
+        emblem = page.locator("header img[src='/brand/mothers-den.webp']")
+        expect(emblem).to_have_js_property("naturalWidth", 320)
         box = trigger.bounding_box()
         assert width - 100 <= box["x"] + box["width"] <= width and box["y"] < 50
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -176,6 +194,11 @@ def check(browser, staff, width, picture):
             expect(page.get_by_text("Photo credits:", exact=False)).to_have_count(0)
             expect(page.get_by_role("article").filter(has_text="Dal").locator("img")).to_have_attribute("src", "/dishes/chapati.webp")
             assert len(list(Path("out/dishes").glob("*.webp"))) == 40
+            expect(page.get_by_role("tab")).to_have_count(2)
+            page.get_by_role("button", name="Thalis", exact=True).click()
+            expect(page.get_by_role("article")).to_have_count(1)
+            expect(page.get_by_role("article")).to_contain_text("Chicken Curry Thali")
+            page.get_by_role("button", name="All dishes").click()
             search.fill("DAL")
             expect(page.get_by_role("article")).to_have_count(1)
             page.get_by_role("button", name="Add Dal").click()
@@ -197,7 +220,12 @@ def check(browser, staff, width, picture):
                 expect(page.get_by_text("5 chicken pieces per serving")).to_be_visible()
                 page.get_by_role("button", name="Add Chicken Curry Thali (Large)").click()
                 expect(page.get_by_role("link", name="Cart, 2 meals", exact=True)).to_be_visible()
+                page.evaluate("localStorage.setItem('tiffin.cart', JSON.stringify({'2026-12-29': {Dal:1, 'chicken@large':1, 'chicken@medium':3}}))")
                 page.goto("http://localhost:4173/checkout")
+                expect(page.get_by_text("This option is no longer available.")).to_be_visible()
+                expect(page.get_by_role("button", name="Place order")).to_have_count(0)
+                page.get_by_role("button", name="Remove unavailable item").click()
+                expect(page.get_by_role("link", name="Cart, 2 meals", exact=True)).to_be_visible()
                 expect(page.get_by_text("5 chicken pieces per serving")).to_be_visible()
                 page.get_by_label("Spice level").select_option("medium")
                 page.get_by_label("Allergies or dietary requirements", exact=False).fill("Peanut allergy")
@@ -256,18 +284,69 @@ def check(browser, staff, width, picture):
             page.goto("http://localhost:4173/admin/items")
             expect(page.get_by_alt_text("Aloo Gobi Thali")).to_have_attribute("src", "/dishes/gobi-plate.webp")
             expect(page.get_by_text("Photo credits:", exact=False)).to_have_count(0)
+            page.get_by_role("button", name="Thalis", exact=True).click()
+            expect(page.get_by_role("link", name="Recipe", exact=True)).to_have_count(1)
+            page.get_by_role("button", name="All", exact=True).click()
+            page.get_by_role("searchbox", name="Search items").fill("150 g")
+            page.get_by_role("link", name="Recipe", exact=True).click()
+            expect(page.get_by_role("heading", name="Aloo Gobi · 150 g")).to_be_visible()
             page.goto("http://localhost:4173/admin/menu")
+            page.get_by_role("checkbox", name="Select Tuesday").first.check()
+            expect(page.get_by_role("checkbox", name="Aloo Gobi Thali")).to_be_checked()
+            page.get_by_role("button", name="Next week").click()
+            expect(page.get_by_role("checkbox", name="Select Tuesday").first).not_to_be_checked()
+            page.get_by_role("button", name="Previous week").click()
+            expect(page.get_by_role("checkbox", name="Select Tuesday").first).to_be_checked()
+            page.get_by_role("checkbox", name="Select Wednesday").check()
+            page.get_by_role("button", name="Review changes").click()
+            expect(page.get_by_role("dialog").get_by_text("New menu")).to_be_visible()
+            page.get_by_role("dialog").get_by_role("button", name="Back").click()
+            assert len(published) == 1
+            page.get_by_role("searchbox", name="Find dishes").fill("150 g")
+            expect(page.get_by_role("checkbox", name="Aloo Gobi · 150 g")).to_be_visible()
+            page.get_by_role("button", name="Reset", exact=True).click()
+            page.get_by_role("button", name="Remove day").click()
+            page.get_by_role("dialog").get_by_role("button", name="Remove day").click()
+            expect(page.get_by_role("button", name="Remove day")).to_have_count(0)
+            assert not published
             page.get_by_text("Vegetarian sets", exact=True).click(timeout=5000)
             page.get_by_role("button", name="Create Mix Veg Curry").click(timeout=5000)
             expect(page.get_by_role("checkbox", name="Mix Veg Curry Thali", exact=False)).to_be_visible()
             assert len(catalogue) == 8
             assert all(i["active"] and i["photos"] for i in catalogue)
             assert sorted(i["price_cents"] for i in catalogue[4:]) == [400, 700, 900, 1200]
+            page.goto("http://localhost:4173/admin/items")
+            page.get_by_role("button", name="Edit", exact=True).first.click()
+            page.get_by_label("Name", exact=True).fill("Gobi lunch")
+            page.get_by_role("button", name="Save changes").click()
+            expect(page.get_by_role("heading", name="Gobi lunch")).to_be_visible()
+            assert catalogue[0]["description"] == "Fresh · Photo credits: /media/md27-credits.txt"
+            page.get_by_role("button", name="Delete", exact=True).first.click()
+            page.get_by_role("button", name="Delete item").click()
+            expect(page.get_by_role("heading", name="Gobi lunch")).to_have_count(0)
         if staff and width == 320:
+            page.goto("http://localhost:4173/admin/recipes")
+            page.get_by_role("button", name="Create recipe").click()
+            page.get_by_label("Servings").fill("8")
+            page.get_by_label("Ingredients").fill("1 kg cauliflower")
+            page.get_by_label("Method").fill("Roast for 20 minutes")
+            page.get_by_role("button", name="Save recipe").click()
+            expect(page.get_by_text("Roast for 20 minutes")).to_be_visible()
+            page.get_by_role("button", name="Edit recipe").click()
+            page.get_by_label("Method").fill("Steam for 10 minutes")
+            page.get_by_role("button", name="Cancel", exact=True).click()
+            page.get_by_role("button", name="Keep editing").click()
+            expect(page.get_by_label("Method")).to_have_value("Steam for 10 minutes")
+            page.get_by_role("button", name="Cancel", exact=True).click()
+            page.get_by_role("button", name="Discard changes").click()
             user.update(is_admin=False, is_chef=True)
+            page.goto("http://localhost:4173/admin/recipes")
+            expect(page.get_by_text("Roast for 20 minutes")).to_be_visible()
+            expect(page.get_by_role("button", name="Edit recipe")).to_have_count(0)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.goto("http://localhost:4173/admin/queue")
             toggle.click()
-            expect(nav.get_by_role("link")).to_have_text(["Kitchen", "Portion sizes", "Reviews"])
+            expect(nav.get_by_role("link")).to_have_text(["Kitchen", "Recipes", "Portion sizes", "Reviews"])
             nav.get_by_role("link", name="Portion sizes").click()
             page.get_by_label("Small pieces").fill("3")
             page.get_by_label("Small amount (ml)").fill("275")

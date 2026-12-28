@@ -181,6 +181,9 @@ func New(d Deps) *gin.Engine {
 	ad.GET("/items", s.adminItems)
 	ad.POST("/items", s.adminCreateItem)
 	ad.PUT("/items/:id", s.adminUpdateItem)
+	ad.DELETE("/items/:id", s.adminDeleteItem)
+	cook.GET("/recipes", s.recipes)
+	ad.PUT("/recipes/:id", s.saveRecipe)
 	ad.POST("/items/:id/photos", s.adminPhoto)
 	ad.PUT("/items/:id/photos", s.adminReorderPhotos)
 	ad.PUT("/items/:id/sizes", s.adminSetSizes)
@@ -341,7 +344,7 @@ func (s *Server) fail(c *gin.Context, err error) {
 		status, msg = http.StatusBadRequest, err.Error()
 	case errors.Is(err, loyalty.ErrInvalid), errors.Is(err, loyalty.ErrUnknownReward):
 		status, msg = http.StatusBadRequest, err.Error()
-	case errors.Is(err, menu.ErrPortionConflict), errors.Is(err, orders.ErrDeliveryChanged), errors.Is(err, customers.ErrVerifyAddress), errors.Is(err, orders.ErrRequestConflict), errors.Is(err, orders.ErrLocked), errors.Is(err, orders.ErrNotCancellable), errors.Is(err, billing.ErrTooLate),
+	case errors.Is(err, menu.ErrRecipeConflict), errors.Is(err, menu.ErrComponent), errors.Is(err, menu.ErrPortionConflict), errors.Is(err, orders.ErrDeliveryChanged), errors.Is(err, customers.ErrVerifyAddress), errors.Is(err, orders.ErrRequestConflict), errors.Is(err, orders.ErrLocked), errors.Is(err, orders.ErrNotCancellable), errors.Is(err, billing.ErrTooLate),
 		errors.Is(err, kitchen.ErrBadTransition), errors.Is(err, orders.ErrNotDelivered):
 		status, msg = http.StatusConflict, err.Error()
 	case errors.Is(err, orders.ErrInvalid), errors.Is(err, orders.ErrOutsideWindow), errors.Is(err, orders.ErrNotOnMenu),

@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useRef, useState } from "react";
 import { api, photoLimit, photoTooLarge } from "@/lib/api";
 import { dishDescription } from "@/lib/dishes";
@@ -6,7 +7,7 @@ import { money } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
 import type { Item } from "@/lib/types";
 import { Select } from "@/components/Select";
-import { Gallery, PhotoManager } from "@/components/Gallery";
+import { Gallery } from "@/components/Gallery";
 import { SizesEditor } from "@/components/SizesEditor";
 import { Button, Card, Chip, ErrorNote, Field, Loading, Modal, Photo, inputCls } from "@/components/ui";
 
@@ -19,14 +20,40 @@ export default function Items() {
   const [formError, setFormError] = useState<string | null>(null);
   const [gallery, setGallery] = useState<string | null>(null);
   const [files, setFiles] = useState<File[]>([]);
+  const [filter, setFilter] = useState("All");
+  const [query, setQuery] = useState("");
+  const [removing, setRemoving] = useState<Item | null>(null);
+  const [sizing, setSizing] = useState<Item | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
   const picker = useRef<HTMLInputElement>(null);
 
-  const save = async () => {
-    if (!draft) return;
+  const remove = async () => {
+    if (!removing || busy) return;
+    setBusy(true);
     setFormError(null);
-    const price = Math.round(parseFloat(draft.price) * 100);
-    if (Number.isNaN(price) || price < 0) return setFormError("Enter a price like 14.50");
-    const body = { name: draft.name, description: draft.description, kind: draft.kind, price_cents: price, active: draft.active };
+    try {
+      await api(`/admin/items/${removing.id}`, { method: "DELETE" });
+      setNotice(`${removing.name} removed from the catalogue and upcoming menus.`);
+      setRemoving(null);
+      reload();
+    } catch (e) {
+      setFormError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = async () => {
+    if (!draft || busy) return;
+    setFormError(null);
+    if (!draft.name.trim()) return setFormError("Enter an item name.");
+    const price = Math.round(Number(draft.price) * 100);
+    if (!/^\d+(\.\d{1,2})?$/.test(draft.price.trim()) || price > 2147483647) return setFormError("Enter a price like 14.50");
+    const original = data?.items.find((i) => i.id === draft.id)?.description.trimStart() ?? "";
+    const credits = original.slice(dishDescription(original).length);
+    const body = { name: draft.name.trim(), description: draft.description.trim() + credits, kind: draft.kind, price_cents: price, active: draft.active };
+    setBusy(true);
     let createdId = "";
     try {
       if (draft.id) await api(`/admin/items/${draft.id}`, { method: "PUT", body });
@@ -43,64 +70,103 @@ export default function Items() {
         if (draft.active) await api(`/admin/items/${created.id}`, { method: "PUT", body });
         setFiles([]);
       }
+      setNotice(body.name + " saved.");
+      if (!draft.id) { setQuery(""); setFilter("All"); }
       setDraft(null);
       reload();
     } catch (e) {
-      if (createdId) { setDraft(null); setGallery(createdId); reload(); }
+      if (createdId) {
+        setDraft(null);
+        setNotice("Item created but hidden. Check its photos and availability. " + (e as Error).message);
+        reload();
+      }
       setFormError((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   };
 
-  if (!data) return error ? <ErrorNote message={error} /> : <Loading />;
+  if (!data) return error ? <><ErrorNote message={error} /><Button onClick={reload}>Retry</Button></> : <Loading />;
   const editing = draft?.id ? data.items.find((i) => i.id === draft.id) : undefined;
+  const visible = data.items.filter((i) => {
+    if (!i.name.toLowerCase().includes(query.trim().toLowerCase())) return false;
+    if (filter === "Hidden") return !i.active;
+    if (filter === "Thalis") return i.kind === "thali";
+    if (filter === "Singles") return i.kind === "item";
+    return true;
+  });
+  const usedIn = removing ? data.items.filter((i) => i.sizes.some((s) => s.components.some((c) => c.item_id === removing.id))) : [];
+  const sized = draft?.kind === "thali" && !!editing?.sizes.length;
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h1 className="text-2xl font-semibold">Items &amp; thalis</h1><p className="mt-1 text-muted">Each item needs 1 to 5 photos before it can be available. Changes show on the customer site straight away. Orders already placed keep their price.</p></div>
+        <div><h1 className="text-2xl font-semibold">Items &amp; thalis</h1>
+          <p className="mt-1 text-muted">Manage dishes here. Choose selling dates in the <Link className="underline" href="/admin/menu">menu planner</Link>.</p>
+        </div>
         <Button onClick={() => { setFormError(null); setFiles([]); setDraft(blank); }}>Add item</Button>
       </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1 basis-64">
+          <input type="search" className={inputCls} aria-label="Search items" placeholder="Search items and thalis" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </div>
+        <div role="group" aria-label="Filter items" className="flex flex-wrap gap-1 rounded-xl border border-line bg-paper p-1">
+          {["All", "Singles", "Thalis", "Hidden"].map((label) => (
+            <button key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}
+              className="min-h-10 rounded-lg px-2 text-sm font-medium text-muted hover:bg-cream aria-pressed:bg-ink aria-pressed:text-paper sm:px-4">
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
       <ErrorNote message={error} />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {data.items.map((i) => (
-          <Card key={i.id} className={`flex flex-col overflow-hidden p-0 ${i.active ? "" : "opacity-60"}`}>
-            <Photo itemKey={i.photo_key} name={i.name} kind={i.kind} className="aspect-[3/2] w-full" />
-            <div className="flex flex-1 flex-col p-4">
-              <div className="flex items-start justify-between gap-2"><h2 className="text-lg font-semibold">{i.name}</h2><span className="font-semibold tracking-tight text-lg">{money(i.price_cents)}</span></div>
-              <p className="mt-1 line-clamp-2 flex-1 text-sm text-muted">{dishDescription(i.description) || "No description"}</p>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
+      {notice && <p role="status">{notice}</p>}
+      <Card className="divide-y divide-line p-0">
+        {!visible.length && <p className="p-4 text-muted">{data.items.length ? "No matches. Try another name or filter." : "Add your first item to start planning menus."}</p>}
+        {visible.map((i) => (
+          <div key={i.id} className="flex flex-wrap items-center gap-3 p-4 hover:bg-cream/40">
+            <Photo itemKey={i.photo_key} name={i.name} kind={i.kind} className="size-16 rounded-xl" />
+            <div className="min-w-0 flex-1 basis-36">
+              <h2 className="font-semibold wrap-anywhere">{i.name}</h2>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-sm">
+                {i.sizes.length > 0 && "From "}{money(i.price_cents)}
                 {i.kind === "thali" && <Chip tone="brand">Thali</Chip>}{!i.active && <Chip tone="bad">Hidden</Chip>}
-                <span className="ml-auto flex gap-2">
-                  <Button size="sm" variant="soft" onClick={() => setGallery(i.id)}>{i.photos.length}/5 photos</Button>
-                  <Button size="sm" variant="soft" onClick={() => { setFormError(null); setDraft({ id: i.id, name: i.name, description: dishDescription(i.description), kind: i.kind, price: (i.price_cents / 100).toFixed(2), active: i.active }); }}>Edit</Button>
-                </span>
               </div>
             </div>
-          </Card>
+            <div role="group" aria-label={i.name} className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="soft" onClick={() => { setFormError(null); setDraft({ id: i.id, name: i.name, description: dishDescription(i.description), kind: i.kind, price: (i.price_cents / 100).toFixed(2), active: i.active }); }}>Edit</Button>
+              {i.kind === "thali" && <Button size="sm" variant="ghost" onClick={() => setSizing(i)}>Sizes &amp; prices</Button>}
+              <Button size="sm" variant="ghost" onClick={() => setGallery(i.id)}>Photos ({i.photos.length})</Button>
+              <Link href={`/admin/recipes?item=${encodeURIComponent(i.id)}`} className="inline-flex min-h-9 items-center rounded-lg border border-line bg-paper px-3 text-sm font-semibold hover:bg-cream">Recipe</Link>
+              <Button size="sm" variant="ghost" className="border-transparent text-chili" onClick={() => { setFormError(null); setRemoving(i); }}>Delete</Button>
+            </div>
+          </div>
         ))}
-      </div>
+      </Card>
+      <Modal open={!!sizing} onClose={() => setSizing(null)} title={sizing?.name ?? "Sizes"}>
+        {sizing && <SizesEditor key={sizing.id} item={sizing} singles={data.items.filter((i) => i.kind === "item")} onChanged={reload} />}
+      </Modal>
+      <Modal open={!!removing} onClose={() => !busy && setRemoving(null)} title={`Delete ${removing?.name}?`}>
+        {usedIn.length ? <p>Remove this item under Sizes &amp; prices in {usedIn.map((i) => i.name).join(", ")} before deleting it.</p> :
+        <p>This removes the item and its recipe from the catalogue and all upcoming menus. Existing orders stay unchanged.</p>}
+        <p className="my-3 text-sm text-muted">For a temporary break, cancel and turn off availability under Edit.</p>
+        <ErrorNote message={formError} />
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="ghost" disabled={busy} onClick={() => setRemoving(null)}>Cancel</Button>
+          <Button variant="danger" disabled={busy || !!usedIn.length} onClick={remove}>{busy ? "Deleting…" : "Delete item"}</Button>
+        </div>
+      </Modal>
       <Gallery item={data.items.find((i) => i.id === gallery) ?? null} onClose={() => setGallery(null)} onChanged={reload} />
-      <Modal open={!!draft} onClose={() => setDraft(null)} title={draft?.id ? "Edit item" : "New item"}>
+      <Modal open={!!draft} onClose={() => !busy && setDraft(null)} title={draft?.id ? "Edit item" : "New item"}>
         {draft && (
-          <div className="space-y-3">
+          <fieldset disabled={busy} className="min-w-0 space-y-3">
             <Field label="Name"><input className={inputCls} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Field>
             <Field label="Description"><textarea className={inputCls} rows={2} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Type"><Select label="Type" value={draft.kind} onChange={(v) => setDraft({ ...draft, kind: v as "item" | "thali" })} options={[{ value: "item", label: "Single item" }, { value: "thali", label: "Thali" }]} /></Field>
-              <Field label="Price (AUD)"><input className={inputCls} inputMode="decimal" placeholder="14.50" value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} /></Field>
+              {sized ? <p className="text-sm text-muted">Set prices under Sizes &amp; prices.</p> : <Field label="Price (AUD)"><input className={inputCls} inputMode="decimal" placeholder="14.50" value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} /></Field>}
             </div>
             <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-[#1f4d3a]" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> Available to customers</label>
-            {editing && (
-              <>
-                <hr className="border-line" />
-                <PhotoManager item={editing} onChanged={reload} />
-                {editing.kind === "thali" && (
-                  <>
-                    <hr className="border-line" />
-                    <SizesEditor key={editing.id} item={editing} singles={data.items.filter((i) => i.kind === "item")} onChanged={reload} />
-                  </>
-                )}
-              </>
-            )}
+            {!!editing?.sizes.length && draft.kind === "item" && <p className="text-chili">Saving as a single item removes all sizes and components.</p>}
             {!draft.id && (
               <div>
                 <span className="text-sm font-medium">Photos ({files.length}/5, at least 1)</span>
@@ -118,8 +184,8 @@ export default function Items() {
               </div>
             )}
             <ErrorNote message={formError} />
-            <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setDraft(null)}>Cancel</Button><Button onClick={save}>Save</Button></div>
-          </div>
+            <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setDraft(null)}>Cancel</Button><Button onClick={save}>{busy ? "Saving…" : draft.id ? "Save changes" : "Create item"}</Button></div>
+          </fieldset>
         )}
       </Modal>
     </div>

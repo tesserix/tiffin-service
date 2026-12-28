@@ -1,3 +1,4 @@
+import { availableItem } from "../src/lib/portal.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { staffAreas, workActions, callbackCode, parseItem, matchesDish } from "../src/lib/portal.ts";
@@ -27,4 +28,18 @@ test("menu search and quote preserve selected size", () => {
   assert.equal(matchesDish({name:"Rice"},"dal"),false);
   assert.deepEqual(parseItem("dal@large"), {item_id:"dal",size:"large"});
   assert.deepEqual(parseItem("rice"), {item_id:"rice"});
+});
+
+test("checkout accepts only published dishes and current serving sizes on open days", () => {
+  const rice = { id: "rice", sizes: [] };
+  const plate = { id: "plate", sizes: [{size: "large"}] };
+  const day = { open: true, items: [rice, plate] };
+  assert.equal(availableItem(day, "rice"), rice);
+  assert.equal(availableItem(day, "plate", "large"), plate);
+  assert.equal(availableItem(day, "plate"), undefined);
+  assert.equal(availableItem(day, "plate", "small"), undefined);
+  assert.equal(availableItem(day, "rice", "large"), undefined);
+  assert.equal(availableItem(day, "removed"), undefined);
+  assert.equal(availableItem({...day, open: false}, "rice"), undefined);
+  assert.equal(availableItem(undefined, "rice"), undefined);
 });

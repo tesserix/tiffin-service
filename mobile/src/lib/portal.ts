@@ -1,4 +1,4 @@
-import type { Item, User } from "./types";
+import type { MenuDay, Item, User } from "./types";
 
 export function staffAreas(user: User | null) {
   const areas: ("Kitchen" | "Deliveries")[] = [];
@@ -35,4 +35,12 @@ export function matchesDish(item: Item, query: string) {
 
 export function mealPrice(item: Item, size?: string) {
   return item.sizes?.find(option => option.size === size)?.price_cents ?? item.price_cents;
+}
+
+export function availableItem(day: MenuDay | undefined, id: string, size?: string) {
+  if (!day?.open) return undefined;
+  const item = day.items.find((i) => i.id === id);
+  if (!item) return undefined;
+  if (!item.sizes?.length) return size ? undefined : item;
+  return item.sizes.some((option) => option.size === size) ? item : undefined;
 }

@@ -4,7 +4,7 @@
     "slug": "tiffin-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/images/mothers-den.png",
     "scheme": ["app.tesserix.tiffin", "tiffin"],
     "userInterfaceStyle": "light",
     "ios": {
@@ -13,20 +13,16 @@
     },
     "android": {
       "package": "app.tesserix.tiffin",
-      "predictiveBackGestureEnabled": false,
-      "adaptiveIcon": {
-        "backgroundColor": "#1f4d3a",
-        "foregroundImage": "./assets/images/android-icon-foreground.png"
-      }
+      "predictiveBackGestureEnabled": false
     },
     "plugins": [
       "expo-router",
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#164d3b",
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "backgroundColor": "#fff3d5",
+          "image": "./assets/images/mothers-den.png",
+          "imageWidth": 180
         }
       ],
       "expo-secure-store"
