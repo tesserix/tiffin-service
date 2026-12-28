@@ -82,20 +82,19 @@ export default function Checkout() {
             <Text style={s.day}>{longDay(date)}</Text>
             {ls.map((l) => {
               const it = availableItem(byDate.get(date), l.item_id, l.size);
+              const key = l.size ? l.item_id + "@" + l.size : l.item_id;
               if (!it) {
                 const name = byDate.get(date)?.items.find((i) => i.id === l.item_id)?.name ?? "Unavailable item";
-                const key = l.size ? l.item_id + "@" + l.size : l.item_id;
                 return <View key={key} style={s.row}>
                   <Text style={{ flex: 1, color: color.danger }}>{name}{l.size ? " · " + l.size : ""} is no longer available.</Text>
                   <Button label={`Remove (${l.qty})`} variant="ghost" onPress={() => setQty(date, key, 0)} />
                 </View>;
               }
-              const portion = it?.sizes?.find(option => option.size === l.size)?.portion ?? it?.portion;
-              const key = l.size ? l.item_id + "@" + l.size : l.item_id;
+              const portion = it.sizes?.find(option => option.size === l.size)?.portion ?? it.portion;
               return (
                 <View key={key} style={s.row}>
-                  <View style={{ flex: 1 }}><Text style={{ fontSize: 16 }}>{it?.name ?? "Unavailable item"}{l.size && " · " + l.size}</Text>{!!portion && <Text>{portion} per serving</Text>}<Text style={{ color: color.muted }}>{l.qty + " × " + money(mealPrice(it, l.size)) + " · " + money(l.qty * mealPrice(it, l.size))}</Text></View>
-                  <Stepper qty={l.qty} label={it?.name ?? "item"} onChange={(n) => setQty(date, key, n)} />
+                  <View style={{ flex: 1 }}><Text style={{ fontSize: 16 }}>{it.name}{l.size && " · " + l.size}</Text>{!!portion && <Text>{portion} per serving</Text>}<Text style={{ color: color.muted }}>{l.qty + " × " + money(mealPrice(it, l.size)) + " · " + money(l.qty * mealPrice(it, l.size))}</Text></View>
+                  <Stepper qty={l.qty} label={it.name} onChange={(n) => setQty(date, key, n)} />
                 </View>
               );
             })}

@@ -25,8 +25,6 @@ export default function Checkout() {
   const [priced, setPriced] = useState<{ key: string; quote: Quote } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const byDate = new Map(days?.map((d) => [d.date, d] as const));
-  const unavailable = lines.some(({ date, lines: meals }) =>
-    meals.some((l) => !availableItem(byDate.get(date), l.item_id, l.size)));
   const [dietary, setDietary] = useState("");
   const [spice, setSpice] = useState("");
   const [requests, setRequests] = useState("");
@@ -40,7 +38,8 @@ export default function Checkout() {
     const item = availableItem(byDate.get(date), l.item_id, l.size);
     return item && priceFor(item, l.size);
   }));
-  const quoteKey = JSON.stringify([body, address, menuPrices]);
+  const unavailable = menuPrices.some((prices) => prices.some((price) => price === undefined));
+  const quoteKey = JSON.stringify([user?.id, body, address, menuPrices]);
   const quote = !unavailable && priced?.key === quoteKey ? priced.quote : null;
   useEffect(() => {
     if (!profileReady || unavailable || lines.length === 0) return;
@@ -52,10 +51,10 @@ export default function Checkout() {
   }, [body, profileReady, unavailable, lines.length, quoteKey]);
 
   const place = async () => {
+    if (busy || !user || !profileReady || !quote || remaining < 0) return;
     setBusy(true);
     setError(null);
     try {
-      if (!user || !profileReady || !quote || remaining < 0) { setBusy(false); return; }
       const id = await placeOrder("/orders", user.id, { ...body, dietary: dietary.trim(), spice_level: spice, kitchen_notes: requests.trim(), expected_delivery_cents: quote.days[0].delivery_fee_cents });
       clearCart();
       router.push("/orders?placed=" + encodeURIComponent(id));
