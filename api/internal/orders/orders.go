@@ -266,7 +266,19 @@ func (s *Service) priceLines(ctx context.Context, q queryer, day string, reqs []
 	return out, total, nil
 }
 
+func checkMinimum(cfg settings.Config, distanceKm float64, date string, cents int) error {
+	rule := cfg.DeliveryRadius
+	minimum := rule.Minimum(distanceKm)
+	if cents < minimum {
+		return fmt.Errorf("%w: for %s, add A$%.2f of food to reach the A$%.2f minimum beyond %g km. Delivery fees are separate", ErrInvalid, date, float64(minimum-cents)/100, float64(minimum)/100, rule.ThresholdKm)
+	}
+	return nil
+}
+
 func (s *Service) priceOrder(ctx context.Context, q queryer, cfg settings.Config, p profile, req CreateReq, manual bool) ([]pricedDay, error) {
+	if !cfg.AllowKitchenNotes && (strings.TrimSpace(req.Dietary) != "" || strings.TrimSpace(req.KitchenNotes) != "") {
+		return nil, fmt.Errorf("%w: only spice level is available. We cannot accommodate dietary restrictions", ErrInvalid)
+	}
 	if req.PaymentMethod != "cod" && req.PaymentMethod != "payid" && req.PaymentMethod != "stripe" {
 		return nil, fmt.Errorf("%w: unknown payment method", ErrInvalid)
 	}
@@ -319,6 +331,9 @@ func (s *Service) priceOrder(ctx context.Context, q queryer, cfg settings.Config
 		}
 		lines, items, err := s.priceLines(ctx, q, d.Date, d.Lines)
 		if err != nil {
+			return nil, err
+		}
+		if err := checkMinimum(cfg, p.distanceKm, d.Date, items); err != nil {
 			return nil, err
 		}
 		meals := 0
@@ -683,6 +698,7 @@ func cancellableStatus(status string) bool {
 }
 
 type dayRow struct {
+	distanceKm                  float64
 	orderDayID, orderID, status string
 	deliverAt                   time.Time
 	itemsCents                  int
@@ -693,10 +709,10 @@ type dayRow struct {
 
 func lockDay(ctx context.Context, tx pgx.Tx, userID, dayID string) (dayRow, error) {
 	var d dayRow
-	err := tx.QueryRow(ctx, `select d.id::text, d.order_id::text, d.status, d.deliver_at, d.items_cents, d.delivery_fee_cents, d.total_cents, o.payment_method
+	err := tx.QueryRow(ctx, `select d.id::text, d.order_id::text, d.status, d.deliver_at, d.items_cents, d.delivery_fee_cents, d.total_cents, o.payment_method, d.distance_km
 		from order_days d join orders o on o.id = d.order_id
 		where d.id::text = $1 and o.user_id = $2 for update of d`, dayID, userID).
-		Scan(&d.orderDayID, &d.orderID, &d.status, &d.deliverAt, &d.itemsCents, &d.feeCents, &d.totalCents, &d.paymentMethod)
+		Scan(&d.orderDayID, &d.orderID, &d.status, &d.deliverAt, &d.itemsCents, &d.feeCents, &d.totalCents, &d.paymentMethod, &d.distanceKm)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return dayRow{}, ErrNotFound
 	}
@@ -725,6 +741,9 @@ func (s *Service) ModifyDay(ctx context.Context, userID, dayID string, reqs []Li
 		}
 		lines, items, err := s.priceLines(ctx, tx, date, reqs)
 		if err != nil {
+			return err
+		}
+		if err := checkMinimum(cfg, d.distanceKm, date, items); err != nil {
 			return err
 		}
 		if err := s.checkCapForModify(ctx, tx, cfg, date, d.orderDayID, lines); err != nil {

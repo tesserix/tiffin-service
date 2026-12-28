@@ -1,4 +1,5 @@
 "use client";
+import { useOrderPreferences } from "@/components/OrderPreferences";
 import { Select } from "@/components/Select";
 import { usePayment } from "@/components/Payment";
 import { Suspense, useState } from "react";
@@ -7,7 +8,7 @@ import { api, placeOrder } from "@/lib/api";
 import { useLoad } from "@/lib/useLoad";
 import { money, longDay, sizeName, priceFor } from "@/lib/format";
 import type { CustomerRow, MenuDay } from "@/lib/types";
-import { Button, Card, ErrorNote, Loading, Field, inputCls } from "@/components/ui";
+import { Button, Card, ErrorNote, Loading, Field } from "@/components/ui";
 
 export default function Manual() {
   return (
@@ -23,7 +24,7 @@ function Form() {
   const [customer, setCustomer] = useState(params.get("customer") ?? "");
   const [date, setDate] = useState("");
   const [qty, setQty] = useState<Record<string, number>>({});
-  const [dietary, setDietary] = useState("");
+  const preferences = useOrderPreferences();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const menu = useLoad(() => api<{ days: MenuDay[] }>("/menu"), "menu");
@@ -49,7 +50,7 @@ function Form() {
     setError(null);
     try {
       await placeOrder("/admin/customers/" + customer + "/orders", customer, {
-        payment_method: method, dietary, days: [{ date, lines }],
+        payment_method: method, ...preferences.values, days: [{ date, lines }],
       });
       router.push("/admin/queue?date=" + date);
     } catch (e) {
@@ -73,7 +74,7 @@ function Form() {
       <Card className="space-y-4">
         <Field label="Customer" hint="Customers need a mobile number and saved delivery address.">
           <Select label="Customer" placeholder="Choose a customer" value={customer}
-            onChange={id => { setCustomer(id); setDietary(""); setQty({}); }}
+            onChange={id => { setCustomer(id); preferences.reset(); setQty({}); }}
             options={customers.data.customers.map(c => ({ value: c.id, label: `${c.name} · ${c.phone_masked} · ${c.email_masked}` }))} />
         </Field>
         <Field label="Delivery day">
@@ -98,17 +99,10 @@ function Form() {
             />
           </label>
         ))}
-        <Field label="Allergies or dietary requirements">
-          <textarea
-            maxLength={500}
-            className={inputCls}
-            value={dietary}
-            onChange={(e) => setDietary(e.target.value)}
-          />
-        </Field>
+        {preferences.fields}
         {picker}
         <ErrorNote message={error} />
-        <Button disabled={busy || !lines.length || !customers.data.customers.some(c => c.id === customer)} type="submit">
+        <Button disabled={busy || preferences.invalid || !lines.length || !customers.data.customers.some(c => c.id === customer)} type="submit">
           Place {method === "payid" ? "PayID" : "cash"} order · {money(items.reduce((n, i) => n + i.price * (qty[i.key] || 0), 0))} plus fees
         </Button>
       </Card>

@@ -138,6 +138,15 @@ export default function SettingsPage() {
       <ErrorNote message={err ?? error} />
       {msg && <p role="status" className="rounded-md border border-[#bfe9d2] bg-leaf-soft px-4 py-2.5 text-leaf">{msg}</p>}
       <Card className="space-y-4">
+        <h2 className="text-lg font-semibold">Order preferences</h2>
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <input type="checkbox" className="size-4 accent-brand" checked={!!cfg.allow_kitchen_notes}
+            onChange={e => set({ allow_kitchen_notes: e.target.checked })} />
+          Ask about dietary requirements and special requests
+        </label>
+        <p className="text-sm text-muted">Leave off to ask only about spice level. Existing kitchen notes stay with their orders.</p>
+      </Card>
+      <Card className="space-y-4">
         <h2 className="text-lg font-semibold">Homepage community counts</h2>
         <p className="text-sm text-muted">Visitors see the number of registered customers. The order total appears automatically from the 11th order. A weekly checkout counts once.</p>
         <label className="flex items-center gap-2 text-sm font-medium">
@@ -153,6 +162,15 @@ export default function SettingsPage() {
           <Field label="PayID" hint="Email, Australian mobile or 11-digit ABN"><input className={inputCls} value={cfg.payid} maxLength={254} onChange={e => set({ payid: e.target.value.trim() })} /></Field>
           <Field label="Registered account name" hint="Exactly as shown by the bank"><input className={inputCls} value={cfg.payid_name} maxLength={100} onChange={e => set({ payid_name: e.target.value })} /></Field>
         </div>
+      </Card>
+      <Card className="space-y-4">
+        <h2 className="text-lg font-semibold">Delivery minimum &amp; catering</h2>
+        <p className="text-sm text-muted">The minimum applies to food per delivery. Distances use the driving route from the kitchen.</p>
+        {cfg.delivery_radius && <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="Beyond (km)"><input className={inputCls} inputMode="decimal" value={cfg.delivery_radius.threshold_km} onChange={e => set({ delivery_radius: { ...cfg.delivery_radius, threshold_km: num(e.target.value) } })} /></Field>
+          <Field label="Food minimum (AUD)"><input className={inputCls} inputMode="decimal" value={cfg.delivery_radius.minimum_cents / 100} onChange={e => set({ delivery_radius: { ...cfg.delivery_radius, minimum_cents: Math.round(num(e.target.value) * 100) } })} /></Field>
+          <Field label="Party radius (km)"><input className={inputCls} inputMode="decimal" value={cfg.delivery_radius.party_km} onChange={e => set({ delivery_radius: { ...cfg.delivery_radius, party_km: num(e.target.value) } })} /></Field>
+        </div>}
       </Card>
       <Card className="space-y-4">
         <h2 className="text-lg font-semibold">Delivery fee by distance</h2>

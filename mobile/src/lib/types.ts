@@ -31,6 +31,8 @@ export type DayRule = { open: boolean; delivery_start: string; delivery_end: str
 export type LoyaltyTier = { name: string; min_lifetime: number; multiplier_pct: number };
 export type LoyaltyConfig = { enabled: boolean; points_per_dollar: number; point_value_cents: number; tiers: LoyaltyTier[] };
 export type PublicConfig = {
+  allow_kitchen_notes?: boolean;
+  delivery_radius?: { threshold_km: number; minimum_cents: number; party_km: number };
   payid_enabled: boolean;
   timezone: string; today: string; currency: string; stripe_enabled: boolean; paused: boolean;
   schedule: DayRule[]; loyalty: LoyaltyConfig;

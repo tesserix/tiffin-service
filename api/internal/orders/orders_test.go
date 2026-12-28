@@ -419,6 +419,14 @@ func TestRoadFeeQuotedPerDayAndCheckedBeforePlacement(t *testing.T) {
 	if err != nil || len(o.Days) != 2 || o.Days[0].DeliveryFeeCents != 350 || o.Days[1].DeliveryFeeCents != 350 {
 		t.Fatal("placed fees differ from quote")
 	}
+	r.km = 15
+	if _, err := e.orders.Quote(ctx, e.userID, req); err != nil {
+		t.Fatal("minimum applied at exactly 15 km")
+	}
+	r.km = 15.001
+	if _, err := e.orders.Quote(ctx, e.userID, req); !errors.Is(err, orders.ErrInvalid) {
+		t.Fatal("minimum must use the driving route")
+	}
 	r.km = 21
 	if again, err := e.orders.Create(ctx, e.userID, req); err != nil || again.ID != o.ID {
 		t.Fatal("retry repriced an existing order")

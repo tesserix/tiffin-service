@@ -5,13 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { availableItem, portionFor } from "@/lib/dishes";
-import { notesRemaining } from "@/lib/kitchen";
+import { useOrderPreferences } from "@/components/OrderPreferences";
+import { FoodNotice, DeliveryNotice } from "@/components/CustomerFooter";
 import { api, placeOrder } from "@/lib/api";
 import { cartKey, cartLines, clearCart, setQty, setRewardQty, useCart, useRewardCart } from "@/lib/cart";
 import { longDay, money, policyText, pointsLabel, priceFor, sizeName } from "@/lib/format";
 import { useStorefrontMenu } from "@/lib/useStorefrontMenu";
 import type { Quote, Reward } from "@/lib/types";
-import { Button, Card, ErrorNote, Field, Loading, Stepper, inputCls } from "@/components/ui";
+import { Button, Card, ErrorNote, Loading, Stepper } from "@/components/ui";
 import { useSession } from "@/components/session";
 
 export default function Checkout() {
@@ -25,10 +26,7 @@ export default function Checkout() {
   const [priced, setPriced] = useState<{ key: string; quote: Quote } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const byDate = new Map(days?.map((d) => [d.date, d] as const));
-  const [dietary, setDietary] = useState("");
-  const [spice, setSpice] = useState("");
-  const [requests, setRequests] = useState("");
-  const remaining = notesRemaining(dietary.trim(), spice, requests.trim());
+  const preferences = useOrderPreferences();
   const [busy, setBusy] = useState(false);
   useEffect(() => { api<{ rewards: Reward[] }>("/rewards").then((r) => setRewards(r.rewards)).catch(() => undefined); }, []);
   const lines = useMemo(() => cartLines(cart, rewardCart), [cart, rewardCart]);
@@ -51,11 +49,11 @@ export default function Checkout() {
   }, [body, profileReady, unavailable, lines.length, quoteKey]);
 
   const place = async () => {
-    if (busy || !user || !profileReady || !quote || remaining < 0) return;
+    if (busy || !user || !profileReady || !quote || preferences.invalid) return;
     setBusy(true);
     setError(null);
     try {
-      const id = await placeOrder("/orders", user.id, { ...body, dietary: dietary.trim(), spice_level: spice, kitchen_notes: requests.trim(), expected_delivery_cents: quote.days[0].delivery_fee_cents });
+      const id = await placeOrder("/orders", user.id, { ...body, ...preferences.values, expected_delivery_cents: quote.days[0].delivery_fee_cents });
       clearCart();
       router.push("/orders?placed=" + encodeURIComponent(id));
     } catch (e) {
@@ -132,23 +130,9 @@ export default function Checkout() {
           <>
             {details}
             <Card className="space-y-3">
-              <h2 className="text-lg font-semibold">Kitchen notes</h2>
-              <p className="text-sm text-muted">Optional · Applies to all meals in this order.</p>
-              <Field label="Allergies or dietary requirements" hint="For severe allergies, confirm with the kitchen before ordering.">
-                <textarea className={inputCls} maxLength={500} value={dietary} onChange={e => setDietary(e.target.value)} />
-              </Field>
-              <Field label="Spice level">
-                <select className={inputCls} value={spice} onChange={e => setSpice(e.target.value)}>
-                  <option value="">Kitchen default</option>
-                  <option value="mild">Mild</option>
-                  <option value="medium">Medium</option>
-                  <option value="hot">Hot</option>
-                </select>
-              </Field>
-              <Field label="Special requests">
-                <textarea className={inputCls} placeholder="e.g. No onion in the chicken curry" maxLength={500} value={requests} onChange={e => setRequests(e.target.value)} />
-              </Field>
-              <p className="text-sm text-muted" role="status">{remaining < 0 ? `Shorten kitchen notes by ${-remaining} characters to place your order.` : `${remaining} characters remaining`}</p>
+              {preferences.fields}
+              <FoodNotice />
+              <DeliveryNotice />
             </Card>
             {!profileReady && <p role="status" className="text-sm font-medium text-brand">Save your phone number and delivery address to continue.</p>}
             {quote && profileReady && (
@@ -169,7 +153,8 @@ export default function Checkout() {
                   </dl>
                 )}
                 {picker}
-                <Button className="mt-4 w-full" disabled={busy || remaining < 0} onClick={place}>{busy ? "Placing order…" : `Place order · ${money(quote.total_cents)}`}</Button>
+                <p className="mt-3 text-sm text-muted">By placing your order, you agree to our <Link className="font-medium text-brand underline" href="/policies" target="_blank" rel="noopener">ordering terms and privacy notice</Link>.</p>
+                <Button className="mt-4 w-full" disabled={busy || preferences.invalid} onClick={place}>{busy ? "Placing order…" : `Place order · ${money(quote.total_cents)}`}</Button>
               </Card>
             )}
             <ErrorNote message={error || menuError} />

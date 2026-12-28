@@ -32,7 +32,11 @@ export type Quote = {
 export type DayRule = { open: boolean; delivery_start: string; delivery_end: string; cutoff_days_before: number; cutoff_time: string };
 export type LoyaltyTier = { name: string; min_lifetime: number; multiplier_pct: number };
 export type LoyaltyConfig = { enabled: boolean; points_per_dollar: number; point_value_cents: number; tiers: LoyaltyTier[] };
-export type PublicConfig = {
+type OrderingRules = {
+  allow_kitchen_notes?: boolean;
+  delivery_radius: { threshold_km: number; minimum_cents: number; party_km: number };
+};
+export type PublicConfig = OrderingRules & {
   payid_enabled: boolean;
   timezone: string; today: string; currency: string; stripe_enabled: boolean; paused: boolean;
   schedule: DayRule[]; loyalty: LoyaltyConfig;
@@ -73,7 +77,7 @@ export type CustomerRow = {
   spent_cents: number; owed_cents: number; last_order: string | null; joined_at: string;
 };
 export type ReviewRow = { chef_rating: number; customer_name: string; item_name: string; rating: number; comment: string; created_at: string };
-export type Settings = {
+export type Settings = OrderingRules & {
   hide_order_count?: boolean;
   payid: string; payid_name: string;
   timezone: string; schedule: DayRule[]; max_meals_per_day: number; pause_orders: boolean;

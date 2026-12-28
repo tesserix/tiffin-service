@@ -202,6 +202,6 @@ database credentials to clients.
 
 Run check-isolation.sql and check-boundaries.sql only in disposable hosted CI.
 After rollout verify the migration record, runtime grants and RLS metadata.
-The expected count is 36 of 39 tables with RLS. All runtime-writable tables
+The expected count is 37 of 40 tables with RLS. All runtime-writable tables
 must have RLS. Invoice downloads return the authorized PDF directly. The API
 can archive it without read access to the archive bucket.

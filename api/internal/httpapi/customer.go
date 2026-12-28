@@ -46,6 +46,7 @@ func (s *Server) publicConfig(c *gin.Context) {
 	today, _ := cfg.Today(s.Now())
 	c.Header("Cache-Control", "public, max-age=0, s-maxage=5")
 	c.JSON(http.StatusOK, gin.H{
+		"allow_kitchen_notes": cfg.AllowKitchenNotes, "delivery_radius": cfg.DeliveryRadius,
 		"timezone": cfg.Timezone, "today": today, "schedule": cfg.Schedule, "paused": cfg.PauseOrders,
 		"delivery_bands": cfg.Bands, "cancellation_tiers": cfg.Tiers, "free_lead_minutes": cfg.FreeLeadMinutes,
 		"loyalty": cfg.Loyalty, "payid_enabled": cfg.PayID != "", "stripe_enabled": s.Orders.StripeEnabled, "currency": "AUD",
