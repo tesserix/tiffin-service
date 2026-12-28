@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/tesserix/tiffin-service/api/internal/menu"
 	"github.com/tesserix/tiffin-service/api/internal/testdb"
 )
@@ -42,7 +44,15 @@ func TestDatabasePortions(t *testing.T) {
 
 func TestConcurrentPortionEditsAndRetries(t *testing.T) {
 	ctx := context.Background()
-	pool := testdb.New(t)
+	// Every connection in the concurrent fixture must carry the cook's claims.
+	cfg := testdb.New(t).Config()
+	cfg.ConnConfig.RuntimeParams["md.scope"] = "fulfilment"
+	cfg.ConnConfig.RuntimeParams["md.email"] = "cook@example.test"
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
 	svc := menu.NewService(menu.NewStore(pool), nil, nil)
 	var actor string
 	if err := pool.QueryRow(ctx, "insert into users(email) values ('cook@example.test') returning id").Scan(&actor); err != nil {

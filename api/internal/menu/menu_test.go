@@ -132,3 +132,11 @@ func TestItemValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestPublicPhotoNamespace(t *testing.T) {
+	for _, key := range []string{"private/payid/fixture.png", "..", "private%2Ffixture", "a\\b"} {
+		if menu.PublicPhotoKey(key) {
+			t.Fatal("private or ambiguous photo key allowed")
+		}
+	}
+}

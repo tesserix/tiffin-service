@@ -36,14 +36,9 @@ type Photos interface {
 	Get(ctx context.Context, key string) (io.ReadCloser, string, error)
 }
 
-type InvoiceArchive interface {
-	orders.ArchiveStore
-	InvoiceLink(context.Context, string, time.Duration) (string, error)
-}
-
 type Deps struct {
 	Publisher    *dispatch.Service
-	Archive      InvoiceArchive
+	Archive      orders.ArchiveStore
 	SocketURL    string
 	SocketKey    string
 	Menu         *menu.Service

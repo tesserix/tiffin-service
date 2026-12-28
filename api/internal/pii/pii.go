@@ -9,15 +9,11 @@ import (
 )
 
 var (
-	emailRe = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
-	phoneRe = regexp.MustCompile(`\+?\d[\d ()\-]{7,}\d`)
+	safePath = regexp.MustCompile(`^/api/v1/(orders|menu|config|rewards|me|notifications)$`)
+	emailRe  = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
+	phoneRe  = regexp.MustCompile(`\+?\d[\d ()\-]{7,}\d`)
 
 	isoDateRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
-
-	sensitiveKeys = map[string]bool{
-		"email": true, "phone": true, "name": true, "address": true, "address_text": true, "line1": true,
-		"suburb": true, "postcode": true, "instructions": true, "comment": true, "customer": true, "token": true, "authorization": true,
-	}
 )
 
 func MaskEmail(e string) string {
@@ -84,7 +80,7 @@ func NewHandler(inner slog.Handler) slog.Handler { return handler{inner} }
 func (h handler) Enabled(ctx context.Context, l slog.Level) bool { return h.inner.Enabled(ctx, l) }
 
 func (h handler) Handle(ctx context.Context, r slog.Record) error {
-	clean := slog.NewRecord(r.Time, r.Level, Redact(r.Message), r.PC)
+	clean := slog.NewRecord(r.Time, r.Level, safeEvent(r.Message), r.PC)
 	r.Attrs(func(a slog.Attr) bool {
 		clean.AddAttrs(scrub(a))
 		return true
@@ -100,28 +96,23 @@ func (h handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	return handler{h.inner.WithAttrs(out)}
 }
 
-func (h handler) WithGroup(name string) slog.Handler { return handler{h.inner.WithGroup(name)} }
+func (h handler) WithGroup(name string) slog.Handler { return handler{h.inner.WithGroup("fields")} }
 
 func scrub(a slog.Attr) slog.Attr {
-	if sensitiveKeys[strings.ToLower(a.Key)] {
-		return slog.String(a.Key, "[redacted]")
-	}
 	v := a.Value.Resolve()
-	switch v.Kind() {
-	case slog.KindGroup:
-		attrs := v.Group()
-		out := make([]any, len(attrs))
-		for i, ga := range attrs {
-			out[i] = scrub(ga)
+	if v.Kind() == slog.KindGroup {
+		group := v.Group()
+		out := make([]any, len(group))
+		for i, field := range group {
+			out[i] = scrub(field)
 		}
-		return slog.Group(a.Key, out...)
-	case slog.KindString:
-		return slog.String(a.Key, Redact(v.String()))
-	case slog.KindAny:
-		if err, ok := v.Any().(error); ok {
-			return slog.String(a.Key, Redact(err.Error()))
-		}
-		return slog.String(a.Key, Redact(v.String()))
+		return slog.Group("fields", out...)
 	}
-	return slog.Attr{Key: a.Key, Value: v}
+	if a.Key == "path" && v.Kind() == slog.KindString && safePath.MatchString(v.String()) {
+		return a
+	}
+	if (a.Key == "status" || a.Key == "ms") && v.Kind() == slog.KindInt64 {
+		return a
+	}
+	return slog.String("field", "[redacted]")
 }

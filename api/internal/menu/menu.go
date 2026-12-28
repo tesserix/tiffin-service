@@ -77,6 +77,9 @@ var itemCols = fmt.Sprintf(`id, name, description, kind, price_cents, `+imgCover
 
 var imageKey = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$`)
 
+// PublicPhotoKey excludes nested private objects such as payment receipts.
+func PublicPhotoKey(key string) bool { return imageKey.MatchString(key) }
+
 // CheckImageCount is the one rule for how many images an item may have: at most 5, and at least 1 while it is for sale.
 func CheckImageCount(n int, active bool) error {
 	switch {

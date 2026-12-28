@@ -94,18 +94,3 @@ func (s *S3) EnsureBucket(ctx context.Context) error {
 	}
 	return fmt.Errorf("ensure bucket %s: %w", s.bucket, last)
 }
-
-// InvoiceLink presigns a single PDF. The handler must authorize the order first.
-func (s *S3) InvoiceLink(ctx context.Context, id string, ttl time.Duration) (string, error) {
-	req, err := s3.NewPresignClient(s.client).PresignGetObject(ctx, &s3.GetObjectInput{
-		Bucket:                     &s.bucket,
-		Key:                        aws.String("orders/" + id + "/invoice.pdf"),
-		ResponseContentDisposition: aws.String(`attachment; filename="MD-` + id + `.pdf"`),
-		ResponseContentType:        aws.String("application/pdf"),
-		ResponseCacheControl:       aws.String("private, no-store"),
-	}, func(opts *s3.PresignOptions) { opts.Expires = ttl })
-	if err != nil {
-		return "", errors.New("unable to sign invoice")
-	}
-	return req.URL, nil
-}

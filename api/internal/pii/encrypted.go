@@ -36,13 +36,7 @@ func (h *encrypted) WithAttrs([]slog.Attr) slog.Handler { return h }
 func (h *encrypted) WithGroup(string) slog.Handler { return h }
 
 func (h *encrypted) Handle(_ context.Context, record slog.Record) error {
-	event := record.Message
-	switch event {
-	case "request", "panic", "request failed", "listening", "fatal", "archive failed",
-		"notification dispatch failed", "notification deferred to scheduled retry", "expire chats":
-	default:
-		event = "other"
-	}
+	event := safeEvent(record.Message)
 	fields := map[string]any{"event": event, "level": int(record.Level)}
 	record.Attrs(func(a slog.Attr) bool {
 		if event == "request" && (a.Key == "status" || a.Key == "ms") && a.Value.Kind() == slog.KindInt64 {
@@ -65,4 +59,16 @@ func (h *encrypted) Handle(_ context.Context, record slog.Record) error {
 		"time": stamp,
 		field:  h.box.Seal(nil, nil, body, []byte(stamp)),
 	})
+}
+
+func safeEvent(event string) string {
+	switch event {
+	case "request", "panic", "request failed", "listening", "fatal", "archive failed",
+		"notification dispatch failed", "notification deferred to scheduled retry", "expire chats",
+		"automatic acceptance failed", "deliveries automatically accepted", "community totals unavailable",
+		"report response interrupted":
+		return event
+	default:
+		return "other"
+	}
 }

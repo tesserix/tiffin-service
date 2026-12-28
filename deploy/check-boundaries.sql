@@ -1,0 +1,60 @@
+-- Hosted disposable database only. Exercise real runtime privileges.
+\set ON_ERROR_STOP on
+BEGIN;
+SET LOCAL timezone='Australia/Melbourne';
+INSERT INTO users(id,email) VALUES
+ ('00000000-0000-0000-0000-000000000001','customer@example.test'),
+ ('00000000-0000-0000-0000-000000000002','driver@example.test'),
+ ('00000000-0000-0000-0000-000000000003','owner@example.test');
+INSERT INTO driver_emails VALUES ('driver@example.test');
+INSERT INTO items(name,kind,price_cents) VALUES ('Fixture','item',100);
+INSERT INTO orders(id,user_id,payment_method,owed_applied_cents)
+ SELECT id,id,'cod',250 FROM users WHERE email='customer@example.test';
+INSERT INTO order_days(order_id,day,deliver_at,items_cents,delivery_fee_cents,total_cents,address_text,distance_km,status)
+ SELECT id,current_date+n,now(),100,0,100,'fixture',1,
+ CASE WHEN n=0 THEN 'placed' ELSE 'ready' END FROM orders CROSS JOIN (VALUES (0),(1),(20)) days(n);
+SET LOCAL ROLE mothersden_app;
+DO $$ BEGIN
+ IF EXISTS (SELECT FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r'
+   AND has_table_privilege(current_user,oid,'INSERT,UPDATE,DELETE') AND NOT relrowsecurity)
+ THEN RAISE EXCEPTION 'writable table without RLS'; END IF;
+END $$;
+SET LOCAL md.scope='customer';
+SET LOCAL md.actor='00000000-0000-0000-0000-000000000001';
+SET LOCAL md.email='driver@example.test';
+DO $$ BEGIN
+ IF EXISTS(SELECT FROM orders) OR EXISTS(SELECT FROM order_days) OR EXISTS(SELECT FROM notifications)
+ THEN RAISE EXCEPTION 'identity mismatch gave access'; END IF;
+END $$;
+SET LOCAL md.email='customer@example.test';
+DO $$ BEGIN
+ IF (SELECT count(*) FROM order_days)<>3 OR NOT EXISTS(SELECT FROM items)
+ THEN RAISE EXCEPTION 'customer reads failed'; END IF;
+ UPDATE items SET price_cents=1;
+ IF FOUND THEN RAISE EXCEPTION 'customer changed pricing'; END IF;
+ BEGIN
+   INSERT INTO settings(key,value) VALUES ('fixture','{}');
+   RAISE EXCEPTION 'customer wrote settings';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $$;
+SET LOCAL md.scope='fulfilment';
+SET LOCAL md.actor='00000000-0000-0000-0000-000000000002';
+SET LOCAL md.email='driver@example.test';
+DO $$ BEGIN
+ IF (SELECT count(*) FROM order_days)<>1 OR
+    (SELECT collect_cents FROM day_collections) IS DISTINCT FROM 100
+ THEN RAISE EXCEPTION 'sibling day visible or carried fee charged twice'; END IF;
+ UPDATE order_days SET status='out_for_delivery' WHERE day<>current_date+1;
+ IF FOUND THEN RAISE EXCEPTION 'worker updated hidden day'; END IF;
+ UPDATE order_days SET status='out_for_delivery' WHERE day=current_date+1;
+ IF NOT FOUND THEN RAISE EXCEPTION 'driver cannot dispatch'; END IF;
+END $$;
+SET LOCAL md.scope='vendor';
+SET LOCAL md.actor='00000000-0000-0000-0000-000000000003';
+SET LOCAL md.email='owner@example.test';
+DO $$ BEGIN
+ UPDATE items SET price_cents=200;
+ IF NOT FOUND THEN RAISE EXCEPTION 'owner cannot change pricing'; END IF;
+END $$;
+ROLLBACK;

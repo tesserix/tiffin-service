@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, ApiError, cognito, getToken, setToken } from "@/lib/api";
+import { clearCart } from "@/lib/cart";
 import type { Address, PublicConfig, User } from "@/lib/types";
 
 type Session = {
@@ -19,6 +20,14 @@ export const useSession = () => {
   if (!v) throw new Error("useSession outside provider");
   return v;
 };
+
+const accountKey = "tiffin.account";
+
+export function resetAccount() {
+  clearCart();
+  window.localStorage.removeItem(accountKey);
+  window.localStorage.setItem("tiffin.logout", String(Date.now()));
+}
 
 function accessDenied(error: unknown) {
   return error instanceof ApiError && (error.status === 401 || error.status === 403);
@@ -47,6 +56,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (cognito || getToken()) {
       try {
         const me = await loadProfile();
+        const previous = window.localStorage.getItem(accountKey);
+        if (previous && previous !== me.user.id) clearCart();
+        window.localStorage.setItem(accountKey, me.user.id);
         setUser({ ...me.user, picture: me.picture });
         setAddress(me.address ?? null);
       } catch (error) {
@@ -55,6 +67,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (!cognito) setToken(null);
+        if (window.localStorage.getItem(accountKey)) resetAccount();
         setUser(null);
         setAddress(null);
       }
@@ -66,8 +79,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // A login in another tab changes the bearer token for every tab.
     const syncSession = (event: StorageEvent) => {
-      if (event.key === null || event.key === "tiffin.token" || event.key === "tiffin.logout") window.location.reload();
+      if (event.key === null || event.key === accountKey || event.key === "tiffin.token" || event.key === "tiffin.logout") window.location.reload();
     };
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload();
+    };
+    window.addEventListener("pageshow", restore);
     window.addEventListener("storage", syncSession);
     // Recheck the kitchen date across midnight, including tabs waking from sleep.
     const controller = new AbortController();
@@ -97,6 +114,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       window.clearInterval(timer);
       window.removeEventListener("focus", syncConfig);
       document.removeEventListener("visibilitychange", syncConfig);
+      window.removeEventListener("pageshow", restore);
       window.removeEventListener("storage", syncSession);
     };
   }, [refresh]);
@@ -111,11 +129,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(() => {
     if (cognito) {
       void api("/auth/logout", { method: "POST" }).then(() => {
-        window.localStorage.setItem("tiffin.logout", String(Date.now()));
+        resetAccount();
         window.location.replace("/login");
       }).catch(() => setLogoutError(true));
       return;
     }
+    resetAccount();
     setToken(null);
     setUser(null);
     setAddress(null);

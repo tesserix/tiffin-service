@@ -120,6 +120,8 @@ func TestPayIDAtDelivery(t *testing.T) {
 		t.Fatal("expected private PDF")
 	}
 	a.must("GET", invoice, owner, nil, 404)
+	a.must("GET", invoice, a.login("other@example.test"), nil, 404)
+	a.must("GET", invoice, "", nil, 401)
 	a.must("GET", "/api/v1/admin/orders?days=30", u, nil, 403)
 	a.must("POST", path, owner, delivered, 409)
 	a.must("POST", "/api/v1/admin/customers/"+id+"/orders", owner, body, 201)
