@@ -303,14 +303,6 @@ func (s *Server) invoice(c *gin.Context) {
 			c.AbortWithStatus(http.StatusServiceUnavailable)
 			return
 		}
-		link, err := s.Archive.InvoiceLink(ctx, id, time.Minute)
-		if err != nil {
-			c.AbortWithStatus(http.StatusServiceUnavailable)
-			return
-		}
-		c.Header("Referrer-Policy", "no-referrer")
-		c.JSON(http.StatusOK, gin.H{"url": link, "expires_in": 60})
-		return
 	}
 	c.Header("Content-Disposition", `attachment; filename="invoice-`+c.Param("id")+`.pdf"`)
 	c.Header("X-Content-Type-Options", "nosniff")

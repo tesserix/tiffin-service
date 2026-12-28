@@ -158,7 +158,7 @@ func run(log *slog.Logger) error {
 		}
 		go expireChats(ctx, chats, log)
 	}
-	var archive httpapi.InvoiceArchive
+	var archive orders.ArchiveStore
 	if bucket := os.Getenv("ARCHIVE_BUCKET"); bucket != "" {
 		archive, err = media.NewS3(ctx, media.Config{Bucket: bucket, Region: os.Getenv("AWS_REGION")})
 		if err != nil {
@@ -186,6 +186,7 @@ func run(log *slog.Logger) error {
 	})
 	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: handler,
 		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelError),
+
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 
 	errc := make(chan error, 1)

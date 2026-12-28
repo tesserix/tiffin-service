@@ -10,8 +10,8 @@ import (
 
 var (
 	safePath = regexp.MustCompile(`^/api/v1/(orders|menu|config|rewards|me|notifications)$`)
-	emailRe = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
-	phoneRe = regexp.MustCompile(`\+?\d[\d ()\-]{7,}\d`)
+	emailRe  = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
+	phoneRe  = regexp.MustCompile(`\+?\d[\d ()\-]{7,}\d`)
 
 	isoDateRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 )
