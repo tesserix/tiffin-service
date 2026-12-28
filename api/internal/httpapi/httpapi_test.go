@@ -191,11 +191,14 @@ func TestOrderJourneyFromMenuToKitchenToCancellation(t *testing.T) {
 
 	stranger := a.login("mallory@example.com")
 	a.must("POST", "/api/v1/order-days/"+dayID+"/cancel", stranger, nil, 404)
-	res := a.must("POST", "/api/v1/order-days/"+dayID+"/cancel", cust, nil, 200)
+	res := a.must("POST", "/api/v1/order-days/"+dayID+"/cancel", cust, map[string]string{"reason": "Plans changed"}, 200)
 	if res["fee_cents"].(float64) != 0 {
 		t.Fatalf("cancel 2 days ahead fee = %v, want 0", res["fee_cents"])
 	}
 	mine := a.must("GET", "/api/v1/orders", cust, nil, 200)
+	if mine["orders"].([]any)[0].(map[string]any)["days"].([]any)[0].(map[string]any)["cancel_reason"] != "Plans changed" {
+		t.Fatal("missing customer reason")
+	}
 	if st := mine["orders"].([]any)[0].(map[string]any)["days"].([]any)[0].(map[string]any)["status"]; st != "cancelled" {
 		t.Fatalf("status = %v, want cancelled", st)
 	}
@@ -478,5 +481,30 @@ func TestManualCapExceptionAndPrivateOrderEvents(t *testing.T) {
 	a.must("POST", "/api/v1/notifications/read", u, ack, 204)
 	if events(u)[0].(map[string]any)["seen"] != true {
 		t.Fatal("receipt not saved")
+	}
+}
+
+func TestOwnerCancellationWithReason(t *testing.T) {
+	a := newApp(t, true)
+	owner := a.login("samyak.rout@gmail.com")
+	id, _ := a.placeOrderAs(owner, "customer@example.test")
+	customer := a.login("customer@example.test")
+	path := "/api/v1/admin/queue/" + id + "/cancel"
+	body := map[string]string{"reason": " Kitchen closed "}
+	a.must("POST", path, customer, body, 403)
+	a.must("POST", path, owner, map[string]string{"reason": "  "}, 400)
+	a.must("POST", path, owner, map[string]string{"reason": strings.Repeat("x", 401)}, 400)
+	result := a.must("POST", path, owner, body, 200)
+	if result["fee_cents"] != float64(0) {
+		t.Fatal("owner cancellation charged a fee")
+	}
+	a.must("POST", path, owner, body, 409)
+	orders := a.must("GET", "/api/v1/orders", customer, nil, 200)["orders"].([]any)
+	day := orders[0].(map[string]any)["days"].([]any)[0].(map[string]any)
+	queue := a.must("GET", "/api/v1/admin/queue?date=2026-12-22", owner, nil, 200)
+	for _, record := range []map[string]any{day, queue["cards"].([]any)[0].(map[string]any)} {
+		if record["status"] != "cancelled" || record["cancel_reason"] != "Kitchen closed" || record["cancelled_by"] != "admin" {
+			t.Fatal("missing cancellation details")
+		}
 	}
 }

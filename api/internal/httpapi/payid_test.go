@@ -1,6 +1,10 @@
 package httpapi_test
 
 import (
+	"bytes"
+	"image"
+	"image/png"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -43,8 +47,34 @@ func TestPayIDAtDelivery(t *testing.T) {
 	}
 	day := o["days"].([]any)[0].(map[string]any)
 	ref := day["payment_reference"].(string)
-	if len(ref) < 10 || day["collect_cents"] != float64(1400) {
+	if !strings.Contains(ref, strings.ToUpper(o["id"].(string)[:8])) || len(ref) < 10 || day["collect_cents"] != float64(1400) {
 		t.Fatal(day)
+	}
+	proof := "/api/v1/order-days/" + day["id"].(string) + "/payid-proof"
+	view := "/api/v1/admin/queue/" + day["id"].(string) + "/payid-proof"
+	upload := func(token string, data []byte, want int) {
+		t.Helper()
+		file, ct := multipartFile("proof.png", data)
+		req := httptest.NewRequest("POST", proof, file)
+		req.Header.Set("Content-Type", ct)
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		a.h.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("upload status %d want %d", w.Code, want)
+		}
+	}
+	var img bytes.Buffer
+	if err := png.Encode(&img, image.NewRGBA(image.Rect(0, 0, 12, 12))); err != nil {
+		t.Fatal(err)
+	}
+	upload(u, []byte("invalid"), 400)
+	upload(a.login("other@example.test"), img.Bytes(), 404)
+	upload(u, img.Bytes(), 204)
+	upload(u, img.Bytes(), 409)
+	a.must("GET", view, u, nil, 403)
+	if code, _, raw := a.do("GET", view, owner, nil); code != 200 || len(raw) == 0 {
+		t.Fatal("owner could not read private receipt")
 	}
 	cfg["payid"] = "replacement@example.test"
 	a.must("PUT", settings, owner, cfg, 200)
@@ -57,7 +87,7 @@ func TestPayIDAtDelivery(t *testing.T) {
 	for _, card := range cards {
 		c := card.(map[string]any)
 		if c["id"] == day["id"] {
-			found = c["payment_reference"] == ref && c["collect_cents"] == day["collect_cents"]
+			found = c["has_payid_proof"] == true && c["payment_reference"] == ref && c["collect_cents"] == day["collect_cents"]
 		}
 	}
 	if !found {

@@ -34,7 +34,7 @@ def exercise(browser, staff):
             return route.fulfill(path=Path("out") / (path.strip("/") + ".html"))
         day = dict(status=progress[0], id="day", order_id="abcd1234", date=date,
                    deliver_at=date+"T07:00:00Z", deliver_until=date+"T08:00:00Z",
-                   total_cents=1400, delivery_fee_cents=0, collect_cents=1400,
+                   can_cancel=progress[0] == "accepted", cancel_fee_now_cents=0, total_cents=1400, delivery_fee_cents=0, collect_cents=1400,
                    customer_name="Maya", distance_km=2, payment_method="cod",
                    dietary="Peanut allergy", rewards=[], history=[],
                    lines=[dict(id="line", name="Dal", qty=2, item_id="dal", unit_price_cents=700)])
@@ -97,6 +97,15 @@ def exercise(browser, staff):
         page.keyboard.press("Escape")
         expect(page.get_by_role("dialog")).to_have_count(0)
         expect(page.locator('[aria-current="step"]')).to_have_text("Accepted")
+    page.get_by_role("button", name="Cancel delivery" if staff else "Cancel", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    submit = dialog.get_by_role("button", name="Cancel delivery", exact=True)
+    expect(submit).to_be_disabled()
+    dialog.get_by_label("Cancellation reason").fill("Plans changed")
+    with page.expect_request("**/day/cancel") as sent:
+        submit.click()
+    assert sent.value.post_data_json == {"reason": "Plans changed"}
+    expect(dialog).to_have_count(0)
     progress[0] = "ready"
     sockets[-1].send("refresh")
     if staff:
