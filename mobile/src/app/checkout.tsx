@@ -2,10 +2,10 @@ import { notesRemaining } from "@/lib/kitchen";
 import { availableItem, parseItem, mealPrice } from "@/lib/portal";
 import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button, Empty, ErrorState, Loading, Stepper } from "@/components/ui";
-import { api } from "@/lib/api";
+import { api, API_URL } from "@/lib/api";
 import { useCart } from "@/lib/cart";
 import { longDay, money, policyText } from "@/lib/format";
 import { useSession } from "@/lib/session";
@@ -27,7 +27,8 @@ export default function Checkout() {
   const [dietary, setDietary] = useState("");
   const [spice, setSpice] = useState("");
   const [requests, setRequests] = useState("");
-  const remaining = notesRemaining(dietary.trim(), spice, requests.trim());
+  const extras = config?.allow_kitchen_notes === true;
+  const remaining = extras ? notesRemaining(dietary.trim(), spice, requests.trim()) : 500;
   const [cash, setCash] = useState(false);
   const method = config?.payid_enabled && !cash ? "payid" : "cod";
   const body = useMemo(() => ({ payment_method: method, days: lines }), [lines, method]);
@@ -54,7 +55,7 @@ export default function Checkout() {
     setBusy(true);
     setError(null);
     try {
-      const order = { ...body, dietary: dietary.trim(), spice_level: spice, kitchen_notes: requests.trim() };
+      const order = { ...body, spice_level: spice, expected_delivery_cents: quote.days[0].delivery_fee_cents, ...(extras ? { dietary: dietary.trim(), kitchen_notes: requests.trim() } : {}) };
       const basket = JSON.stringify([user?.id, order]);
       if (attempt.current.basket !== basket) {
         attempt.current = { basket, id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) };
@@ -115,11 +116,12 @@ export default function Checkout() {
           </View>
         ) : quote && (
           <View style={s.card}>
-            <Text style={s.day}>Kitchen notes</Text>
-            <Text>Optional · Applies to every meal. For severe allergies, confirm with the kitchen before ordering.</Text>
+            <Text>Our home-cooked meals may contain gluten and other allergens. Please do not order if you have food allergies or dietary restrictions.</Text>
+            {extras && <>
             <Text>Allergies or dietary requirements</Text>
             <TextInput style={s.input} accessibilityLabel="Allergies or dietary requirements" multiline maxLength={500} value={dietary} onChangeText={setDietary} />
-            <Text>Spice level</Text>
+            </>}
+            <Text style={s.day}>Spice level</Text>
             <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
               {["", "mild", "medium", "hot"].map(level => (
                 <Pressable key={level} accessibilityRole="radio" accessibilityState={{ checked: spice === level }} onPress={() => setSpice(level)} style={{ padding: 12 }}>
@@ -127,9 +129,11 @@ export default function Checkout() {
                 </Pressable>
               ))}
             </View>
+            {extras && <>
             <Text>Special requests</Text>
             <TextInput style={s.input} accessibilityLabel="Special requests" multiline maxLength={500} value={requests} onChangeText={setRequests} />
             <Text style={remaining < 0 ? s.error : s.policy}>{remaining < 0 ? `Shorten kitchen notes by ${-remaining} characters to place your order.` : `${remaining} characters remaining`}</Text>
+            </>}
             <Text style={s.day}>Summary</Text>
             {quote.days.map((d) => <View key={d.date} style={s.row}><Text style={{ color: color.muted }}>{longDay(d.date)}</Text><Text>{money(d.items_cents)}</Text></View>)}
             <View style={s.row}><Text style={{ color: color.muted }}>Delivery ({quote.distance_km.toFixed(1)} km × {quote.days.length})</Text><Text>{money(quote.days.reduce((t, d) => t + d.delivery_fee_cents, 0))}</Text></View>
@@ -145,6 +149,7 @@ export default function Checkout() {
               })}
             </View>}
             <Text style={s.note}>{method === "payid" ? "Pay after ordering. Use the reference for each day in Orders. Share your screenshot on the website." : "Pay the driver in cash."}</Text>
+            <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(API_URL + "/policies")}><Text style={s.policy}>By ordering you agree to our ordering terms. Read our privacy notice and terms.</Text></Pressable>
             <Button label={busy ? "Placing order…" : `Place order · ${money(quote.total_cents)}`} disabled={busy || remaining < 0} onPress={place} />
           </View>
         )}

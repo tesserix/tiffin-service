@@ -35,7 +35,7 @@ function Kitchen({ initial }: { initial: string | null }) {
   const decide = useDecision();
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
-  const [filter, setFilter] = useState("open");
+  const [filter, setFilter] = useState("all");
   const [cancelDay, setCancelDay] = useState<KCard | null>(null);
   const [busy, setBusy] = useState(false);
   const [date, setDate] = useState<string | null>(null);
@@ -91,6 +91,8 @@ function Kitchen({ initial }: { initial: string | null }) {
     }
   }
   const search = query.trim().toLowerCase().replace(/^#/, "");
+  const group = (c: KCard) => c.status === "placed" ? 0 : c.status === "delivered" ? 2 : 1;
+  const headings = ["Awaiting acceptance", "In progress", "Completed"];
   const visible = live.filter(c => {
     const match = [c.customer_name, c.order_id, c.dietary, c.area, ...(c.lines?.map(l => l.name) ?? [])].join(" ").toLowerCase().includes(search);
     if (!match) return false;
@@ -99,7 +101,7 @@ function Kitchen({ initial }: { initial: string | null }) {
       return last?.action === "claim" && last.actor === user?.id;
     });
     return filter === "all" || (filter === "open" ? c.status !== "delivered" : c.status === filter);
-  });
+  }).sort((a, b) => group(a) - group(b));
   const pageSize = 25;
   const start = Math.min(offset, Math.max(0, Math.ceil(visible.length / pageSize) - 1) * pageSize);
   const page = visible.slice(start, start + pageSize);
@@ -110,15 +112,15 @@ function Kitchen({ initial }: { initial: string | null }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Kitchen</h1>
         {user?.is_admin && <Link className="rounded-xl border border-line bg-white px-4 py-3 text-sm font-semibold text-brand shadow-xs hover:bg-brand-soft" href="/admin/manual">Add order manually</Link>}
-        <DayNavigator day={day} today={config.today} onChange={value => { setDate(value); setOffset(0); hide(); }} />
+        <DayNavigator day={day} today={config.today} onChange={value => { setDate(value); setFilter("all"); setQuery(""); setOffset(0); hide(); }} />
       </div>
       <p className="-mt-3 text-muted">{longDay(day)} · {connected ? "Live updates" : "Auto-refresh every 15 seconds"}</p>
       <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-        <input type="search" aria-label="Search orders" placeholder="Customer, order number, dish or allergy" className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-white px-3 py-2" value={query} onChange={e => { setQuery(e.target.value); setOffset(0); hide(); }} />
+        <input type="search" aria-label="Search orders" placeholder="Customer, order number, dish or kitchen note" className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-white px-3 py-2" value={query} onChange={e => { setQuery(e.target.value); setOffset(0); hide(); }} />
         <Select label="Filter kitchen" className="sm:w-64" value={filter} onChange={value => { setFilter(value); setOffset(0); hide(); }} options={[
+          { value: "all", label: "All orders" },
           { value: "open", label: "Open orders" },
           { value: "mine", label: "My cooking" },
-          { value: "all", label: "All active and delivered" },
           ...Object.entries(statusLabel).filter(([value]) => value !== "cancelled").map(([value, label]) => ({ value, label })),
         ]} />
       </div>
@@ -135,7 +137,7 @@ function Kitchen({ initial }: { initial: string | null }) {
 
         <div className="space-y-3">
           {!queue.data && <Loading />}
-          {queue.data && live.length === 0 && <Card className="text-muted">No orders for this day.</Card>}
+          {queue.data && cards.length === 0 && <Card className="text-muted">No orders for this day.</Card>}
           {live.length > 0 && visible.length === 0 && <Card>No matching orders. Try another filter.</Card>}
           {visible.length > pageSize && (
             <nav aria-label="Kitchen orders" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-white p-2">
@@ -144,13 +146,15 @@ function Kitchen({ initial }: { initial: string | null }) {
               <Button variant="ghost" aria-label="Next orders" disabled={start + pageSize >= visible.length} onClick={() => { hide(); setOffset(start + pageSize); }}>Next</Button>
             </nav>
           )}
-          {page.map((c) => {
+          {page.map((c, index) => {
             const access = user?.is_admin || (c.status === "preparing" && c.lines?.some(line => {
               const last = c.history?.find(e => e.line === line.id);
               return last?.action === "claim" && last.actor === user?.id;
             }));
             return (
-            <Card key={c.id}>
+            <div key={c.id}>
+            {(index === 0 || group(page[index - 1]) !== group(c)) && <h2 className="mb-2 text-sm font-semibold text-brand">{headings[group(c)]}</h2>}
+            <Card>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <p className="text-xs font-semibold text-brand">#{c.order_id.slice(0, 8).toUpperCase()} · {new Date(c.deliver_at).toLocaleTimeString("en-AU", { timeZone: config.timezone, hour: "numeric", minute: "2-digit" })} · {c.area}</p>
@@ -159,7 +163,7 @@ function Kitchen({ initial }: { initial: string | null }) {
                 </div>
                 <Chip tone={statusTone(c.status)}>{statusLabel[c.status]}</Chip>
               </div>
-              {c.dietary&&<p className="mt-2 whitespace-pre-wrap break-words rounded-md bg-amber-100 p-3 font-semibold text-amber-950">Allergies &amp; kitchen notes · {c.dietary}</p>}
+              {c.dietary&&<p className="mt-2 whitespace-pre-wrap break-words rounded-md bg-amber-100 p-3 font-semibold text-amber-950">{c.dietary}</p>}
               <ul className="my-3 divide-y divide-line border-y border-line">{c.lines?.map(l => {
                 const last = c.history?.find(e => e.line === l.id);
                 const assigned = last?.action === "claim";
@@ -201,10 +205,11 @@ function Kitchen({ initial }: { initial: string | null }) {
                 {next[c.status] && (c.status === "placed" || user?.is_admin && ["ready", "out_for_delivery"].includes(c.status)) && <Button disabled={busy} size="sm" onClick={() => advance(c, next[c.status])}>{verb[next[c.status]]}</Button>}
               </div>
             </Card>
+            </div>
           ); })}
           {cancelDay && <CancelDelivery admin day={cancelDay} onClose={() => setCancelDay(null)} onDone={() => { setCancelDay(null); reloadQ(); }} />}
           {cancelled.length > 0 && (
-            <details className="rounded-lg border border-line px-4 py-3 text-sm text-muted">
+            <details open className="rounded-lg border border-line px-4 py-3 text-sm text-muted">
               <summary className="cursor-pointer">{cancelled.length} cancelled</summary>
               <ul className="mt-2 space-y-1">{cancelled.map((c) => <li key={c.id} className="wrap-anywhere">#{c.order_id.slice(0, 8).toUpperCase()} · {c.customer_name || "Customer"}{c.cancel_fee_cents > 0 ? ` — fee ${money(c.cancel_fee_cents)}` : " — no fee"}{c.cancel_reason && <p>Cancelled by {c.cancelled_by === "admin" ? "the kitchen" : "the customer"} · {c.cancel_reason}</p>}{user?.is_admin && c.has_payid_proof && <ReceiptViewer card={c} />}</li>)}</ul>
             </details>

@@ -6,6 +6,8 @@ INSERT INTO users(id,email) VALUES
  ('00000000-0000-0000-0000-000000000001','customer@example.test'),
  ('00000000-0000-0000-0000-000000000002','driver@example.test'),
  ('00000000-0000-0000-0000-000000000003','owner@example.test');
+INSERT INTO addresses(user_id,line1,suburb,postcode,lat,lng,distance_km,route_points,route_checked_at)
+ SELECT id,'fixture','fixture','3000',-37,144,6,ARRAY[-37,144,-37,144],now() FROM users;
 INSERT INTO driver_emails VALUES ('driver@example.test');
 INSERT INTO items(name,kind,price_cents) VALUES ('Fixture','item',100);
 INSERT INTO orders(id,user_id,payment_method,owed_applied_cents)
@@ -23,13 +25,16 @@ SET LOCAL md.scope='customer';
 SET LOCAL md.actor='00000000-0000-0000-0000-000000000001';
 SET LOCAL md.email='driver@example.test';
 DO $$ BEGIN
- IF EXISTS(SELECT FROM orders) OR EXISTS(SELECT FROM order_days) OR EXISTS(SELECT FROM notifications)
+ IF EXISTS(SELECT FROM addresses) OR EXISTS(SELECT FROM orders) OR EXISTS(SELECT FROM order_days) OR EXISTS(SELECT FROM notifications)
  THEN RAISE EXCEPTION 'identity mismatch gave access'; END IF;
 END $$;
 SET LOCAL md.email='customer@example.test';
 DO $$ BEGIN
  IF (SELECT count(*) FROM order_days)<>3 OR NOT EXISTS(SELECT FROM items)
  THEN RAISE EXCEPTION 'customer reads failed'; END IF;
+ IF (SELECT count(*) FROM addresses)<>1 THEN RAISE EXCEPTION 'foreign address visible'; END IF;
+ UPDATE addresses SET route_checked_at=now() WHERE user_id<>md_actor();
+ IF FOUND THEN RAISE EXCEPTION 'foreign route overwritten'; END IF;
  UPDATE items SET price_cents=1;
  IF FOUND THEN RAISE EXCEPTION 'customer changed pricing'; END IF;
  BEGIN

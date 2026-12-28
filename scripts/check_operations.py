@@ -23,6 +23,7 @@ def exercise(browser, staff):
     sockets = []
     progress = ["accepted"]
     burst = [False]
+    mixed = [True]
     date = "2026-12-29"
 
     def respond(route):
@@ -66,6 +67,9 @@ def exercise(browser, staff):
             return route.fulfill(json=dict(address="42 Fixture Street", phone="0400111222", instructions="Gate 1"))
         if path.endswith("/queue"):
             cards = [dict(day, id=str(i), order_id=f"{i:08d}", customer_name=f"Guest {i}") for i in range(1000)] if burst[0] else [day]
+            if mixed[0]:
+                cards = [dict(day, status="delivered", id="done", customer_name="Completed guest"), day,
+                         dict(day, status="placed", id="new", customer_name="Pending guest")]
             return route.fulfill(json=dict(date=date, cards=cards))
         return route.fulfill(status=204)
 
@@ -77,6 +81,12 @@ def exercise(browser, staff):
     if staff:
         expect(join).to_have_count(0)
         filters = page.get_by_role("combobox", name="Filter kitchen")
+        expect(filters).to_contain_text("All orders")
+        expect(page.locator("h3").filter(has_text="guest")).to_have_text(["Pending guest", "Completed guest"])
+        expect(page.get_by_role("button", name="Accept", exact=True)).to_be_visible()
+        mixed[0] = False
+        sockets[-1].send("refresh")
+        expect(page.get_by_text("Pending guest")).to_have_count(0)
         filters.click()
         page.get_by_role("option", name="My cooking").click()
         expect(page.get_by_text("No matching orders.", exact=False)).to_be_visible()
@@ -181,6 +191,8 @@ def check_preorder(browser, width):
     page.goto("http://localhost:4173/")
     community = page.get_by_role("region", name="Our community")
     expect(community).to_have_text("1 customer")
+    expect(page.get_by_text("may contain gluten", exact=False)).to_be_visible()
+    expect(page.get_by_role("link", name="Privacy & ordering terms")).to_have_attribute("href", "/policies")
     summary = page.locator("summary").filter(has_text="Preorder for the week")
     expect(summary).to_be_in_viewport()
     assert summary.bounding_box()["y"] < page.get_by_role("heading", name="Delivery date").bounding_box()["y"]

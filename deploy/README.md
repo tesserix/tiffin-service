@@ -202,6 +202,16 @@ database credentials to clients.
 
 Run check-isolation.sql and check-boundaries.sql only in disposable hosted CI.
 After rollout verify the migration record, runtime grants and RLS metadata.
-The expected count is 36 of 39 tables with RLS. All runtime-writable tables
+The expected count is 37 of 40 tables with RLS. All runtime-writable tables
 must have RLS. Invoice downloads return the authorized PDF directly. The API
 can archive it without read access to the archive bucket.
+
+## Saved delivery routes (024)
+
+Apply deploy/024.sql after 023 before the new API. The two nullable address
+columns inherit the existing customer and owner policies. No backfill is
+required. A successful route lookup records both endpoints and its timestamp.
+Use road distance for fees and the minimum food amount per day. Reprice from
+current settings on every checkout. A change to either endpoint invalidates
+the route, and after seven days a new route is required. A previously placed
+delivery retains its distance when the account address changes.

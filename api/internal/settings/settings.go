@@ -49,7 +49,22 @@ type Loyalty struct {
 	Tiers           []LoyaltyTier `json:"tiers"`
 }
 
+type RadiusRule struct {
+	ThresholdKm  float64 `json:"threshold_km"`
+	MinimumCents int     `json:"minimum_cents"`
+	PartyKm      float64 `json:"party_km"`
+}
+
+func (r RadiusRule) Minimum(km float64) int {
+	if km > r.ThresholdKm {
+		return r.MinimumCents
+	}
+	return 0
+}
+
 type Config struct {
+	AllowKitchenNotes bool          `json:"allow_kitchen_notes"`
+	DeliveryRadius    RadiusRule    `json:"delivery_radius"`
 	HideOrderCount    bool          `json:"hide_order_count"`
 	PayID             string        `json:"payid"`
 	PayIDName         string        `json:"payid_name"`
@@ -71,6 +86,7 @@ func Default() Config {
 		week[i] = DayRule{Open: true, DeliveryStart: "12:00", DeliveryEnd: "13:00", CutoffDaysBefore: 0, CutoffTime: "09:00"}
 	}
 	return Config{
+		DeliveryRadius:    RadiusRule{ThresholdKm: 15, MinimumCents: 10000, PartyKm: 50},
 		Timezone:          "Australia/Melbourne",
 		Schedule:          week,
 		MaxMealsPerDay:    0,
@@ -202,6 +218,9 @@ func (c Config) Validate() error {
 		if r.CutoffDaysBefore == 0 && !cut.Before(start) {
 			return fmt.Errorf("%s: orders must close before delivery starts", time.Weekday(i))
 		}
+	}
+	if r := c.DeliveryRadius; r.ThresholdKm <= 0 || r.MinimumCents <= 0 || r.PartyKm <= 0 {
+		return errors.New("enter positive delivery distances and a minimum food amount")
 	}
 	if c.MaxMealsPerDay < 0 {
 		return errors.New("max meals per day must not be negative")

@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Notifications } from "@/components/Notifications";
 import { SessionProvider } from "@/components/session";
+import { CustomerFooter } from "@/components/CustomerFooter";
 import { Header } from "@/components/Header";
 
 export const metadata: Metadata = {
@@ -20,6 +21,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <Notifications>
             <Header />
             <DecisionProvider>{children}</DecisionProvider>
+            <CustomerFooter />
           </Notifications>
         </SessionProvider>
       </body>
