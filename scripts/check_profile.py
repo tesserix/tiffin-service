@@ -1,4 +1,5 @@
 """Exercise the exported portals with isolated synthetic identities in Chrome."""
+import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -196,7 +197,10 @@ def check(browser, staff, width, picture):
             expect(page.get_by_role("article").first).to_contain_text("Fresh")
             expect(page.get_by_text("Photo credits:", exact=False)).to_have_count(0)
             expect(page.get_by_role("article").filter(has_text="Dal").locator("img")).to_have_attribute("src", "/media/md27-chapati-0-7d01819526.jpg")
-            assert len(list(Path("out/dishes").glob("*.webp"))) == 40
+            sheets = json.loads(Path("menu-assets/seed.json").read_text())["sheets"]
+            assert {p.stem for p in Path("out/dishes").glob("*.webp")} == {
+                asset for assets in sheets.values() for asset in assets
+            }
             dates = page.get_by_role("tab")
             expect(dates).to_have_count(14)
             expect(dates.first).to_contain_text("29 Dec")
