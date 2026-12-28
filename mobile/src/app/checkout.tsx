@@ -135,7 +135,7 @@ export default function Checkout() {
             <View style={s.row}><Text style={{ color: color.muted }}>Delivery ({quote.distance_km.toFixed(1)} km × {quote.days.length})</Text><Text>{money(quote.days.reduce((t, d) => t + d.delivery_fee_cents, 0))}</Text></View>
             {quote.owed_cents > 0 && <View style={s.row}><Text style={{ color: color.muted }}>Earlier cancellation fees</Text><Text>{money(quote.owed_cents)}</Text></View>}
             <View style={[s.row, { borderTopWidth: 1, borderTopColor: color.line, paddingTop: 10, marginTop: 6 }]}><Text style={{ fontSize: 18, fontWeight: font.bold }}>Total</Text><Text style={{ fontSize: 18, fontWeight: font.bold }}>{money(quote.total_cents)}</Text></View>
-            <Text style={s.day}>Payment on delivery</Text>
+            <Text style={s.day}>Payment method</Text>
             {config?.payid_enabled && <View style={s.row}>
               {["PayID", "Cash"].map(label => {
                 const selected = (label === "Cash") === cash;
@@ -144,7 +144,7 @@ export default function Checkout() {
                 </Pressable>;
               })}
             </View>}
-            <Text style={s.note}>{method === "payid" ? "Transfer at delivery. Find the PayID and reference for each day in Orders." : "Pay the driver in cash."}</Text>
+            <Text style={s.note}>{method === "payid" ? "Pay after ordering. Use the reference for each day in Orders. Share your screenshot on the website." : "Pay the driver in cash."}</Text>
             <Button label={busy ? "Placing order…" : `Place order · ${money(quote.total_cents)}`} disabled={busy || remaining < 0} onPress={place} />
           </View>
         )}

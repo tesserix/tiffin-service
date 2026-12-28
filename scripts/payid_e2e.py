@@ -34,7 +34,7 @@ def check(browser):
     expect(section.get_by_text("kitchen@example.test", exact=True)).to_be_visible()
     expect(section.get_by_text("Test recipient only")).to_be_visible()
     ref = section.get_by_text(re.compile("^MD[A-F0-9]{12}$")).inner_text()
-    amount = section.get_by_text("due at delivery").inner_text().split(" · ")[1].split(" ")[0]
+    amount = section.get_by_text("to transfer").inner_text().split(" · ")[1].split(" ")[0]
     admin.goto(BASE + "/admin/queue?date=" + date)
     card = admin.get_by_text(note).locator("..")
     expect(card.get_by_text(ref, exact=True)).to_be_visible()

@@ -1,4 +1,5 @@
 "use client";
+import { CancelDelivery } from "@/components/CancelDelivery";
 import { PayIDDetails } from "@/components/Payment";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -40,34 +41,6 @@ function EditDay({ day, menu, onDone, onClose }: { day: OrderDay; menu: MenuDay 
       <div className="mt-4 flex justify-end gap-2">
         <Button variant="ghost" onClick={onClose}>Keep as is</Button>
         <Button disabled={busy || !Object.values(qty).some((q) => q > 0)} onClick={save}>Save changes</Button>
-      </div>
-    </Modal>
-  );
-}
-
-function CancelDay({ day, onDone, onClose }: { day: OrderDay; onDone: () => void; onClose: () => void }) {
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const go = async () => {
-    setBusy(true);
-    try {
-      await api(`/order-days/${day.id}/cancel`, { body: {} });
-      onDone();
-    } catch (e) {
-      setError((e as Error).message);
-      setBusy(false);
-    }
-  };
-  const fee = day.cancel_fee_now_cents;
-  return (
-    <Modal open onClose={onClose} title={`Cancel ${longDay(day.date)}?`}>
-      <p className="text-[15px]">
-        {fee === 0 ? "This is free to cancel." : <>Cancelling now costs <strong>{money(fee)}</strong> ({Math.round((fee / day.total_cents) * 100)}% of {money(day.total_cents)}), because the food is already being arranged.</>}
-      </p>
-      <div className="mt-3"><ErrorNote message={error} /></div>
-      <div className="mt-4 flex justify-end gap-2">
-        <Button variant="ghost" onClick={onClose}>Keep this day</Button>
-        <Button variant="danger" disabled={busy} onClick={go}>{fee === 0 ? "Cancel day" : `Cancel and pay ${money(fee)}`}</Button>
       </div>
     </Modal>
   );
@@ -182,7 +155,7 @@ function Orders() {
         {orders?.map((o) => (
           <section key={o.id} aria-label={`Order placed ${new Date(o.created_at).toLocaleDateString("en-AU")}`}>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm text-muted">Order #{o.id.slice(0, 8).toUpperCase()} · Placed {new Date(o.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · {o.payment_method === "payid" ? "PayID on delivery" : o.payment_method === "cod" ? "Cash on delivery" : "Card"}</p>
+            <p className="text-sm text-muted">Order #{o.id.slice(0, 8).toUpperCase()} · Placed {new Date(o.created_at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · {o.payment_method === "payid" ? "PayID" : o.payment_method === "cod" ? "Cash on delivery" : "Card"}</p>
             {o.days.some(d => d.status === "delivered") && o.days.every(d => ["delivered", "cancelled"].includes(d.status)) && (
               <Button variant="soft" size="sm" onClick={() => downloadFile(`/orders/${o.id}/invoice`, `invoice-${o.id}.pdf`).catch(e => setError(e.message))}>
                 Download invoice (PDF)
@@ -199,6 +172,7 @@ function Orders() {
                     <span role="status"><Chip tone={statusTone(d.status)}>{statusLabel[d.status] ?? d.status}</Chip></span>
                   </div>
                   {d.address && <p className="mt-2 break-words text-sm"><strong>Delivery address</strong> · {d.address}</p>}
+                  {d.cancel_reason && <p className="my-2 wrap-anywhere rounded-xl bg-cream p-3">Cancelled by {d.cancelled_by === "admin" ? "the kitchen" : "you"} · {d.cancel_reason}</p>}
                   <Tracking day={d} zone={config?.timezone ?? "Australia/Melbourne"} />
                   <ul className="mt-2 text-[15px]">
                     {d.lines.map((l) => (
@@ -235,7 +209,7 @@ function Orders() {
       </div>
       {config && <p className="mt-8 text-xs leading-relaxed text-muted">{policyText(config)}</p>}
       {dialog?.kind === "edit" && <EditDay day={dialog.day} menu={menu.find((m) => m.date === dialog.day.date)} onDone={done} onClose={() => setDialog(null)} />}
-      {dialog?.kind === "cancel" && <CancelDay day={dialog.day} onDone={done} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "cancel" && <CancelDelivery day={dialog.day} onDone={done} onClose={() => setDialog(null)} />}
       {dialog?.kind === "review" && <ReviewDay day={dialog.day} initialItem={dialog.itemId} onDone={done} onClose={() => setDialog(null)} />}
     </main>
   );

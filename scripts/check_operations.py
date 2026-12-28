@@ -35,8 +35,8 @@ def exercise(browser, staff):
         day = dict(status=progress[0], id="day", order_id="abcd1234", date=date,
                    deliver_at=date+"T07:00:00Z", deliver_until=date+"T08:00:00Z",
                    can_cancel=progress[0] == "accepted", cancel_fee_now_cents=0, total_cents=1400, delivery_fee_cents=0, collect_cents=1400,
-                   customer_name="Maya", distance_km=2, payment_method="cod",
-                   dietary="Peanut allergy", rewards=[], history=[],
+                   customer_name="Maya", distance_km=2, payment_method="payid", has_payid_proof=staff and not burst[0],
+                   payment_reference="MDABCD12341229", dietary="Peanut allergy", rewards=[], history=[],
                    lines=[dict(id="line", name="Dal", qty=2, item_id="dal", unit_price_cents=700)])
         if not staff and progress[0] == "delivered":
             day["lines"][0]["qty"] = 1
@@ -54,7 +54,13 @@ def exercise(browser, staff):
         if path.endswith("/menu"):
             return route.fulfill(json=dict(days=[]))
         if path.endswith("/orders"):
-            return route.fulfill(json=dict(orders=[dict(id="abcd1234", created_at=date, days=[day], payment_method="cod")]))
+            return route.fulfill(json=dict(orders=[dict(id="abcd1234", created_at=date, days=[day], payment_method="payid", payid="pay@example.test")]))
+        if path.endswith("/payid-proof"):
+            if staff:
+                assert request.method == "GET"
+                return route.fulfill(path=qr)
+            assert request.method == "POST" and "multipart/form-data" in request.headers["content-type"]
+            return route.fulfill(status=204)
         if path.endswith("/contact"):
             assert staff and request.method == "POST"
             return route.fulfill(json=dict(address="42 Fixture Street", phone="0400111222", instructions="Gate 1"))
@@ -97,6 +103,15 @@ def exercise(browser, staff):
         page.keyboard.press("Escape")
         expect(page.get_by_role("dialog")).to_have_count(0)
         expect(page.locator('[aria-current="step"]')).to_have_text("Accepted")
+    if staff:
+        page.get_by_role("button", name="View PayID receipt").click()
+        expect(page.get_by_role("dialog")).to_contain_text("MDABCD12341229")
+        page.keyboard.press("Escape")
+    else:
+        page.get_by_text("Share a PayID receipt", exact=False).click()
+        page.get_by_label("PayID screenshot").set_input_files(qr)
+        page.get_by_role("button", name="Share receipt", exact=True).click()
+        expect(page.get_by_text("Receipt shared", exact=False)).to_be_visible()
     page.get_by_role("button", name="Cancel delivery" if staff else "Cancel", exact=True).click()
     dialog = page.get_by_role("dialog")
     submit = dialog.get_by_role("button", name="Cancel delivery", exact=True)

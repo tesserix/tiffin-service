@@ -16,11 +16,16 @@ export const setToken = (t: string | null) => {
   else window.localStorage.removeItem(TOKEN_KEY);
 };
 
-export async function api<T>(path: string, init: { method?: string; body?: unknown; form?: FormData; signal?: AbortSignal } = {}): Promise<T> {
+export function requestHeaders() {
   const headers: Record<string, string> = {};
   const token = cognito ? null : getToken();
   if (cognito) headers["X-Mothersden"] = "1";
   if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
+
+export async function api<T>(path: string, init: { method?: string; body?: unknown; form?: FormData; signal?: AbortSignal } = {}): Promise<T> {
+  const headers = requestHeaders();
   if (init.body !== undefined) headers["Content-Type"] = "application/json";
   const res = await fetch(`/api/v1${path}`, {
     method: init.method ?? (init.body !== undefined || init.form ? "POST" : "GET"),

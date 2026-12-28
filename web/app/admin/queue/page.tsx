@@ -1,4 +1,6 @@
 "use client";
+import { CancelDelivery } from "@/components/CancelDelivery";
+import { ReceiptViewer } from "@/components/Payment";
 import { useDecision } from "@/components/Decision";
 import { Select } from "@/components/Select";
 import { DayNavigator } from "@/components/DatePicker";
@@ -34,6 +36,7 @@ function Kitchen({ initial }: { initial: string | null }) {
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
   const [filter, setFilter] = useState("open");
+  const [cancelDay, setCancelDay] = useState<KCard | null>(null);
   const [busy, setBusy] = useState(false);
   const [date, setDate] = useState<string | null>(null);
   const day = date ?? initial ?? config?.today ?? "";
@@ -127,7 +130,7 @@ function Kitchen({ initial }: { initial: string | null }) {
           {remaining.size ? (
             <ul className="mt-2 space-y-1">{[...remaining].map(([name, qty]) => <li key={name} className="flex justify-between"><span>{name}</span><strong className="tabular-nums">{qty}</strong></li>)}</ul>
           ) : <p className="mt-2 text-sm text-muted">Nothing to cook for this day.</p>}
-          <p className="mt-4 border-t border-brand/20 pt-3 text-sm text-muted">{live.length} deliveries{user?.is_admin && <> · {money(pending("cod"))} cash · {money(pending("payid"))} PayID to collect</>}</p>
+          <p className="mt-4 border-t border-brand/20 pt-3 text-sm text-muted">{live.length} deliveries{user?.is_admin && <> · {money(pending("cod"))} cash · {money(pending("payid"))} PayID to verify</>}</p>
         </Card>
 
         <div className="space-y-3">
@@ -192,14 +195,18 @@ function Kitchen({ initial }: { initial: string | null }) {
               )}
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
                 <span className="text-sm">{user?.is_admin && <Collection card={c} />}</span>
+                {user?.is_admin && c.has_payid_proof && <ReceiptViewer card={c} />}
+                {user?.is_admin && ["placed", "accepted", "preparing", "ready"].includes(c.status) &&
+                  <Button disabled={busy} variant="ghost" size="sm" className="text-chili" onClick={() => { hide(); setCancelDay(c); }}>Cancel delivery</Button>}
                 {next[c.status] && (c.status === "placed" || user?.is_admin && ["ready", "out_for_delivery"].includes(c.status)) && <Button disabled={busy} size="sm" onClick={() => advance(c, next[c.status])}>{verb[next[c.status]]}</Button>}
               </div>
             </Card>
           ); })}
+          {cancelDay && <CancelDelivery admin day={cancelDay} onClose={() => setCancelDay(null)} onDone={() => { setCancelDay(null); reloadQ(); }} />}
           {cancelled.length > 0 && (
             <details className="rounded-lg border border-line px-4 py-3 text-sm text-muted">
               <summary className="cursor-pointer">{cancelled.length} cancelled</summary>
-              <ul className="mt-2 space-y-1">{cancelled.map((c) => <li key={c.id}>{c.customer_name || "Customer"}{c.cancel_fee_cents > 0 ? ` — fee ${money(c.cancel_fee_cents)}` : " — no fee"}</li>)}</ul>
+              <ul className="mt-2 space-y-1">{cancelled.map((c) => <li key={c.id} className="wrap-anywhere">#{c.order_id.slice(0, 8).toUpperCase()} · {c.customer_name || "Customer"}{c.cancel_fee_cents > 0 ? ` — fee ${money(c.cancel_fee_cents)}` : " — no fee"}{c.cancel_reason && <p>Cancelled by {c.cancelled_by === "admin" ? "the kitchen" : "the customer"} · {c.cancel_reason}</p>}{user?.is_admin && c.has_payid_proof && <ReceiptViewer card={c} />}</li>)}</ul>
             </details>
           )}
         </div>

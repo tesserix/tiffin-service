@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { AppState, Alert, FlatList, StyleSheet, Text, View } from "react-native";
+import { AppState, Alert, FlatList, StyleSheet, Text, TextInput, View } from "react-native";
 import { Button, Chip, Empty, ErrorState, Loading, Screen, statusTone } from "@/components/ui";
 import { api } from "@/lib/api";
 import { longDay, money, statusLabel } from "@/lib/format";
@@ -12,6 +12,7 @@ export default function Orders() {
   const { user, ready } = useSession();
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reasons, setReasons] = useState<Record<string, string>>({});
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
@@ -35,6 +36,8 @@ export default function Orders() {
   }, [user, load]));
 
   const cancel = (d: OrderDay) => {
+    const reason = reasons[d.id]?.trim();
+    if (!reason) return Alert.alert("Enter a cancellation reason");
     const fee = d.cancel_fee_now_cents;
     Alert.alert(
       `Cancel ${longDay(d.date)}?`,
@@ -42,7 +45,7 @@ export default function Orders() {
       [
         { text: "Keep this day", style: "cancel" },
         { text: fee === 0 ? "Cancel day" : `Cancel and pay ${money(fee)}`, style: "destructive", onPress: async () => {
-          try { await api(`/order-days/${d.id}/cancel`, { body: {} }); await load(); } catch (e) { Alert.alert("Couldn't cancel", (e as Error).message); }
+          try { await api(`/order-days/${d.id}/cancel`, { body: { reason } }); await load(); } catch (e) { Alert.alert("Couldn't cancel", (e as Error).message); }
         } },
       ],
     );
@@ -75,7 +78,7 @@ export default function Orders() {
             {!!d.order.dietary && <Text>Kitchen notes · {d.order.dietary}</Text>}
             {d.status !== "cancelled" && (d.order.payment_method === "payid" ? (
               <View>
-                <Text>{d.status === "delivered" ? "PayID received" : "PayID due at delivery"} · {money(d.collect_cents)}</Text>
+                <Text>{d.status === "delivered" ? "PayID received" : d.has_payid_proof ? "Receipt shared" : "PayID to transfer"} · {money(d.collect_cents)}</Text>
                 {d.status !== "delivered" && <>
                   {d.order.payid?.endsWith(".test") && <Text style={{ color: color.danger }}>Test only. Do not send money.</Text>}
                   <Text selectable>{d.order.payid}</Text>
@@ -84,6 +87,9 @@ export default function Orders() {
                 <Text selectable>Reference · {d.payment_reference}</Text>
               </View>
             ) : <Text>{d.order.payment_method === "cod" ? "Cash on delivery" : "Card"}</Text>)}
+            {d.cancel_reason && <Text>Cancelled by {d.cancelled_by === "admin" ? "the kitchen" : "you"} · {d.cancel_reason}</Text>}
+            {d.can_cancel && <TextInput maxLength={400} accessibilityLabel="Cancellation reason" placeholder="Reason if cancelling this delivery"
+              value={reasons[d.id] ?? ""} onChangeText={text => setReasons(old => ({ ...old, [d.id]: text }))} />}
             {d.can_cancel && <Button label="Cancel this day" variant="ghost" onPress={() => cancel(d)} style={{ marginTop: 10 }} />}
             {d.can_cancel && !d.can_modify && <Text style={s.hint}>Changes are locked inside 24 hours. Change these on the website.</Text>}
           </View>
