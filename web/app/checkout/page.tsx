@@ -4,7 +4,7 @@ import { usePayment } from "@/components/Payment";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { portionFor } from "@/lib/dishes";
+import { availableItem, portionFor } from "@/lib/dishes";
 import { notesRemaining } from "@/lib/kitchen";
 import { api, placeOrder } from "@/lib/api";
 import { cartKey, cartLines, clearCart, setQty, setRewardQty, useCart, useRewardCart } from "@/lib/cart";
@@ -24,6 +24,7 @@ export default function Checkout() {
   const { days, error: menuError } = useStorefrontMenu();
   const [priced, setPriced] = useState<{ key: string; quote: Quote } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const byDate = new Map(days?.map((d) => [d.date, d] as const));
   const [dietary, setDietary] = useState("");
   const [spice, setSpice] = useState("");
   const [requests, setRequests] = useState("");
@@ -33,22 +34,27 @@ export default function Checkout() {
   const lines = useMemo(() => cartLines(cart, rewardCart), [cart, rewardCart]);
   const { method, picker } = usePayment();
   const body = useMemo(() => ({ payment_method: method, days: lines }), [lines, method]);
-  const quoteKey = JSON.stringify([body, address]);
-  const quote = priced?.key === quoteKey ? priced.quote : null;
+  const menuPrices = lines.map(({ date, lines: meals }) => meals.map((l) => {
+    const item = availableItem(byDate.get(date), l.item_id, l.size);
+    return item && priceFor(item, l.size);
+  }));
+  const unavailable = menuPrices.some((prices) => prices.some((price) => price === undefined));
+  const quoteKey = JSON.stringify([user?.id, body, address, menuPrices]);
+  const quote = !unavailable && priced?.key === quoteKey ? priced.quote : null;
   useEffect(() => {
-    if (!profileReady || lines.length === 0) return;
+    if (!profileReady || unavailable || lines.length === 0) return;
     const controller = new AbortController();
     api<Quote>("/orders/quote", { body, signal: controller.signal })
       .then((q) => { if (controller.signal.aborted) return; setPriced({ key: quoteKey, quote: q }); setError(null); })
       .catch((e: Error) => { if (!controller.signal.aborted) { setPriced(null); setError(e.message); } });
     return () => controller.abort();
-  }, [body, profileReady, lines.length, quoteKey]);
+  }, [body, profileReady, unavailable, lines.length, quoteKey]);
 
   const place = async () => {
+    if (busy || !user || !profileReady || !quote || remaining < 0) return;
     setBusy(true);
     setError(null);
     try {
-      if (!user || !profileReady || !quote || remaining < 0) { setBusy(false); return; }
       const id = await placeOrder("/orders", user.id, { ...body, dietary: dietary.trim(), spice_level: spice, kitchen_notes: requests.trim(), expected_delivery_cents: quote.days[0].delivery_fee_cents });
       clearCart();
       router.push("/orders?placed=" + encodeURIComponent(id));
@@ -64,27 +70,40 @@ export default function Checkout() {
     return (
       <main className="mx-auto max-w-2xl px-4 py-16 text-center">
         <h1 className="text-2xl font-semibold">Your cart is empty</h1>
-        <p className="mt-2 text-muted">Choose a few days from the menu to get started.</p>
-        <Link href="/"><Button className="mt-6">Browse the menu</Button></Link>
+        <p className="mt-2 text-muted">Choose a delivery day and add your favourite dishes.</p>
+        <Link href="/" className="mt-6 inline-flex rounded-xl bg-brand px-4 py-3 font-semibold text-white">Browse the menu</Link>
       </main>
     );
 
-  const itemOf = (date: string, id: string) => days.find((d) => d.date === date)?.items.find((i) => i.id === id);
+
 
   return (
     <main className="mx-auto grid max-w-7xl gap-8 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="space-y-5">
-        <h1 className="font-display text-3xl">Checkout</h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="font-display text-3xl">Checkout</h1>
+          <Link href="/" className="py-2 text-sm font-semibold text-brand underline underline-offset-4">Back to menu</Link>
+        </div>
+        {unavailable && <p role="alert" className="rounded-xl bg-butter p-4">The menu has changed. Remove unavailable options to continue.</p>}
         {lines.map(({ date, lines: ls }) => (
           <Card key={date}>
             <h2 className="mb-2 text-lg font-semibold">{longDay(date)}</h2>
             <ul className="divide-y divide-line">
               {ls.map((l) => {
-                const it = itemOf(date, l.item_id);
+                const it = availableItem(byDate.get(date), l.item_id, l.size);
+                const key = cartKey(l.item_id, l.size);
+                const item = byDate.get(date)?.items.find((i) => i.id === l.item_id);
+                const label = (item?.name ?? "Unavailable item") + (l.size ? ` (${sizeName(l.size)})` : "");
                 return (
-                  <li key={cartKey(l.item_id, l.size)} className="flex items-center justify-between gap-3 py-2.5">
-                    <span>{it ? `${it.name}${l.size ? ` (${sizeName(l.size)})` : ""}` : "Unavailable item"}{it && portionFor(it, l.size) && <span className="block text-sm text-brand">{portionFor(it, l.size)} per serving</span>}<span className="block text-sm text-muted">{it ? money(priceFor(it, l.size)) : "No longer on the menu"}</span></span>
-                    <Stepper qty={l.qty} label={it?.name ?? "item"} onChange={(n) => setQty(date, cartKey(l.item_id, l.size), n)} />
+                  <li key={key} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                    <div className="min-w-0 flex-1 basis-36">
+                      <p className="font-medium">{label}</p>
+                      {it && portionFor(it, l.size) && <p className="text-sm text-brand">{portionFor(it, l.size)} per serving</p>}
+                      {it ? <p className="text-sm text-muted">{l.qty} × {money(priceFor(it, l.size))} · {money(l.qty * priceFor(it, l.size))}</p> :
+                        <p className="text-sm text-chili">This option is no longer available.</p>}
+                    </div>
+                    {it ? <Stepper qty={l.qty} label={label} onChange={(n) => setQty(date, key, n)} /> :
+                      <Button variant="ghost" aria-label="Remove unavailable item" onClick={() => setQty(date, key, 0)}>Remove ({l.qty})</Button>}
                   </li>
                 );
               })}

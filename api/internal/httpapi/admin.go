@@ -404,3 +404,33 @@ func (s *Server) adminEntry(c *gin.Context) {
 	}
 	c.Status(http.StatusNoContent)
 }
+
+func (s *Server) adminDeleteItem(c *gin.Context) {
+	if err := s.Menu.DeleteItem(c.Request.Context(), c.Param("id")); err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) recipes(c *gin.Context) {
+	recipes, err := s.Menu.Recipes(c.Request.Context())
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	c.JSON(http.StatusOK, gin.H{"recipes": orEmpty(recipes)})
+}
+
+func (s *Server) saveRecipe(c *gin.Context) {
+	var in menu.RecipeInput
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.Menu.SaveRecipe(c.Request.Context(), c.Param("id"), claims(c).Sub, in); err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}

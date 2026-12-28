@@ -6,6 +6,7 @@ import { SessionProvider } from "@/components/session";
 import { Header } from "@/components/Header";
 
 export const metadata: Metadata = {
+  icons: { icon: "/brand/icon.png", apple: "/brand/icon.png" },
   title: "Mother's Den Tiffin Service — fresh home-cooked meals",
   description: "Home-cooked tiffins delivered to your door. Order a day, a week or a fortnight ahead.",
 };

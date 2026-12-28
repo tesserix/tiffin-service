@@ -1,5 +1,5 @@
 import { notesRemaining } from "@/lib/kitchen";
-import { parseItem, mealPrice } from "@/lib/portal";
+import { availableItem, parseItem, mealPrice } from "@/lib/portal";
 import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -21,6 +21,9 @@ export default function Checkout() {
   const [busy, setBusy] = useState(false);
 
   const lines = useMemo(() => Object.entries(cart).sort(([a], [b]) => a.localeCompare(b)).map(([date, items]) => ({ date, lines: Object.entries(items).map(([key, qty]) => ({ ...parseItem(key), qty })) })), [cart]);
+  const byDate = new Map(days?.map((d) => [d.date, d] as const));
+  const unavailable = lines.some(({ date, lines: meals }) =>
+    meals.some((l) => !availableItem(byDate.get(date), l.item_id, l.size)));
   const [dietary, setDietary] = useState("");
   const [spice, setSpice] = useState("");
   const [requests, setRequests] = useState("");
@@ -31,19 +34,19 @@ export default function Checkout() {
   const profileReady = !!user && user.phone !== "" && user.has_address;
   const request = useMemo(() => ({ body, address, userId: user?.id }), [body, address, user?.id]);
   const [priced, setPriced] = useState<{ request: typeof request; quote: Quote } | null>(null);
-  const quote = priced?.request === request ? priced.quote : null;
+  const quote = !unavailable && priced?.request === request ? priced.quote : null;
 
   useEffect(() => {
     api<{ days: MenuDay[] }>("/menu").then((r) => setDays(r.days)).catch((e: Error) => setError(e.message));
   }, [refresh]);
   useEffect(() => {
-    if (!profileReady || lines.length === 0) return;
+    if (!profileReady || unavailable || lines.length === 0) return;
     let current = true;
     api<Quote>("/orders/quote", { body: request.body })
       .then((quote) => { if (current) { setPriced({ request, quote }); setError(null); } })
       .catch((e: Error) => { if (current) { setPriced(null); setError(e.message); } });
     return () => { current = false; };
-  }, [request, profileReady, lines.length]);
+  }, [request, profileReady, unavailable, lines.length]);
 
   const attempt = useRef({ basket: "", id: "" });
   const place = async () => {
@@ -68,7 +71,7 @@ export default function Checkout() {
   if (!days && error) return <SafeAreaView style={{flex: 1}}><ErrorState message={error} onRetry={() => { setError(null); setRefresh(n => n + 1); }} /></SafeAreaView>;
   if (!ready || !days) return <SafeAreaView style={{ flex: 1 }}><Loading /></SafeAreaView>;
   if (lines.length === 0) return <SafeAreaView style={{ flex: 1 }}><Empty title="Your cart is empty" body="Choose a few days from the menu." action={<Button label="Browse the menu" onPress={() => router.back()} />} /></SafeAreaView>;
-  const itemOf = (date: string, id: string) => days.find((d) => d.date === date)?.items.find((i) => i.id === id);
+
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: color.white }}>
@@ -78,13 +81,20 @@ export default function Checkout() {
           <View key={date} style={s.card}>
             <Text style={s.day}>{longDay(date)}</Text>
             {ls.map((l) => {
-              const it = itemOf(date, l.item_id);
-              const portion = it?.sizes?.find(option => option.size === l.size)?.portion ?? it?.portion;
+              const it = availableItem(byDate.get(date), l.item_id, l.size);
               const key = l.size ? l.item_id + "@" + l.size : l.item_id;
+              if (!it) {
+                const name = byDate.get(date)?.items.find((i) => i.id === l.item_id)?.name ?? "Unavailable item";
+                return <View key={key} style={s.row}>
+                  <Text style={{ flex: 1, color: color.danger }}>{name}{l.size ? " · " + l.size : ""} is no longer available.</Text>
+                  <Button label={`Remove (${l.qty})`} variant="ghost" onPress={() => setQty(date, key, 0)} />
+                </View>;
+              }
+              const portion = it.sizes?.find(option => option.size === l.size)?.portion ?? it.portion;
               return (
                 <View key={key} style={s.row}>
-                  <View style={{ flex: 1 }}><Text style={{ fontSize: 16 }}>{it?.name ?? "Unavailable item"}{l.size && " · " + l.size}</Text>{!!portion && <Text>{portion} per serving</Text>}<Text style={{ color: color.muted }}>{it ? money(mealPrice(it, l.size)) : "No longer on the menu"}</Text></View>
-                  <Stepper qty={l.qty} label={it?.name ?? "item"} onChange={(n) => setQty(date, key, n)} />
+                  <View style={{ flex: 1 }}><Text style={{ fontSize: 16 }}>{it.name}{l.size && " · " + l.size}</Text>{!!portion && <Text>{portion} per serving</Text>}<Text style={{ color: color.muted }}>{l.qty + " × " + money(mealPrice(it, l.size)) + " · " + money(l.qty * mealPrice(it, l.size))}</Text></View>
+                  <Stepper qty={l.qty} label={it.name} onChange={(n) => setQty(date, key, n)} />
                 </View>
               );
             })}

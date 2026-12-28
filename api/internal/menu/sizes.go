@@ -65,7 +65,7 @@ func validateSizes(id string, in []SizeInput) error {
 func (s *Store) setSizes(ctx context.Context, id string, in []SizeInput) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var kind string
-		err := tx.QueryRow(ctx, `select kind from items where id::text = $1 for update`, id).Scan(&kind)
+		err := tx.QueryRow(ctx, `select kind from items where id::text = $1 and archived_at is null for update`, id).Scan(&kind)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -86,7 +86,7 @@ func (s *Store) setSizes(ctx context.Context, id string, in []SizeInput) error {
 			}
 			for _, c := range sz.Components {
 				tag, err := tx.Exec(ctx, `insert into item_components (item_id, size, component_id, qty)
-					select $1::uuid, $2, i.id, $4 from items i where i.id::text = $3 and i.kind = 'item'`, id, sz.Size, c.ItemID, c.Qty)
+					select $1::uuid, $2, i.id, $4 from items i where i.id::text = $3 and i.kind = 'item' and i.archived_at is null for share`, id, sz.Size, c.ItemID, c.Qty)
 				if err != nil {
 					return fmt.Errorf("add component: %w", err)
 				}

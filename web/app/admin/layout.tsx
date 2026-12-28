@@ -9,7 +9,7 @@ import { Logo } from "@/components/Logo";
 
 import { NotificationBell } from "@/components/Notifications";
 import {
-  Scale, Boxes, CalendarDays, ChartNoAxesCombined, ChefHat, ClipboardPlus, Gauge, Gift,
+  BookOpen, Scale, Boxes, CalendarDays, ChartNoAxesCombined, ChefHat, ClipboardPlus, Gauge, Gift,
   LayoutDashboard, Menu, MessagesSquare, Settings, Star, Truck, Users, UsersRound, Utensils,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/shadcn/dialog";
@@ -24,6 +24,7 @@ const groups = [
   { title: "Menu", items: [
     { href: "/admin/menu", label: "Menu planner", icon: CalendarDays },
     { href: "/admin/items", label: "Items & thalis", icon: Utensils },
+    { href: "/admin/recipes", label: "Recipes", icon: BookOpen },
     { href: "/admin/portions", label: "Portion sizes", icon: Scale },
     { href: "/admin/capacity", label: "Capacity", icon: Gauge },
   ] },
@@ -49,7 +50,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   if (!user)
     return <main className="mx-auto max-w-md px-6 py-16 text-center"><h1 className="text-xl font-semibold">Sign in</h1><p className="mt-2 text-sm text-muted">Sign in to continue.</p><Link href="/login?next=/admin" className="mt-6 inline-block rounded-xl bg-brand px-5 py-3 font-semibold text-white">Sign in</Link></main>;
   const home = user.is_admin ? "/admin" : user.is_chef ? "/admin/queue" : "/admin/deliveries";
-  const allowed = (href: string) => user.is_admin || (user.is_chef && ["/admin/queue", "/admin/portions", "/admin/reviews"].includes(href)) || (user.is_driver && href === "/admin/deliveries");
+  const allowed = (href: string) => user.is_admin || (user.is_chef && ["/admin/queue", "/admin/recipes", "/admin/portions", "/admin/reviews"].includes(href)) || (user.is_driver && href === "/admin/deliveries");
   if (path === "/admin" && !user.is_admin && (user.is_chef || user.is_driver)) redirect(home);
   if (!allowed(path))
     return (

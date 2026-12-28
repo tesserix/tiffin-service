@@ -106,31 +106,57 @@ func (s *Store) create(ctx context.Context, in ItemInput) (Item, error) {
 	return it, nil
 }
 
-func (s *Store) update(ctx context.Context, id string, in ItemInput) (Item, error) {
-	it, err := scanItem(s.pool.QueryRow(ctx, `update items set name=$2, description=$3, kind=$4, price_cents=$5, active=$6
-		where id=$1 returning `+itemCols, id, strings.TrimSpace(in.Name), in.Description, in.Kind, in.PriceCents, in.Active))
+var ErrComponent = errors.New("remove this item from its thalis before deleting it or changing its type")
+
+func lockItem(ctx context.Context, tx pgx.Tx, id string) error {
+	var found string
+	err := tx.QueryRow(ctx, `select id::text from items where id::text=$1 and archived_at is null for update`, id).Scan(&found)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Item{}, ErrNotFound
+		return ErrNotFound
 	}
+	return err
+}
+
+func checkComponent(ctx context.Context, tx pgx.Tx, id string) error {
+	var used bool
+	err := tx.QueryRow(ctx, `select exists(select from item_components where component_id=$1::uuid)`, id).Scan(&used)
 	if err != nil {
-		return Item{}, fmt.Errorf("update item %s: %w", id, err)
+		return err
 	}
-	return it, nil
+	if used {
+		return ErrComponent
+	}
+	return nil
 }
 
-func (s *Store) requireImages(ctx context.Context, id string) error {
-	var n int
-	if err := s.pool.QueryRow(ctx, `select count(*)::int from item_images where item_id::text = $1`, id).Scan(&n); err != nil {
-		return fmt.Errorf("count images %s: %w", id, err)
+func (s *Service) DeleteItem(ctx context.Context, id string) error {
+	today, err := s.today(ctx)
+	if err != nil {
+		return err
 	}
-	return CheckImageCount(n, true)
+	return pgx.BeginFunc(ctx, s.store.pool, func(tx pgx.Tx) error {
+		if err := lockItem(ctx, tx, id); err != nil {
+			return err
+		}
+		if err := checkComponent(ctx, tx, id); err != nil {
+			return err
+		}
+		// Keep the item identity for order lines, reviews and kitchen history.
+		if _, err := tx.Exec(ctx, `update items set archived_at=now(), active=false where id=$1::uuid`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `delete from menu_days where item_id=$1::uuid and day >= $2::date`, id, today); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `delete from item_sizes where item_id=$1::uuid`, id)
+		return err
+	})
 }
 
-// addImage appends an image; the row lock makes the five-image cap hold under concurrent uploads.
 func (s *Store) addImage(ctx context.Context, id, key string) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var n int
-		err := tx.QueryRow(ctx, `select (select count(*) from item_images where item_id = i.id)::int from items i where i.id::text = $1 for update of i`, id).Scan(&n)
+		err := tx.QueryRow(ctx, `select (select count(*) from item_images where item_id = i.id)::int from items i where i.id::text = $1 and i.archived_at is null for update of i`, id).Scan(&n)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -154,7 +180,7 @@ func (s *Store) removeImage(ctx context.Context, id, key string) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var active bool
 		var n int
-		err := tx.QueryRow(ctx, `select i.active, (select count(*) from item_images where item_id = i.id)::int from items i where i.id::text = $1 for update of i`, id).Scan(&active, &n)
+		err := tx.QueryRow(ctx, `select i.active, (select count(*) from item_images where item_id = i.id)::int from items i where i.id::text = $1 and i.archived_at is null for update of i`, id).Scan(&active, &n)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -176,7 +202,7 @@ func (s *Store) removeImage(ctx context.Context, id, key string) error {
 func (s *Store) setImages(ctx context.Context, id string, keys []string) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var active bool
-		err := tx.QueryRow(ctx, `select active from items where id::text = $1 for update`, id).Scan(&active)
+		err := tx.QueryRow(ctx, `select active from items where id::text = $1 and archived_at is null for update`, id).Scan(&active)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -199,7 +225,7 @@ func (s *Store) setImages(ctx context.Context, id string, keys []string) error {
 }
 
 func (s *Store) Items(ctx context.Context) ([]Item, error) {
-	rows, err := s.pool.Query(ctx, `select `+itemCols+` from items order by kind desc, name`)
+	rows, err := s.pool.Query(ctx, `select `+itemCols+` from items where archived_at is null order by kind desc, name`)
 	if err != nil {
 		return nil, fmt.Errorf("list items: %w", err)
 	}
@@ -223,7 +249,7 @@ func (s *Store) setDay(ctx context.Context, day string, itemIDs []string) error 
 			return fmt.Errorf("clear day: %w", err)
 		}
 		for _, id := range itemIDs {
-			tag, err := tx.Exec(ctx, `insert into menu_days (day, item_id) select $1::date, id from items where id::text = $2
+			tag, err := tx.Exec(ctx, `insert into menu_days (day, item_id) select $1::date, id from items where id::text = $2 and archived_at is null for share
 				on conflict do nothing`, day, id)
 			if err != nil {
 				return fmt.Errorf("add item %s: %w", id, err)
@@ -241,7 +267,7 @@ func (s *Store) window(ctx context.Context, from, to string, activeOnly bool) ([
 	rows, err := s.pool.Query(ctx, `select m.day::text, i.id, coalesce(p.display_name,i.name), coalesce(p.label,''), i.description, i.kind, i.price_cents, `+fmt.Sprintf(imgCover, "i")+`, i.active, `+fmt.Sprintf(imgPhotos, "i")+`
 		from menu_days m join items i on i.id = m.item_id
 		left join menu_portions p on p.item_id=i.id and not p.sized
-		where m.day between $1::date and $2::date and (i.active or not $3)
+		where m.day between $1::date and $2::date and i.archived_at is null and (i.active or not $3)
 		order by m.day, i.kind desc, i.name`, from, to, activeOnly)
 	if err != nil {
 		return nil, fmt.Errorf("query menu: %w", err)
@@ -300,15 +326,33 @@ func (s *Service) UpdateItem(ctx context.Context, id string, in ItemInput) (Item
 	if err := in.validate(); err != nil {
 		return Item{}, err
 	}
-	if in.Active {
-		if err := s.store.requireImages(ctx, id); err != nil {
-			return Item{}, err
+	var it Item
+	err := pgx.BeginFunc(ctx, s.store.pool, func(tx pgx.Tx) error {
+		if err := lockItem(ctx, tx, id); err != nil {
+			return err
 		}
-	}
-	it, err := s.store.update(ctx, id, in)
-	if err == nil && in.Kind != "thali" {
-		_, err = s.store.pool.Exec(ctx, `delete from item_sizes where item_id = $1::uuid`, id) // sizes only make sense on a thali
-	}
+		if in.Active {
+			var n int
+			if err := tx.QueryRow(ctx, `select count(*) from item_images where item_id=$1::uuid`, id).Scan(&n); err != nil {
+				return err
+			}
+			if err := CheckImageCount(n, true); err != nil {
+				return err
+			}
+		}
+		if in.Kind == "thali" {
+			if err := checkComponent(ctx, tx, id); err != nil {
+				return err
+			}
+		} else if _, err := tx.Exec(ctx, `delete from item_sizes where item_id=$1::uuid`, id); err != nil {
+			return err
+		}
+		var err error
+		it, err = scanItem(tx.QueryRow(ctx, `update items set name=$2, description=$3, kind=$4,
+			price_cents=coalesce((select min(price_cents) from item_sizes where item_id=$1::uuid),$5),
+			active=$6 where id=$1::uuid returning `+itemCols, id, strings.TrimSpace(in.Name), in.Description, in.Kind, in.PriceCents, in.Active))
+		return err
+	})
 	return it, err
 }
 

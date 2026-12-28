@@ -76,6 +76,8 @@ INSERT INTO inventory_entries(id,actor,day,kind,label,unit,milli,cents,note)
 VALUES(gen_random_uuid(),md_actor(),current_date,'purchase','Rice','kg',1000,250,'fixture');
 INSERT INTO kitchen_events(day_id,actor,action) SELECT id,md_actor(),'delivered' FROM order_days WHERE status='delivered';
 INSERT INTO order_exports(action) VALUES ('report');
+INSERT INTO item_recipes(item_id,servings,ingredients,steps,notes,updated_by)
+VALUES ('00000000-0000-0000-0000-000000000004',2,'150 g rice','Steam','',md_actor());
 DO $$
 BEGIN
   IF (SELECT count(*) FROM order_audit) <> 2 THEN RAISE EXCEPTION 'Expected two revisions'; END IF;
@@ -85,6 +87,7 @@ SET LOCAL md.actor = '00000000-0000-0000-0000-000000000001';
 SET LOCAL md.email = 'one@example.test';
 DO $$
 BEGIN
+  IF EXISTS (SELECT FROM item_recipes) THEN RAISE EXCEPTION 'customer read kitchen recipe'; END IF;
   IF EXISTS (SELECT FROM inventory_live) OR EXISTS (SELECT FROM kitchen_events)
      OR has_table_privilege(current_user,'inventory_entries','UPDATE') THEN
     RAISE EXCEPTION 'Kitchen history or inventory exposed';
@@ -111,6 +114,9 @@ SET LOCAL md.actor = '00000000-0000-0000-0000-000000000001';
 SET LOCAL md.email = 'one@example.test';
 DO $$
 BEGIN
+ IF (SELECT count(*) FROM item_recipes) <> 1 THEN RAISE EXCEPTION 'chef cannot read recipe'; END IF;
+ UPDATE item_recipes SET servings=4;
+ IF FOUND THEN RAISE EXCEPTION 'chef changed recipe'; END IF;
  UPDATE portion_rules SET pieces=pieces+1 WHERE profile='chicken' AND size='small';
  IF NOT FOUND THEN RAISE EXCEPTION 'chef cannot update portions'; END IF;
  IF md_worker('chef') IS NOT TRUE OR md_worker('driver') IS NOT TRUE
