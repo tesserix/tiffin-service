@@ -15,53 +15,77 @@ var ErrLedger = errors.New("check the date, amount and quantity; stock cannot go
 var entryID = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 type Entry struct {
-	ID    string `json:"id"`
-	Day   string `json:"day"`
-	Label string `json:"label"`
-	Kind  string `json:"kind"`
-	Unit  string `json:"unit"`
-	Milli int64  `json:"milli"`
-	Cents int64  `json:"cents"`
-	Note  string `json:"note"`
+	PayerID string `json:"payer_id"`
+	ID      string `json:"id"`
+	Day     string `json:"day"`
+	Label   string `json:"label"`
+	Kind    string `json:"kind"`
+	Unit    string `json:"unit"`
+	Milli   int64  `json:"milli"`
+	Cents   int64  `json:"cents"`
+	Note    string `json:"note"`
 }
 
-func (s *Service) Record(ctx context.Context, actor string, e Entry) error {
+func (s *Service) validateEntry(ctx context.Context, e *Entry) error {
 	e.Label, e.Note = strings.TrimSpace(e.Label), strings.TrimSpace(e.Note)
 	if !entryID.MatchString(e.ID) || len([]rune(e.Note)) > 400 {
 		return ErrLedger
 	}
-	if e.Kind != "void" {
-		cfg, err := s.settings.Get(ctx)
-		if err != nil {
-			return err
-		}
-		today, err := cfg.Today(time.Now())
-		if err != nil {
-			return err
-		}
-		if _, err := time.Parse(time.DateOnly, e.Day); err != nil || e.Day > today || e.Label == "" || len([]rune(e.Label)) > 100 {
+	if e.Kind == "void" || e.Kind == "approve" || e.Kind == "decline" {
+		if e.PayerID != "" {
 			return ErrLedger
 		}
-		if e.Cents < 0 || e.Cents > 100000000 || e.Milli < 0 || e.Milli > 1000000000 {
+		return nil
+	}
+	if e.Day < "2000-01-01" || (e.PayerID != "" && (!entryID.MatchString(e.PayerID) || e.Cents == 0)) {
+		return ErrLedger
+	}
+	cfg, err := s.settings.Get(ctx)
+	if err != nil {
+		return err
+	}
+	today, err := cfg.Today(time.Now())
+	if err != nil {
+		return err
+	}
+	if _, err := time.Parse(time.DateOnly, e.Day); err != nil || e.Day > today || e.Label == "" || len([]rune(e.Label)) > 100 {
+		return ErrLedger
+	}
+	if e.Cents < 0 || e.Cents > 100000000 || e.Milli < 0 || e.Milli > 1000000000 {
+		return ErrLedger
+	}
+	switch e.Kind {
+	case "expense":
+		if e.Unit != "" || e.Milli != 0 || e.Cents == 0 {
 			return ErrLedger
 		}
-		switch e.Kind {
-		case "expense":
-			if e.Unit != "" || e.Milli != 0 || e.Cents == 0 {
-				return ErrLedger
-			}
-		case "purchase", "use", "waste":
-			if (e.Unit != "kg" && e.Unit != "L" && e.Unit != "each") || e.Milli == 0 || (e.Unit == "each" && e.Milli%1000 != 0) || (e.Kind == "purchase") != (e.Cents > 0) {
-				return ErrLedger
-			}
-		default:
+	case "purchase", "use", "waste":
+		if (e.Unit != "kg" && e.Unit != "L" && e.Unit != "each") || e.Milli == 0 || (e.Unit == "each" && e.Milli%1000 != 0) || (e.Kind == "purchase") != (e.Cents > 0) {
 			return ErrLedger
 		}
+	default:
+		return ErrLedger
+	}
+	return nil
+}
+
+func (s *Service) Record(ctx context.Context, actor string, e Entry) error {
+	if err := s.validateEntry(ctx, &e); err != nil {
+		return err
+	}
+	if e.Cents > 0 && e.PayerID == "" && (e.Kind == "purchase" || e.Kind == "expense") {
+		e.PayerID = actor
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// Serialize writes to this single kitchen's ledger, including backdated corrections.
 		if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock(124908,12)"); err != nil {
 			return err
+		}
+		if e.Kind == "approve" || e.Kind == "decline" {
+			post, err := reviewExpense(ctx, tx, actor, &e)
+			if err != nil || !post {
+				return err
+			}
 		}
 		if e.Kind == "void" {
 			if e.Note == "" {
@@ -77,15 +101,18 @@ func (s *Service) Record(ctx context.Context, actor string, e Entry) error {
 				return err
 			}
 		} else {
-			args := []any{e.ID, actor, e.Day, e.Kind, e.Label, e.Unit, e.Milli, e.Cents, e.Note}
-			tag, err := tx.Exec(ctx, `insert into inventory_entries(id,actor,day,kind,label,unit,milli,cents,note)
-				values($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict(id) do nothing`, args...)
+			args := []any{e.ID, actor, e.Day, e.Kind, e.Label, e.Unit, e.Milli, e.Cents, e.Note, e.PayerID}
+			tag, err := tx.Exec(ctx, `insert into inventory_entries(id,actor,day,kind,label,unit,milli,cents,note,payer_id)
+				select $1,$2,$3,$4,$5,$6,$7,$8,$9,nullif($10,'')::uuid
+				where $10='' or exists(select from users where id=nullif($10,'')::uuid)
+				on conflict(id) do nothing`, args...)
 			if err != nil {
 				return err
 			}
 			if tag.RowsAffected() == 0 {
 				var same bool
-				err := tx.QueryRow(ctx, `select exists(select from inventory_live where id=$1 and actor=$2 and day=$3 and kind=$4 and label=$5 and unit=$6 and milli=$7 and cents=$8 and note=$9)`, args...).Scan(&same)
+				err := tx.QueryRow(ctx, `select exists(select from inventory_entries where id=$1 and actor=$2 and day=$3 and kind=$4 and label=$5 and unit=$6 and milli=$7 and cents=$8 and note=$9
+					and payer_id is not distinct from nullif($10,'')::uuid and not exists(select from inventory_voids where entry_id=$1))`, args...).Scan(&same)
 				if err != nil {
 					return err
 				}
@@ -133,9 +160,9 @@ func (s *Service) Statement(ctx context.Context, period string) (json.RawMessage
 		select min(label) label, unit, sum(delta) milli from inventory_live
 		where day < $2 and unit<>'' group by lower(label),unit
 	), entries as (
-		select e.id,e.day,e.kind,e.label,e.unit,e.milli,e.cents,e.note,e.created_at,u.name author,
+		select e.id,e.day,e.kind,e.label,e.unit,e.milli,e.cents,e.note,e.created_at,u.name author,e.payer_id,p.name payer,
 			v.reason,v.created_at voided_at,a.name voided_by
-		from inventory_entries e join users u on u.id=e.actor
+		from inventory_entries e join users u on u.id=e.actor left join users p on p.id=e.payer_id
 		left join inventory_voids v on v.entry_id=e.id left join users a on a.id=v.actor
 		where e.day >= $1 and e.day < $2
 	)

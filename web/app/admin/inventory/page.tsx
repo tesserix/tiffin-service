@@ -2,72 +2,77 @@
 import { useDecision } from "@/components/Decision";
 import { Select } from "@/components/Select";
 import { DatePicker } from "@/components/DatePicker";
-import { useRef, useState, type FormEvent } from "react";
+import { useState } from "react";
+import { ExpenseForm, activities, quantity, type Expense, type Stock } from "@/components/ExpenseForm";
 import { useSession } from "@/components/session";
-import { Button, Card, ErrorNote, Field, inputCls, Loading } from "@/components/ui";
+import { Button, Card, ErrorNote, Loading } from "@/components/ui";
 import { api } from "@/lib/api";
 import { money } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
 import { useOrderUpdates } from "@/lib/useOrderUpdates";
 
-type Stock = { label: string; unit: string; milli: number };
-type Entry = Stock & { id: string; day: string; author: string; kind: string; cents: number; note: string; reason?: string; voided_by?: string; created_at: string; voided_at?: string };
-type Report = { sales: number; deliveries: number; fees: number; costs: number; purchases: number; profit: number; stock: Stock[]; entries: Entry[] };
-const kinds: Record<string, string> = { purchase: "Buy stock", use: "Use stock", waste: "Waste", expense: "Other expense" };
-const quantity = (s: Stock) => (s.milli / 1000).toLocaleString("en-AU") + " " + s.unit;
+type Entry = Expense & { author: string; payer_id: string | null; payer: string | null; reason?: string; voided_by?: string; created_at: string; voided_at?: string };
+type Payer = { id: string; name: string; role: string; ref: string };
+type Request = Expense & { payer: string; role: string; ref: string };
+type Report = {
+  sales: number; deliveries: number; fees: number; costs: number; purchases: number; profit: number;
+  stock: Stock[]; entries: Entry[];
+};
 
 export default function Inventory() {
-  const { config } = useSession();
-  return config ? <Ledger today={config.today} zone={config.timezone} /> : <Loading />;
+  const { config, user } = useSession();
+  return config && user ? <Ledger key={user.id} userID={user.id} today={config.today} zone={config.timezone} /> : <Loading />;
 }
 
-function Ledger({ today, zone }: { today: string; zone: string }) {
+function Ledger({ userID, today, zone }: { userID: string; today: string; zone: string }) {
   const decide = useDecision();
   const [date, setDate] = useState(today);
   const [span, setSpan] = useState(10);
-  const [unit, setUnit] = useState("kg");
-  const [kind, setKind] = useState("purchase");
+  const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const retry = useRef({ key: "", id: "" });
   const period = date.slice(0, span);
   const ledger = useLoad(async () => ({ period, report: await api<Report>("/admin/inventory?period=" + period) }), period);
-  const live = useOrderUpdates("staff", true, ledger.reload);
+  const inbox = useLoad(() => api<{ payers: Payer[]; pending: Request[] }>("/admin/expenses"), "");
+  function refresh() {
+    ledger.reload();
+    inbox.reload();
+  }
+  const live = useOrderUpdates("staff", true, refresh);
   const report = ledger.data?.period === period ? ledger.data.report : null;
-  const stock = kind !== "expense";
-  const paid = kind === "purchase" || !stock;
+  const payers = (inbox.data?.payers ?? []).map(p => ({
+    value: p.id, label: p.name + (p.ref ? " · " + p.ref : "") + (p.id === userID ? " (you)" : ""), hint: p.role,
+  }));
+  const payerNames = new Map(payers.map(p => [p.value, p.label + " · " + p.hint]));
+  const entries = report?.entries.filter(e => !filter || e.payer_id === filter);
+  const filteredSpend = entries?.reduce((sum, e) => sum + (e.reason ? 0 : e.cents), 0);
   const stamp = (value: string) => new Date(value).toLocaleString("en-AU", { timeZone: zone });
 
-  async function save(body: object, form?: HTMLFormElement) {
+  async function save(body: object, message: string) {
     if (busy) return;
     setBusy(true);
     setError("");
     setNotice("");
     try {
       await api("/admin/inventory", { body });
-      retry.current = { key: "", id: "" };
-      form?.reset();
-      if (form) setUnit("kg");
-      setNotice(form ? "Entry saved" : "Entry voided and retained for audit");
-      ledger.reload();
+      setNotice(message);
+      refresh();
     } catch (e) {
       setError((e as Error).message);
     } finally { setBusy(false); }
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const values = new FormData(form);
-    const entry = {
-      day: date, kind, label: values.get("label"), note: values.get("note"),
-      unit: stock ? unit : "", milli: stock ? Math.round(Number(values.get("quantity")) * 1000) : 0,
-      cents: paid ? Math.round(Number(values.get("amount")) * 100) : 0,
-    };
-    const key = JSON.stringify(entry);
-    if (retry.current.key !== key) retry.current = { key, id: crypto.randomUUID() };
-    void save({ ...entry, id: retry.current.id }, form);
+  async function review(e: Request, approve: boolean) {
+    const action = approve ? "Approve" : "Decline";
+    const confirmed = await decide({
+      title: action + " expense?",
+      message: e.payer + " paid " + money(e.cents) + " for " + e.label + " on " + e.day + ". " +
+        (approve ? "This will update costs" + (e.unit ? " and stock." : ".") : "This will leave costs and stock unchanged."),
+      action, danger: !approve,
+    });
+    if (confirmed) void save({ id: e.id, kind: approve ? "approve" : "decline" },
+      approve ? "Expense posted for " + e.day : "Expense declined");
   }
 
   return <div className="space-y-5">
@@ -79,8 +84,7 @@ function Ledger({ today, zone }: { today: string; zone: string }) {
       {[[10, "Day"], [7, "Month"], [4, "Year"]].map(([n, title]) => <Button key={n} size="sm" aria-pressed={span === n} variant={span === n ? "primary" : "ghost"} onClick={() => setSpan(Number(n))}>{title}</Button>)}
       <strong className="ml-auto">{period}</strong>
     </div>
-    <ErrorNote message={ledger.error || error} />
-    {notice && <p role="status" className="text-sm text-brand">{notice}</p>}
+    <ErrorNote message={ledger.error} />
     {!report && !ledger.error && <Loading />}
     {report && <>
       <div className="grid gap-3 sm:grid-cols-3">
@@ -88,23 +92,13 @@ function Ledger({ today, zone }: { today: string; zone: string }) {
         <Card><p className="text-sm text-muted">Expenses</p><strong className="text-xl">{money(report.costs)}</strong><p className="text-xs">{money(report.purchases)} stock · {money(report.costs - report.purchases)} other</p></Card>
         <Card className={report.profit < 0 ? "bg-amber-50" : "bg-leaf-soft"}><p className="text-sm">Operating {report.profit < 0 ? "loss" : "profit"}</p><strong className="text-xl">{money(report.profit)}</strong></Card>
       </div>
-      <p className="text-sm text-muted">Estimate based on delivered orders and recorded expenses. Purchases count on the entry date. Usage and waste reduce stock only. Excludes cancellation fees, unpaid bookings and unrecorded costs.</p>
+      <p className="text-sm text-muted">Estimated profit uses delivered sales less recorded expenses. Stock use and waste only change quantities.</p>
     </>}
     <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
       <Card>
         <h2 className="mb-3 font-semibold">New entry · {date}</h2>
-        <form className="space-y-3" onSubmit={submit}>
-          <Field label="Activity"><Select label="Activity" value={kind} onChange={setKind} options={Object.entries(kinds).map(([value, label]) => ({ value, label }))} /></Field>
-          <Field label={stock ? "Ingredient or supply" : "Expense category"}><input name="label" className={inputCls} required list={stock ? "products" : undefined} maxLength={100} placeholder={stock ? "Basmati rice" : "Packaging, wages or fuel"} /></Field>
-          <datalist id="products">{report?.stock.map(s => <option value={s.label} key={s.label}>{s.unit}</option>)}</datalist>
-          {stock && <div className="grid grid-cols-2 gap-3">
-            <Field label="Quantity"><input type="number" name="quantity" step="0.001" min="0.001" max="1000000" required className={inputCls} /></Field>
-            <Field label="Unit"><Select label="Unit" value={unit} onChange={setUnit} options={["kg", "L", "each"].map(value => ({ value, label: value }))} /></Field>
-          </div>}
-          {paid && <Field label="Total paid (AUD)"><input name="amount" className={inputCls} required type="number" min="0.01" max="1000000" step="0.01" /></Field>}
-          <Field label="Supplier, receipt number or notes"><input className={inputCls} name="note" maxLength={400} /></Field>
-          <Button disabled={busy}>{busy ? "Saving…" : "Save entry"}</Button>
-        </form>
+        {inbox.error && <p role="alert" className="mb-3 text-sm text-chili">Couldn’t refresh payers. <button className="underline" onClick={inbox.reload}>Retry</button></p>}
+        <ExpenseForm day={date} onSaved={ledger.reload} owner={{ id: userID, payers, stock: report?.stock ?? [] }} />
       </Card>
       <Card>
         <h2 className="font-semibold">Stock at period end</h2>
@@ -112,18 +106,46 @@ function Ledger({ today, zone }: { today: string; zone: string }) {
         {report?.stock.map(s => <div key={s.label} className="flex justify-between gap-2 border-b border-line py-3 text-sm"><span className="break-all">{s.label}</span><strong className="whitespace-nowrap">{quantity(s)}</strong></div>)}
       </Card>
     </div>
+    <ErrorNote message={error} />
+    {notice && <p role="status" className="text-sm text-brand">{notice}</p>}
     <Card>
-      <h2 className="font-semibold">Entry history · {period}</h2>
-      {report?.entries.length === 0 && <p className="mt-2 text-sm text-muted">No entries for this period.</p>}
-      {report?.entries.map(e => <div key={e.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-line py-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">Needs review · All dates</h2>
+        <Button variant="ghost" size="sm" onClick={refresh}>Refresh</Button>
+      </div>
+      <ErrorNote message={inbox.error} />
+      {!inbox.data && !inbox.error && <Loading />}
+      {inbox.data?.pending.length === 0 && <p className="mt-2 text-sm text-muted">No expenses waiting for review.</p>}
+      {inbox.data?.pending.map(e => <div key={e.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-line py-3 text-sm">
         <div className="min-w-0 break-words">
-          <p className={e.reason ? "line-through" : "font-semibold"}>{e.day} · {kinds[e.kind]} · {e.label} {e.unit && quantity(e)} {e.cents > 0 && money(e.cents)}</p>
-          <p className="text-muted">{e.author} · {stamp(e.created_at)} · {e.note}</p>
+          <strong>{e.label} {e.unit && quantity(e)} · {money(e.cents)}</strong>
+          <p>Paid by {e.payer} · {e.role}{e.ref && " · " + e.ref}</p>
+          <p className="text-muted">{e.day}{e.note && " · " + e.note}</p>
+        </div>
+        <div className="flex gap-2">
+          <Button disabled={busy} size="sm" variant="ghost" onClick={() => review(e, false)}>Decline</Button>
+          <Button disabled={busy} size="sm" onClick={() => review(e, true)}>Approve</Button>
+        </div>
+      </div>)}
+    </Card>
+    <Card>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">Entry history · {period}</h2>
+        <Select className="sm:max-w-xs" label="Filter by payer" value={filter} onChange={setFilter}
+          options={[{ value: "", label: "All payers" }, ...payers]} />
+      </div>
+      {filter && filteredSpend !== undefined && <p className="mt-2 text-sm">Paid this period <strong>{money(filteredSpend)}</strong></p>}
+      {entries?.length === 0 && <p className="mt-2 text-sm text-muted">No matching entries for this period.</p>}
+      {entries?.map(e => <div key={e.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-line py-3 text-sm">
+        <div className="min-w-0 break-words">
+          <p className={e.reason ? "line-through" : "font-semibold"}>{e.day} · {activities[e.kind]} · {e.label} {e.unit && quantity(e)} {e.cents > 0 && money(e.cents)}</p>
+          {e.cents > 0 && <p>{e.payer_id ? "Paid by " + (payerNames.get(e.payer_id) || e.payer || "Unnamed") : "Payer not recorded"}</p>}
+          <p className="text-muted">Recorded by {e.author} · {stamp(e.created_at)}{e.note && " · " + e.note}</p>
           {e.reason && <p>Voided by {e.voided_by} · {e.voided_at && stamp(e.voided_at)} · {e.reason}</p>}
         </div>
         {!e.reason && <Button size="sm" disabled={busy} variant="ghost" onClick={async () => {
           const note = await decide({ title: "Void entry?", message: "Explain why you are voiding " + e.label + ". The original will remain in the audit history.", reason: true, danger: true, action: "Void entry" });
-          if (note?.trim()) void save({ id: e.id, kind: "void", note });
+          if (note?.trim()) void save({ id: e.id, kind: "void", note }, "Entry voided and retained for audit");
         }}>Void</Button>}
       </div>)}
     </Card>

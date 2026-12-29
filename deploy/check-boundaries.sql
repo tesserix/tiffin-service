@@ -43,10 +43,17 @@ DO $$ BEGIN
  EXCEPTION WHEN insufficient_privilege THEN NULL;
  END;
 END $$;
+INSERT INTO expense_requests(actor,request_id,day,kind,label,unit,milli,cents,note)
+VALUES(md_actor(),gen_random_uuid(),current_date,'expense','Fuel','',0,1200,'');
+DO $$ BEGIN
+ UPDATE expense_requests SET status='approved',reviewer=md_actor();
+ IF FOUND THEN RAISE EXCEPTION 'customer approved an expense'; END IF;
+END $$;
 SET LOCAL md.scope='fulfilment';
 SET LOCAL md.actor='00000000-0000-0000-0000-000000000002';
 SET LOCAL md.email='driver@example.test';
 DO $$ BEGIN
+ IF EXISTS(SELECT FROM expense_requests) THEN RAISE EXCEPTION 'foreign expense visible'; END IF;
  IF (SELECT count(*) FROM order_days)<>1 OR
     (SELECT collect_cents FROM day_collections) IS DISTINCT FROM 100
  THEN RAISE EXCEPTION 'sibling day visible or carried fee charged twice'; END IF;
@@ -59,6 +66,8 @@ SET LOCAL md.scope='vendor';
 SET LOCAL md.actor='00000000-0000-0000-0000-000000000003';
 SET LOCAL md.email='owner@example.test';
 DO $$ BEGIN
+ UPDATE expense_requests SET status='declined',reviewer=md_actor();
+ IF NOT FOUND THEN RAISE EXCEPTION 'owner cannot review expenses'; END IF;
  UPDATE items SET price_cents=200;
  IF NOT FOUND THEN RAISE EXCEPTION 'owner cannot change pricing'; END IF;
 END $$;

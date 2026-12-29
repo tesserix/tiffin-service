@@ -157,6 +157,8 @@ func New(d Deps) *gin.Engine {
 
 	me := v1.Group("", s.authn())
 	me.GET("/me", s.getMe)
+	me.GET("/me/expenses", s.myExpenses)
+	me.POST("/me/expenses", s.submitExpense)
 	me.PUT("/me", s.putMe)
 	me.POST("/me/address/suggest", s.addressSuggestions)
 	me.POST("/me/address/estimate", s.deliveryEstimate)
@@ -201,6 +203,7 @@ func New(d Deps) *gin.Engine {
 	cook.PUT("/portions/:profile", s.updatePortions)
 	cook.GET("/queue", s.adminQueue)
 	cook.POST("/queue/:id/work", s.adminWork)
+	ad.GET("/expenses", s.expenseInbox)
 	ad.GET("/inventory", s.adminStatement)
 	ad.POST("/inventory", s.adminEntry)
 	ad.POST("/queue/:id/cancel", s.cancelDay)

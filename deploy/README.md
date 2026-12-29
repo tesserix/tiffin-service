@@ -215,3 +215,10 @@ Use road distance for fees and the minimum food amount per day. Reprice from
 current settings on every checkout. A change to either endpoint invalidates
 the route, and after seven days a new route is required. A previously placed
 delivery retains its distance when the account address changes.
+
+## Expense submissions (025)
+
+Apply deploy/025.sql after 024 before updating the API and web exports.
+Signed-in users can submit their own expenses and see their own review status.
+Only owners can post to inventory, choose a different payer or review requests.
+Existing entries retain their original recorder and have an unknown payer.
