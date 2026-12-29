@@ -35,6 +35,7 @@ const groups = [
     { href: "/admin/loyalty", label: "Rewards & points", icon: Gift },
   ] },
   { title: "Business", items: [
+    { href: "/admin/expenses", label: "My expenses", icon: ClipboardPlus },
     { href: "/admin/inventory", label: "Inventory & P&L", icon: Boxes },
     { href: "/admin/finance", label: "Finance", icon: ChartNoAxesCombined },
     { href: "/admin/team", label: "Team access", icon: UsersRound },
@@ -50,7 +51,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   if (!user)
     return <main className="mx-auto max-w-md px-6 py-16 text-center"><h1 className="text-xl font-semibold">Sign in</h1><p className="mt-2 text-sm text-muted">Sign in to continue.</p><Link href="/login?next=/admin" className="mt-6 inline-block rounded-xl bg-brand px-5 py-3 font-semibold text-white">Sign in</Link></main>;
   const home = user.is_admin ? "/admin" : user.is_chef ? "/admin/queue" : "/admin/deliveries";
-  const allowed = (href: string) => user.is_admin || (user.is_chef && ["/admin/queue", "/admin/recipes", "/admin/portions", "/admin/reviews"].includes(href)) || (user.is_driver && href === "/admin/deliveries");
+  const allowed = (href: string) => user.is_admin || (user.is_chef && ["/admin/expenses", "/admin/queue", "/admin/recipes", "/admin/portions", "/admin/reviews"].includes(href)) || (user.is_driver && href === "/admin/deliveries");
   if (path === "/admin" && !user.is_admin && (user.is_chef || user.is_driver)) redirect(home);
   if (!allowed(path))
     return (
@@ -63,7 +64,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const navigation = (
     <nav aria-label="Workspace" className="space-y-5 p-1">
       {groups.map(({ title, items }) => {
-        const visible = items.filter(({ href }) => allowed(href));
+        const visible = items.filter(({ href }) => allowed(href) && !(user.is_admin && href === "/admin/expenses"));
         if (!visible.length) return null;
         return (
           <div key={title}>

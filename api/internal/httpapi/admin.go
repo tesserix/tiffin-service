@@ -435,3 +435,33 @@ func (s *Server) saveRecipe(c *gin.Context) {
 	}
 	c.Status(http.StatusNoContent)
 }
+
+func (s *Server) myExpenses(c *gin.Context) {
+	report, err := s.Kitchen.MyExpenses(c.Request.Context(), claims(c).Sub)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Data(http.StatusOK, "application/json", report)
+}
+
+func (s *Server) submitExpense(c *gin.Context) {
+	var in kitchen.Entry
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.Kitchen.SubmitExpense(c.Request.Context(), claims(c).Sub, in); err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) expenseInbox(c *gin.Context) {
+	report, err := s.Kitchen.ExpenseInbox(c.Request.Context(), claims(c).Sub, claims(c).Email)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Data(http.StatusOK, "application/json", report)
+}

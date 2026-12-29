@@ -34,6 +34,7 @@ export function AccountMenu({ user, staff = false }: { user: User; staff?: boole
     { href: cognito ? "https://mothersden.fe3dr.com/" : "/", label: "View customer site", icon: Store },
   ] : [
     { href: "/orders", label: "My orders", icon: ReceiptText },
+    { href: "/expenses", label: "My expenses", icon: ReceiptText },
     { href: "/address", label: address ? `Delivery to ${address.suburb}` : "Delivery address", icon: MapPin },
   ];
   const avatar = <Avatar key={user.picture || user.id} user={user} />;

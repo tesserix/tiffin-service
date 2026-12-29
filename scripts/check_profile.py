@@ -22,6 +22,7 @@ def check(browser, staff, width, picture):
         address = {}
         logout = []
         submitted = []
+        expenses = []
         portions = [dict(size=size, pieces=count, amount=ml, revision=1)
                     for size, count, ml in [("small", 2, 250), ("medium", 3, 500), ("large", 5, 750)]]
         failures = {320: [503], 768: [503, 503]}.get(width, [])
@@ -105,7 +106,23 @@ def check(browser, staff, width, picture):
             if path == "/api/v1/admin/queue":
                 return route.fulfill(json={"cards": []})
             if path == "/api/v1/admin/inventory":
-                return route.fulfill(json=dict(sales=0, costs=0, profit=0))
+                if route.request.method == "POST":
+                    body = route.request.post_data_json
+                    assert body["payer_id"] == "2" and body["cents"] == 1250 and body["kind"] == "expense"
+                    return route.fulfill(status=204)
+                return route.fulfill(json=dict(sales=0, costs=0, profit=0, deliveries=0, purchases=0, fees=0,
+                                               stock=[], entries=[]))
+            if path == "/api/v1/me/expenses":
+                if route.request.method == "POST":
+                    body = route.request.post_data_json
+                    assert "payer_id" not in body and body["cents"] == 325 and body["label"] == "Milk"
+                    expenses.append(dict(body, status="pending"))
+                    return route.fulfill(status=204)
+                return route.fulfill(json={"expenses": expenses})
+            if path == "/api/v1/admin/expenses":
+                return route.fulfill(json=dict(pending=[], payers=[
+                                                   dict(id="1", name="Maya Rao", role="Owner", ref="654321"),
+                                                   dict(id="2", name="Anita", role="Chef", ref="123456")]))
             if path == "/api/v1/admin/availability":
                 return route.fulfill(json={"days": []})
             if path == "/api/v1/config":
@@ -176,6 +193,14 @@ def check(browser, staff, width, picture):
                 page.keyboard.press("Escape")
                 expect(toggle).to_be_focused()
                 expect(nav).to_be_hidden()
+            page.goto("http://localhost:4173/admin/inventory")
+            expect(page.get_by_label("Quantity")).to_have_count(0)
+            page.get_by_label("What did you buy?").fill("Fuel")
+            page.get_by_label("Total paid (AUD)").fill("12.50")
+            page.get_by_role("combobox", name="Paid by").click()
+            page.get_by_role("option", name="Anita").click()
+            page.get_by_role("button", name="Save expense").click()
+            expect(page.get_by_text("Expense saved", exact=True)).to_be_visible()
         else:
             if width == 1280:
                 page.get_by_role("link", name="Add delivery address").click()
@@ -268,6 +293,12 @@ def check(browser, staff, width, picture):
             confirmation = page.get_by_role("status").filter(has_text="Order received")
             expect(confirmation).to_contain_text("$16.50")
             expect(confirmation).to_contain_text(user["email"])
+            page.goto("http://localhost:4173/expenses")
+            expect(page.get_by_role("combobox", name="Paid by")).to_have_count(0)
+            page.get_by_label("What did you buy?").fill("Milk")
+            page.get_by_label("Total paid (AUD)").fill("3.25")
+            page.get_by_role("button", name="Submit expense").click()
+            expect(page.get_by_text("pending", exact=True)).to_be_visible()
         trigger.press("Enter")
         panel = page.get_by_role("dialog", name="My account")
         expect(panel.get_by_text(user["email"])).to_be_visible()
@@ -401,7 +432,7 @@ def check(browser, staff, width, picture):
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.goto("http://localhost:4173/admin/queue")
             toggle.click()
-            expect(nav.get_by_role("link")).to_have_text(["Kitchen", "Recipes", "Portion sizes", "Reviews"])
+            expect(nav.get_by_role("link")).to_have_text(["Kitchen", "Recipes", "Portion sizes", "Reviews", "My expenses"])
             nav.get_by_role("link", name="Portion sizes").click()
             page.get_by_label("Small pieces").fill("3")
             page.get_by_label("Small amount (ml)").fill("275")
