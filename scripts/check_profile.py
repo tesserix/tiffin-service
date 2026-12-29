@@ -109,9 +109,10 @@ def check(browser, staff, width, picture):
                 if route.request.method == "POST":
                     body = route.request.post_data_json
                     assert body["payer_id"] == "2" and body["cents"] == 1250 and body["kind"] == "expense"
+                    assert body["shares"] == {"2": 625, "1": 625}
                     return route.fulfill(status=204)
                 return route.fulfill(json=dict(sales=0, costs=0, profit=0, deliveries=0, purchases=0, fees=0,
-                                               stock=[], entries=[]))
+                                               stock=[], entries=[], balances=[], settlements=[]))
             if path == "/api/v1/me/expenses":
                 if route.request.method == "POST":
                     body = route.request.post_data_json
@@ -199,6 +200,10 @@ def check(browser, staff, width, picture):
             page.get_by_label("Total paid (AUD)").fill("12.50")
             page.get_by_role("combobox", name="Paid by").click()
             page.get_by_role("option", name="Anita").click()
+            page.get_by_label("Split this expense").check()
+            page.get_by_role("combobox", name="Add person").click()
+            page.get_by_role("option", name="Maya Rao").click()
+            expect(page.get_by_text("$6.25", exact=True)).to_have_count(2)
             page.get_by_role("button", name="Save expense").click()
             expect(page.get_by_text("Expense saved", exact=True)).to_be_visible()
         else:

@@ -10,7 +10,7 @@ import (
 
 // SubmitExpense records a personal request without changing stock or costs.
 func (s *Service) SubmitExpense(ctx context.Context, actor string, e Entry) error {
-	if (e.Kind != "expense" && e.Kind != "purchase") || e.PayerID != "" {
+	if (e.Kind != "expense" && e.Kind != "purchase") || e.PayerID != "" || e.Shares != nil {
 		return ErrLedger
 	}
 	if err := s.validateEntry(ctx, &e); err != nil {
@@ -32,11 +32,17 @@ func (s *Service) SubmitExpense(ctx context.Context, actor string, e Entry) erro
 }
 
 // MyExpenses returns only the caller's recent submissions.
-func (s *Service) MyExpenses(ctx context.Context, actor string) (json.RawMessage, error) {
+func (s *Service) MyExpenses(ctx context.Context, actor, email string) (json.RawMessage, error) {
 	var out json.RawMessage
-	err := s.pool.QueryRow(ctx, `select jsonb_build_object('expenses',coalesce(jsonb_agg(r order by created_at desc),'[]'))
-		from (select id,day,kind,label,unit,milli,cents,note,status,created_at from expense_requests
-		where actor=$1 order by created_at desc limit 50) r`, actor).Scan(&out)
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `select set_config('md.actor',$1,true),set_config('md.email',$2,true),set_config('md.scope','customer',true)`, actor, email); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `select jsonb_build_object('balance',(select to_jsonb(b) from personal_expense_balance() b),
+			'expenses',coalesce(jsonb_agg(r order by created_at desc),'[]'))
+			from (select id,day,kind,label,unit,milli,cents,note,status,created_at from expense_requests
+			where actor=$1 order by created_at desc limit 50) r`, actor).Scan(&out)
+	})
 	return out, err
 }
 

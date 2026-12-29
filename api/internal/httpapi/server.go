@@ -362,7 +362,7 @@ func (s *Server) fail(c *gin.Context, err error) {
 		errors.Is(err, orders.ErrCutoff), errors.Is(err, orders.ErrProfileIncomplete), errors.Is(err, orders.ErrPaymentUnavailable),
 		errors.Is(err, menu.ErrInvalid), errors.Is(err, menu.ErrTooManyImages), errors.Is(err, menu.ErrNeedsImage), errors.Is(err, menu.ErrOutsideHorizon), errors.Is(err, menu.ErrUnknownItem),
 		errors.Is(err, customers.ErrInvalid), errors.Is(err, customers.ErrUnserviceable), errors.Is(err, secrets.ErrInvalid),
-		errors.Is(err, kitchen.ErrLedger), errors.Is(err, errBadRequest):
+		errors.Is(err, kitchen.ErrSplit), errors.Is(err, kitchen.ErrSettlement), errors.Is(err, kitchen.ErrLedger), errors.Is(err, errBadRequest):
 		status, msg = http.StatusBadRequest, err.Error()
 	default:
 		s.Log.Error("request failed")

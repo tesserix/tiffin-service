@@ -71,4 +71,20 @@ DO $$ BEGIN
  UPDATE items SET price_cents=200;
  IF NOT FOUND THEN RAISE EXCEPTION 'owner cannot change pricing'; END IF;
 END $$;
+INSERT INTO inventory_entries(id,actor,day,kind,label,unit,milli,cents,note,payer_id)
+ VALUES(md_actor(),md_actor(),current_date,'expense','Fuel','',0,1200,'',md_actor());
+INSERT INTO expense_splits(entry_id,revision,actor,payer_id,shares)
+ VALUES(md_actor(),1,md_actor(),md_actor(),jsonb_build_object(md_actor(),600,'00000000-0000-0000-0000-000000000001',600));
+INSERT INTO expense_settlements(id,actor,sender,recipient,cents)
+ VALUES(gen_random_uuid(),md_actor(),'00000000-0000-0000-0000-000000000001',md_actor(),100);
+SET LOCAL md.scope='customer';
+SET LOCAL md.actor='00000000-0000-0000-0000-000000000001';
+SET LOCAL md.email='customer@example.test';
+DO $$ BEGIN
+ IF EXISTS(SELECT FROM expense_allocations) OR EXISTS(SELECT FROM expense_balances)
+    OR EXISTS(SELECT FROM expense_splits) OR EXISTS(SELECT FROM expense_settlements)
+ THEN RAISE EXCEPTION 'customer can read shared finances'; END IF;
+ IF (SELECT balance FROM personal_expense_balance()) IS DISTINCT FROM -500
+ THEN RAISE EXCEPTION 'wrong personal balance'; END IF;
+END $$;
 ROLLBACK;
