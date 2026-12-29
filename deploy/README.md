@@ -222,3 +222,11 @@ Apply deploy/025.sql after 024 before updating the API and web exports.
 Signed-in users can submit their own expenses and see their own review status.
 Only owners can post to inventory, choose a different payer or review requests.
 Existing entries retain their original recorder and have an unknown payer.
+
+## Shared expenses (026)
+
+Apply deploy/026.sql after 025 before updating the API and web exports.
+Owners assign shares and record repayments made outside the service.
+Splits are versioned. Voiding a purchase removes its shares while preserving
+real repayments. A positive balance means the person should receive money.
+Personal accounts can read only their own totals.

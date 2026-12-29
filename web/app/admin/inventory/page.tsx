@@ -1,4 +1,6 @@
 "use client";
+import { EditSplit, ExpenseBalances, type SharedEntry } from "@/components/ExpenseBalances";
+import type { Balance, Settlement } from "@/lib/splits";
 import { useDecision } from "@/components/Decision";
 import { Select } from "@/components/Select";
 import { DatePicker } from "@/components/DatePicker";
@@ -11,12 +13,12 @@ import { money } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
 import { useOrderUpdates } from "@/lib/useOrderUpdates";
 
-type Entry = Expense & { author: string; payer_id: string | null; payer: string | null; reason?: string; voided_by?: string; created_at: string; voided_at?: string };
+type Entry = Expense & SharedEntry & { author: string; payer: string | null; voided_by?: string; created_at: string; voided_at?: string };
 type Payer = { id: string; name: string; role: string; ref: string };
 type Request = Expense & { payer: string; role: string; ref: string };
 type Report = {
   sales: number; deliveries: number; fees: number; costs: number; purchases: number; profit: number;
-  stock: Stock[]; entries: Entry[];
+  stock: Stock[]; entries: Entry[]; balances: Balance[]; settlements: Settlement[];
 };
 
 export default function Inventory() {
@@ -28,6 +30,7 @@ function Ledger({ userID, today, zone }: { userID: string; today: string; zone: 
   const decide = useDecision();
   const [date, setDate] = useState(today);
   const [span, setSpan] = useState(10);
+  const [editing, setEditing] = useState<Entry | null>(null);
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -106,6 +109,10 @@ function Ledger({ userID, today, zone }: { userID: string; today: string; zone: 
         {report?.stock.map(s => <div key={s.label} className="flex justify-between gap-2 border-b border-line py-3 text-sm"><span className="break-all">{s.label}</span><strong className="whitespace-nowrap">{quantity(s)}</strong></div>)}
       </Card>
     </div>
+    {report && <ExpenseBalances entries={report.entries} balances={report.balances} settlements={report.settlements}
+      period={period} zone={zone} names={payerNames} onSaved={ledger.reload} />}
+    {editing && <EditSplit entry={editing} options={payers} onClose={() => setEditing(null)}
+      onSaved={() => { setEditing(null); ledger.reload(); setNotice("Split saved"); }} />}
     <ErrorNote message={error} />
     {notice && <p role="status" className="text-sm text-brand">{notice}</p>}
     <Card>
@@ -140,9 +147,15 @@ function Ledger({ userID, today, zone }: { userID: string; today: string; zone: 
         <div className="min-w-0 break-words">
           <p className={e.reason ? "line-through" : "font-semibold"}>{e.day} · {activities[e.kind]} · {e.label} {e.unit && quantity(e)} {e.cents > 0 && money(e.cents)}</p>
           {e.cents > 0 && <p>{e.payer_id ? "Paid by " + (payerNames.get(e.payer_id) || e.payer || "Unnamed") : "Payer not recorded"}</p>}
+          {!!e.revision && e.shares && <p className="mt-1 text-sm text-leaf">
+            {Object.entries(e.shares).map(([id, cents]) => (payerNames.get(id) ?? "Member " + id.slice(-6)) + " " + money(cents)).join(" · ")}
+          </p>}
           <p className="text-muted">Recorded by {e.author} · {stamp(e.created_at)}{e.note && " · " + e.note}</p>
           {e.reason && <p>Voided by {e.voided_by} · {e.voided_at && stamp(e.voided_at)} · {e.reason}</p>}
         </div>
+        {!e.reason && e.cents > 0 && <Button size="sm" disabled={busy || !payers.length} variant="soft" onClick={() => setEditing(e)}>
+          {e.revision ? "Edit split" : "Split"}
+        </Button>}
         {!e.reason && <Button size="sm" disabled={busy} variant="ghost" onClick={async () => {
           const note = await decide({ title: "Void entry?", message: "Explain why you are voiding " + e.label + ". The original will remain in the audit history.", reason: true, danger: true, action: "Void entry" });
           if (note?.trim()) void save({ id: e.id, kind: "void", note }, "Entry voided and retained for audit");

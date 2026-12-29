@@ -15,21 +15,31 @@ var ErrLedger = errors.New("check the date, amount and quantity; stock cannot go
 var entryID = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 type Entry struct {
-	PayerID string `json:"payer_id"`
-	ID      string `json:"id"`
-	Day     string `json:"day"`
-	Label   string `json:"label"`
-	Kind    string `json:"kind"`
-	Unit    string `json:"unit"`
-	Milli   int64  `json:"milli"`
-	Cents   int64  `json:"cents"`
-	Note    string `json:"note"`
+	PayerID  string           `json:"payer_id"`
+	ID       string           `json:"id"`
+	Day      string           `json:"day"`
+	Label    string           `json:"label"`
+	Kind     string           `json:"kind"`
+	Unit     string           `json:"unit"`
+	Milli    int64            `json:"milli"`
+	Cents    int64            `json:"cents"`
+	Note     string           `json:"note"`
+	Shares   map[string]int64 `json:"shares"`
+	Revision int              `json:"revision"`
+	From     string           `json:"from"`
+	To       string           `json:"to"`
 }
 
 func (s *Service) validateEntry(ctx context.Context, e *Entry) error {
 	e.Label, e.Note = strings.TrimSpace(e.Label), strings.TrimSpace(e.Note)
 	if !entryID.MatchString(e.ID) || len([]rune(e.Note)) > 400 {
 		return ErrLedger
+	}
+	if e.Kind == "split" || e.Kind == "settle" {
+		return nil
+	}
+	if e.Revision != 0 || (e.Shares != nil && e.Kind != "expense" && e.Kind != "purchase") {
+		return ErrSplit
 	}
 	if e.Kind == "void" || e.Kind == "approve" || e.Kind == "decline" {
 		if e.PayerID != "" {
@@ -81,6 +91,12 @@ func (s *Service) Record(ctx context.Context, actor string, e Entry) error {
 		if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock(124908,12)"); err != nil {
 			return err
 		}
+		switch e.Kind {
+		case "settle":
+			return settle(ctx, tx, actor, e)
+		case "split":
+			return saveSplit(ctx, tx, actor, e)
+		}
 		if e.Kind == "approve" || e.Kind == "decline" {
 			post, err := reviewExpense(ctx, tx, actor, &e)
 			if err != nil || !post {
@@ -119,7 +135,21 @@ func (s *Service) Record(ctx context.Context, actor string, e Entry) error {
 				if !same {
 					return ErrLedger
 				}
+				var matched bool
+				err = tx.QueryRow(ctx, `select (select shares from expense_splits where entry_id=$1 and revision=1)
+					is not distinct from nullif($2::jsonb,'null'::jsonb)`, e.ID, e.Shares).Scan(&matched)
+				if err != nil {
+					return err
+				}
+				if !matched {
+					return ErrSplit
+				}
 				return nil
+			}
+			if e.Shares != nil {
+				if err := saveSplit(ctx, tx, actor, e); err != nil {
+					return err
+				}
 			}
 		}
 		var valid bool
@@ -160,14 +190,17 @@ func (s *Service) Statement(ctx context.Context, period string) (json.RawMessage
 		select min(label) label, unit, sum(delta) milli from inventory_live
 		where day < $2 and unit<>'' group by lower(label),unit
 	), entries as (
-		select e.id,e.day,e.kind,e.label,e.unit,e.milli,e.cents,e.note,e.created_at,u.name author,e.payer_id,p.name payer,
+		select e.id,e.day,e.kind,e.label,e.unit,e.milli,e.cents,e.note,e.created_at,u.name author,x.payer_id,p.name payer,x.shares,x.revision,
 			v.reason,v.created_at voided_at,a.name voided_by
-		from inventory_entries e join users u on u.id=e.actor left join users p on p.id=e.payer_id
+		from inventory_entries e join users u on u.id=e.actor left join expense_allocations x on x.id=e.id left join users p on p.id=x.payer_id
 		left join inventory_voids v on v.entry_id=e.id left join users a on a.id=v.actor
 		where e.day >= $1 and e.day < $2
 	)
 	select jsonb_build_object('sales',s.amount,'fees',s.fees,'deliveries',s.deliveries,'costs',c.amount,'purchases',c.purchases,
 		'profit',s.amount-c.amount,'stock',coalesce((select jsonb_agg(stock order by label) from stock),'[]'),
+		'balances',coalesce((select jsonb_agg(b order by paid desc,id) from expense_balances b),'[]'),
+		'settlements',coalesce((select jsonb_agg(t order by created_at desc) from
+			(select id,sender,recipient,cents,created_at from expense_settlements order by created_at desc limit 50) t),'[]'),
 		'entries',coalesce((select jsonb_agg(entries order by day desc,created_at desc) from entries),'[]'))
 	from sales s cross join costs c`, start.Format(time.DateOnly), end.Format(time.DateOnly)).Scan(&out)
 	return out, err

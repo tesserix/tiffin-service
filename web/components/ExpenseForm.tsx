@@ -1,5 +1,7 @@
 "use client";
 import { useRef, useState, type FormEvent } from "react";
+import { SplitEditor } from "./SplitEditor";
+import { allocate, centsOf, type SplitDraft } from "@/lib/splits";
 import { api } from "@/lib/api";
 import { Select, type Option } from "./Select";
 import { Button, ErrorNote, Field, inputCls } from "./ui";
@@ -19,6 +21,8 @@ export function ExpenseForm({ day, onSaved, owner }: Props) {
   const [kind, setKind] = useState("expense");
   const [unit, setUnit] = useState("kg");
   const [payer, setPayer] = useState(owner?.id ?? "");
+  const [amount, setAmount] = useState("");
+  const [split, setSplit] = useState<SplitDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -31,10 +35,13 @@ export function ExpenseForm({ day, onSaved, owner }: Props) {
     if (busy) return;
     const form = event.currentTarget;
     const values = new FormData(form);
+    const shares = paid && split ? allocate(centsOf(amount), split.people, split.mode, split.amounts) : undefined;
+    if (shares === null) return setError("Assign the full amount before saving.");
     const entry = {
+      shares,
       day, kind, label: String(values.get("label")).trim(), note: values.get("note"),
       unit: stock ? unit : "", milli: stock ? Math.round(Number(values.get("quantity")) * 1000) : 0,
-      cents: paid ? Math.round(Number(values.get("amount")) * 100) : 0,
+      cents: paid ? centsOf(amount) : 0,
       payer_id: owner && paid ? payer : undefined,
     };
     setNotice("");
@@ -48,6 +55,8 @@ export function ExpenseForm({ day, onSaved, owner }: Props) {
       retry.current = { key: "", id: "" };
       form.reset();
       setUnit("kg");
+      setAmount("");
+      setSplit(null);
       setPayer(owner?.id ?? "");
       setNotice(owner ? (paid ? "Expense saved" : "Stock updated") : "Submitted for owner review");
       onSaved();
@@ -79,9 +88,22 @@ export function ExpenseForm({ day, onSaved, owner }: Props) {
         <Field label="Unit"><Select label="Unit" value={unit} onChange={setUnit} options={["kg", "L", "each"].map(value => ({ value, label: value }))} /></Field>
       </div>}
       {paid && <div className={owner ? "grid gap-3 sm:grid-cols-2" : ""}>
-        <Field label="Total paid (AUD)"><input name="amount" className={inputCls} required placeholder="0.00" inputMode="decimal" type="number" min="0.01" max="1000000" step="0.01" /></Field>
-        {owner && <Field label="Paid by"><Select label="Paid by" value={payer} onChange={setPayer} options={owner.payers} /></Field>}
+        <Field label="Total paid (AUD)"><input name="amount" value={amount} onChange={e => setAmount(e.target.value)} className={inputCls} required placeholder="0.00" inputMode="decimal" type="number" min="0.01" max="1000000" step="0.01" /></Field>
+        {owner && <Field label="Paid by"><Select label="Paid by" value={payer} onChange={id => {
+          if (split && split.people.length === 1 && split.people[0] === payer) {
+            setSplit({ ...split, people: [id], amounts: { [id]: split.amounts[payer] ?? "" } });
+          }
+          setPayer(id);
+        }} options={owner.payers} /></Field>}
       </div>}
+      {owner && paid && <>
+        <label className="flex min-h-10 items-center gap-2 text-sm font-medium">
+          <input type="checkbox" className="size-5 accent-brand" checked={!!split}
+            onChange={e => setSplit(e.target.checked ? { people: [payer], mode: "equal", amounts: {} } : null)} />
+          Split this expense
+        </label>
+        {split && <SplitEditor total={centsOf(amount)} draft={split} options={owner.payers} onChange={setSplit} />}
+      </>}
       <Field label="Note (optional)"><input className={inputCls} name="note" placeholder="Shop, receipt number or details" maxLength={400} /></Field>
       <ErrorNote message={error} />
       <Button type="submit" className="w-full sm:w-auto" disabled={busy || (paid && !!owner && !owner.payers.some(p => p.value === payer))}>

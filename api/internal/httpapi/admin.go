@@ -437,7 +437,7 @@ func (s *Server) saveRecipe(c *gin.Context) {
 }
 
 func (s *Server) myExpenses(c *gin.Context) {
-	report, err := s.Kitchen.MyExpenses(c.Request.Context(), claims(c).Sub)
+	report, err := s.Kitchen.MyExpenses(c.Request.Context(), claims(c).Sub, claims(c).Email)
 	if err != nil {
 		s.fail(c, err)
 		return
