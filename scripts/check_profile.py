@@ -26,6 +26,8 @@ def check(browser, staff, width, picture):
         submitted = []
         expenses = []
         campaigns = []
+        security = dict(daily=3, blocked=2, today=25, month=75, sessions=[], recent=[], paused=False,
+                        assistants_off=False, publishing_off=False, review_only=False, worker=False, publishing=False)
         grants = {"chatgpt": (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()}
         connected = []
         preference = {"interest": ""}
@@ -146,6 +148,12 @@ def check(browser, staff, width, picture):
                 return route.fulfill(status=204)
             if path == "/api/v1/admin/marketing/status":
                 return route.fulfill(json=dict(drive_app=True, drive=bool(connected), agent=False, facebook="", whatsapp="", claude=True, chatgpt=True))
+            if path == "/api/v1/admin/marketing/security":
+                if route.request.method == "POST":
+                    assert route.request.post_data_json == {"action": "pause"}
+                    security["paused"] = True
+                    return route.fulfill(status=204)
+                return route.fulfill(json=security)
             if path == "/api/v1/admin/marketing/disconnect":
                 assert route.request.post_data_json == {"client_id": "chatgpt"}
                 assert grants.pop("chatgpt")
@@ -254,6 +262,17 @@ def check(browser, staff, width, picture):
             page.goto("http://localhost:4173/admin/marketing")
             expect(page.get_by_text("Submitted by Priya via ChatGPT", exact=True)).to_be_visible()
             expect(page.get_by_text("Edited by Maya", exact=True)).to_be_visible()
+            page.get_by_role("button", name="AI security", exact=True).click()
+            expect(page.get_by_text("2 blocked today", exact=True)).to_be_visible()
+            page.get_by_role("button", name="Pause AI agent").click()
+            page.get_by_role("button", name="Cancel", exact=True).click()
+            assert not security["paused"]
+            page.get_by_role("button", name="Pause AI agent").click()
+            page.get_by_role("button", name="Confirm change").click()
+            expect(page.get_by_role("button", name="Resume AI agent")).to_be_visible()
+            expect(page.get_by_text("Publishing off", exact=True)).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.get_by_role("button", name="AI security", exact=True).click()
             expect(page.get_by_text("Expires soon", exact=True)).to_be_visible()
             page.get_by_role("button", name="Renew ChatGPT").click()
             expect(page.get_by_role("link", name="Open ChatGPT")).to_have_attribute("href", "https://chatgpt.com/plugins")

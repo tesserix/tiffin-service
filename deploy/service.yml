@@ -3,7 +3,7 @@ Description: Mother’s Den production API and static storefront
 Parameters:
   MarketingWebACL:
     Type: String
-    AllowedPattern: '^arn:aws:wafv2:us-east-1:838547582458:global/webacl/mothersden-marketing/[a-f0-9-]+$'
+    AllowedPattern: '^$|^arn:aws:wafv2:us-east-1:838547582458:global/webacl/mothersden-marketing/[a-f0-9-]+$'
   MaxDraftAudCents:
     Type: Number
     Default: 0
@@ -37,6 +37,8 @@ Parameters:
   ClientGroup:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::SecurityGroup::Id>
     Default: /platform/postgres/clients/fe3dr/security-group-id
+Conditions:
+  HasMarketingACL: !Not [!Equals [!Ref MarketingWebACL, '']]
 Resources:
   MothersDenGoogle:
     Type: AWS::Cognito::UserPoolIdentityProvider
@@ -752,7 +754,7 @@ Resources:
     Type: AWS::CloudFront::Distribution
     Properties:
       DistributionConfig:
-        WebACLId: !Ref MarketingWebACL
+        WebACLId: !If [HasMarketingACL, !Ref MarketingWebACL, !Ref 'AWS::NoValue']
         Enabled: true
         Aliases: [mothersden.fe3dr.com, admin-mothersden.fe3dr.com]
         ViewerCertificate:
