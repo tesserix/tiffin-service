@@ -1,5 +1,6 @@
 """Exercise the exported portals with isolated synthetic identities in Chrome."""
 import json
+import os
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -180,6 +181,31 @@ def check(browser, staff, width, picture):
                 return route.fulfill(path=Path("out") / ((path.strip("/") or "index") + ".html"))
             return route.abort()
 
+        if os.getenv("ADMIN_RELEASE_PREVIEW"):
+            origin = "https://admin-mothersden.fe3dr.com"
+            Path("captures").mkdir(exist_ok=True)
+            assert page.goto(origin + "/admin").status == 200
+            expect(page.get_by_role("link", name="Sign in", exact=True)).to_be_visible()
+            expect(page.get_by_role("navigation", name="Workspace")).to_have_count(0)
+            page.screenshot(path="captures/01-live-admin-entry.png", full_page=True)
+            page.close()
+            page = context.new_page()
+            page.route("**/api/**", respond)
+            for path, label, target in [
+                ("/admin", "Today in the kitchen", "02-demo-dashboard"),
+                ("/admin/marketing", "Reach new customers", "03-demo-marketing"),
+            ]:
+                assert page.goto(origin + path).status == 200
+                expect(page.get_by_text(label, exact=True)).to_be_visible()
+                expect(page.get_by_role("button", name="Account for Maya Rao")).to_be_visible()
+                page.evaluate("""() => {
+                    const banner = document.createElement('div');
+                    banner.textContent = 'PREVIEW   /   Synthetic owner and demo data';
+                    banner.style.cssText = 'background:#163b35;color:white;padding:10px;text-align:center;font-weight:600';
+                    document.body.prepend(banner);
+                }""")
+                page.screenshot(path=f"captures/{target}.png", full_page=True)
+            return
         page.route("**/*", respond)
         page.goto("http://localhost:4173" + ("/admin" if staff else "/"))
         if width == 768:
@@ -498,6 +524,10 @@ def check(browser, staff, width, picture):
 
 with sync_playwright() as playwright:
     chrome = playwright.chromium.launch(channel="chrome")
+    if os.getenv("ADMIN_RELEASE_PREVIEW"):
+        check(chrome, True, 1440, None)
+        chrome.close()
+        raise SystemExit(0)
     for vendor in (False, True):
         for size, photo in [(1280, PHOTO), (320, PHOTO + "-broken"), (768, None)]:
             check(chrome, vendor, size, photo)
