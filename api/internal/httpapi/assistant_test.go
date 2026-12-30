@@ -69,6 +69,19 @@ func TestAssistantOnlySubmitsBriefAfterPersonalConsent(t *testing.T) {
 	}
 	call("initialize", "{}")
 	call("ping", "{}")
+	list := call("tools/list", "{}")
+	if !strings.Contains(list, "submit_library_campaign") || strings.Contains(list, "submit_photo_campaign") {
+		t.Fatal("unexpected Claude photo tools")
+	}
+	for _, name := range []string{"delete_file", "share_file", "overwrite_file", "export_photo", "approve_campaign"} {
+		if strings.Contains(list, name) || !strings.Contains(call("tools/call", `{"name":"`+name+`"}`), "error") {
+			t.Fatal("assistant gained mutation authority", name)
+		}
+	}
+	incomplete := `{"name":"submit_library_campaign","arguments":{"brief":"Dinner","channel":"whatsapp","caption":"Order at https://mothersden.fe3dr.com/"}}`
+	if !strings.Contains(call("tools/call", incomplete), "Nothing saved") || len(a.must("GET", admin, owner, nil, 200)["posts"].([]any)) != 0 {
+		t.Fatal("photo-required submission must fail closed")
+	}
 	if strings.Contains(call("tools/list", "{}"), "publish_campaign") || !strings.Contains(call("tools/call", `{"name":"publish_campaign"}`), "error") {
 		t.Fatal("unsafe tool")
 	}
