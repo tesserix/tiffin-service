@@ -68,3 +68,27 @@ class AudienceTests(unittest.TestCase):
         guidance = definition("fixture").agent.instructions.lower()
         for term in ("meals for one", "working couples", "students", "partnership"):
             self.assertIn(term, guidance)
+
+
+class GatewayIdentityTests(unittest.TestCase):
+    def test_projected_token_rotation_and_no_downgrade(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        from mothersden.app import GatewaySecrets
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "identity"
+            with patch.dict("os.environ", {"MOTHERSDEN_SOLO_TOKEN_FILE": str(path),
+                                           "MOTHERSDEN_SOLO_KEY": "unused"}):
+                self.assertIsNone(GatewaySecrets.load())
+                for value in ("first.example.token", "second.example.token"):
+                    path.write_text(value + "\n")
+                    source = GatewaySecrets.load()
+                    self.assertIsNotNone(source)
+                    self.assertEqual(source.secret("MOTHERSDEN_SOLO_KEY"), value)
+                    self.assertIsNone(source.secret("another"))
+                for invalid in ("", "two\nlines", "x" * 16385):
+                    path.write_text(invalid)
+                    self.assertIsNone(GatewaySecrets.load())

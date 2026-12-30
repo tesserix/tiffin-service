@@ -30,9 +30,16 @@ type Config struct {
 }
 
 func RuntimeConfig() Config {
+	chatgpt, claude := os.Getenv("MARKETING_CHATGPT_CALLBACK"), os.Getenv("MARKETING_CLAUDE_CALLBACK")
+	if chatgpt == "" {
+		chatgpt = "https://chatgpt.com/connector_platform_oauth_redirect"
+	}
+	if claude == "" {
+		claude = "https://claude.ai/api/mcp/auth_callback"
+	}
 	return Config{
-		ChatGPTCallback: os.Getenv("MARKETING_CHATGPT_CALLBACK"),
-		ClaudeCallback:  os.Getenv("MARKETING_CLAUDE_CALLBACK"),
+		ChatGPTCallback: chatgpt,
+		ClaudeCallback:  claude,
 		Worker:          os.Getenv("MARKETING_WORKER"),
 		Folder:          os.Getenv("MARKETING_DRIVE_FOLDER"),
 		GoogleClient:    os.Getenv("MARKETING_GOOGLE_CLIENT"),

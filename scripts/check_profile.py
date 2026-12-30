@@ -25,6 +25,7 @@ def check(browser, staff, width, picture):
         submitted = []
         expenses = []
         campaigns = []
+        connected = []
         preference = {"interest": ""}
         portions = [dict(size=size, pieces=count, amount=ml, revision=1)
                     for size, count, ml in [("small", 2, 250), ("medium", 3, 500), ("large", 5, 750)]]
@@ -124,11 +125,25 @@ def check(browser, staff, width, picture):
                 return route.fulfill(json={"leads": [dict(name="Local Hub", segment="Community centres",
                     reason="Group meals", km=4, source="https://www.openstreetmap.org/way/4")]})
             if path == "/api/v1/admin/marketing/connections/drive":
+                if route.request.method == "DELETE":
+                    connected.clear()
+                    return route.fulfill(status=204)
                 assert route.request.method == "PUT"
                 assert route.request.post_data_json["refresh"] == "demo-refresh"
                 return route.fulfill(status=204)
+            if path == "/api/v1/admin/marketing/connections/drive/start":
+                assert route.request.post_data_json["target"] == "demo-folder"
+                return route.fulfill(json=dict(url="https://accounts.google.com/o/oauth2/v2/auth?state=fixture"))
+            if route.request.url.startswith("https://accounts.google.com/o/oauth2/v2/auth?state=fixture"):
+                # A fresh navigation lets the export fixture apply the production .html rewrite.
+                return route.fulfill(content_type="text/html", body=(
+                    '<script>location.replace("http://localhost:4173/admin/marketing?code=demo&state=fixture")</script>'))
+            if path == "/api/v1/admin/marketing/connections/drive/finish":
+                assert route.request.post_data_json == dict(code="demo", state="fixture")
+                connected.append(True)
+                return route.fulfill(status=204)
             if path == "/api/v1/admin/marketing/status":
-                return route.fulfill(json=dict(drive=False, agent=False, facebook="", whatsapp="", claude=False, chatgpt=False))
+                return route.fulfill(json=dict(drive_app=True, drive=bool(connected), agent=False, facebook="", whatsapp="", claude=False, chatgpt=False))
             if path == "/api/v1/admin/marketing":
                 if route.request.method == "POST":
                     data = route.request.post_data_json
@@ -228,6 +243,19 @@ def check(browser, staff, width, picture):
                 expect(nav).to_be_hidden()
             page.goto("http://localhost:4173/admin/marketing")
             page.get_by_role("button", name="Manage connections").click()
+            expect(page.get_by_label("Google refresh token")).to_have_count(0)
+            page.get_by_label("Drive folder link or ID").fill("https://drive.google.com/drive/folders/demo-folder?usp=sharing")
+            page.get_by_role("button", name="Connect Google Drive").click()
+            expect(page.get_by_text("Google Drive connected.", exact=True)).to_be_visible()
+            assert "code=" not in page.url
+            page.get_by_role("button", name="Manage connections").click()
+            page.get_by_role("button", name="Disconnect Google Drive").click()
+            page.get_by_role("button", name="Confirm disconnect").click()
+            expect(page.get_by_text("Google Drive disconnected.", exact=True)).to_be_visible()
+            page.get_by_text("Advanced setup", exact=True).click()
+            registration = page.get_by_role("combobox", name="Integration", exact=True)
+            expect(registration).to_have_value("drive_app")
+            registration.select_option("drive")
             page.get_by_label("Drive folder ID").fill("demo-folder")
             page.get_by_label("Google client ID").fill("demo-client")
             page.get_by_label("Google client secret").fill("demo-secret")

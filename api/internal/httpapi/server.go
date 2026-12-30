@@ -224,6 +224,8 @@ func New(d Deps) *gin.Engine {
 	ad.GET("/marketing/assets", s.marketingAssets)
 	ad.GET("/marketing/status", s.marketingStatus)
 	ad.PUT("/marketing/connections/:provider", s.saveConnection)
+	ad.POST("/marketing/connections/:provider/:action", s.providerConsent)
+	ad.DELETE("/marketing/connections/:provider", s.providerConsent)
 	ad.GET("/expenses", s.expenseInbox)
 	ad.GET("/inventory", s.adminStatement)
 	ad.POST("/inventory", s.adminEntry)

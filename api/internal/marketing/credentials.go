@@ -9,6 +9,10 @@ import (
 )
 
 var providerFields = map[string][]string{
+	"drive_app":    {"client", "secret"},
+	"facebook_app": {"client", "secret", "version"},
+	"whatsapp_app": {"client", "secret", "version", "config"},
+
 	"drive":    {"folder", "client", "secret", "refresh"},
 	"agent":    {"token"},
 	"facebook": {"page", "token", "version"},
@@ -29,6 +33,11 @@ func (c *Config) apply(provider string, fields map[string]string) bool {
 		}
 	}
 	switch provider {
+	case "drive_app":
+		return strings.HasSuffix(fields["client"], ".apps.googleusercontent.com")
+	case "facebook_app", "whatsapp_app":
+		return digits.MatchString(fields["client"]) && graphAPI.MatchString(fields["version"]) &&
+			(provider == "facebook_app" || digits.MatchString(fields["config"]))
 	case "drive":
 		c.Folder, c.GoogleClient, c.GoogleSecret, c.GoogleRefresh = fields["folder"], fields["client"], fields["secret"], fields["refresh"]
 		return c.driveEnabled()

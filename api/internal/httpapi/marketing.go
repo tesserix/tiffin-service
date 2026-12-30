@@ -163,8 +163,64 @@ func (s *Server) marketingStatus(c *gin.Context) {
 		return
 	}
 	status := svc.Status()
+	entries, err := s.Secrets.List(ctx)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	for _, entry := range entries {
+		switch entry.Name {
+		case "marketing_drive_app", "marketing_facebook_app", "marketing_whatsapp_app":
+			status[entry.Name[len("marketing_"):]] = true
+		}
+	}
 	status["facebook_saved"] = svc.PageToken != ""
 	status["whatsapp_saved"] = svc.WhatsAppToken != ""
 	status["agent_saved"] = svc.WorkerToken != ""
 	c.JSON(200, status)
+}
+
+func (s *Server) providerConsent(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	if c.GetHeader("X-MD-Mobile") != "" {
+		c.AbortWithStatus(403)
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 20*time.Second)
+	defer cancel()
+	provider := c.Param("provider")
+	if c.Request.Method == http.MethodDelete {
+		if err := marketing.DisconnectProvider(ctx, s.Secrets, provider); err != nil {
+			s.fail(c, err)
+			return
+		}
+		c.Status(204)
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 12000)
+	var in struct{ Target, Group, State, Code string }
+	if !bind(c, &in) {
+		return
+	}
+	callback := issuer + "/admin/marketing"
+	if provider != "drive" {
+		callback += "?provider=meta"
+	}
+	switch c.Param("action") {
+	case "start":
+		link, err := marketing.StartConsent(ctx, s.Secrets, claims(c).Sub, provider, callback, in.Target, in.Group)
+		if err != nil {
+			s.fail(c, err)
+			return
+		}
+		c.JSON(200, gin.H{"url": link})
+	case "finish":
+		if err := s.Marketing.FinishConsent(ctx, s.Secrets, claims(c).Sub, provider, callback, in.State, in.Code); err != nil {
+			s.fail(c, err)
+			return
+		}
+		c.Status(204)
+	default:
+		c.AbortWithStatus(404)
+	}
 }

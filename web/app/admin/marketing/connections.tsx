@@ -4,8 +4,15 @@ import { useState, type FormEvent } from "react";
 import { Button, ErrorNote, Field, inputCls, Modal } from "@/components/ui";
 import { api } from "@/lib/api";
 import { root, type Status } from "./workspace";
+import { Authorize } from "./authorize";
 
 const providers = {
+  drive_app: { title: "Google Drive app", fields: { client: "OAuth client ID", secret: "OAuth client secret" },
+    help: "One-time registration. Use a web client with Drive API enabled. Register https://admin-mothersden.fe3dr.com/admin/marketing as the redirect URI." },
+  facebook_app: { title: "Facebook Page app", fields: { client: "App ID", secret: "App secret", version: "Graph API version" },
+    help: "Register https://admin-mothersden.fe3dr.com/admin/marketing?provider=meta for Facebook Login. Request Pages access and use a supported version such as v25.0." },
+  whatsapp_app: { title: "WhatsApp Business app", fields: { client: "App ID", secret: "App secret", version: "Graph API version", config: "Login for Business configuration ID" },
+    help: "Use Login for Business with access to the existing phone. Register https://admin-mothersden.fe3dr.com/admin/marketing?provider=meta for the redirect." },
   drive: { title: "Google Drive", fields: { folder: "Drive folder ID", client: "Google client ID", secret: "Google client secret", refresh: "Google refresh token" },
     help: "Use a dedicated read-only Google integration with access to the marketing folder. Enter the folder ID from its Drive link." },
   agent: { title: "Drafting agent", fields: { token: "Worker access token" },
@@ -22,7 +29,7 @@ const providers = {
 type Provider = keyof typeof providers;
 
 function Setup({ status, reload }: { status: Status; reload: () => void }) {
-  const [provider, select] = useState<Provider>("drive");
+  const [provider, select] = useState<Provider>("drive_app");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -46,13 +53,13 @@ function Setup({ status, reload }: { status: Status; reload: () => void }) {
   }
   return <form autoComplete="off" className="space-y-4" onSubmit={submit}>
     <Field label="Integration">
-      <select className={inputCls} value={provider} disabled={busy} onChange={e => {
+      <select aria-label="Integration" className={inputCls} value={provider} disabled={busy} onChange={e => {
         setMessage(""); setError(""); select(e.target.value as Provider);
       }}>
         {Object.entries(providers).map(([key, p]) => <option key={key} value={key}>{p.title}</option>)}
       </select>
     </Field>
-    <p className="text-sm">{current.help}</p>
+    <p className="break-words text-sm">{current.help}</p>
     <fieldset className="min-w-0 space-y-3" key={provider} disabled={busy}>
       {Object.entries(current.fields).map(([name, label]) =>
         <Field key={name} label={label}><input name={name} className={inputCls} required maxLength={8192}
@@ -72,7 +79,11 @@ export function ManageConnections({ status, reload }: { status: Status; reload: 
   return <>
     <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>Manage connections</Button>
     {open && <Modal open title="Marketing connections" onClose={() => setOpen(false)}>
-      <Setup status={status} reload={reload} />
+      <Authorize status={status} reload={reload} />
+      <details className="mt-4 border-t border-line pt-3">
+        <summary className="mb-3 cursor-pointer text-sm font-semibold">Advanced setup</summary>
+        <Setup status={status} reload={reload} />
+      </details>
     </Modal>}
   </>;
 }
