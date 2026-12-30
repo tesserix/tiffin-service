@@ -31,3 +31,33 @@ class MarketingTests(unittest.TestCase):
         self.assertTrue(result.held)
         self.assertIn("western Melbourne", definition("fixture").agent.instructions)
         self.assertIn("Review independently", definition("fixture", review=True).agent.instructions)
+
+
+class DraftContract(unittest.IsolatedAsyncioTestCase):
+    async def test_gateway_and_two_isolated_passes(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
+        from mothersden.app import AgentRunner, draft
+
+        def completed(output):
+            return SimpleNamespace(state=SimpleNamespace(value="completed"), output=output)
+
+        config = {
+            "MOTHERSDEN_SOLO_URL": "https://gateway.example.test/v1",
+            "MOTHERSDEN_SOLO_HOST": "gateway.example.test",
+            "MOTHERSDEN_SOLO_MODEL": "fixture",
+            "MOTHERSDEN_SOLO_KEY": "fixture",
+        }
+        responses = [
+            completed({"hook_a": "Home late?", "hook_b": "Plan dinner.", "body": "View the menu."}),
+            completed({"scores": [2, 2, 2, 2, 1], "blockers": [], "edit": "Check link"}),
+        ]
+        run = AsyncMock(side_effect=responses)
+        with patch.dict("os.environ", config), patch.object(AgentRunner, "run", run):
+            result = await draft(Brief(channel="whatsapp", brief="Promote dinner"))
+        self.assertFalse(result.held)
+        self.assertEqual(run.await_count, 2)
+        first, second = run.await_args_list
+        self.assertEqual(first.kwargs["tenant"], "mothersden")
+        self.assertNotEqual(first.kwargs["run_id"], second.kwargs["run_id"])
+        self.assertIn("Plan dinner.", second.args[1])

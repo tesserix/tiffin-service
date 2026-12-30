@@ -171,7 +171,7 @@ func (c Config) publish(ctx context.Context, job delivery) (string, error) {
 		}
 	}
 	var result struct {
-		ID       string `json:"id"`
+		ID       string                `json:"id"`
 		Messages []struct{ ID string } `json:"messages"`
 	}
 	if job.Channel == "facebook" {

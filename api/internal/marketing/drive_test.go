@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/tesserix/tiffin-service/api/internal/testdb"
 )
 
@@ -83,7 +85,16 @@ func TestCuratedLibraryAndPhotoPublication(t *testing.T) {
 
 func TestDeliveryRequiresFreshTeamAndNeverRetriesAmbiguousResult(t *testing.T) {
 	ctx := context.Background()
-	s := Service{Pool: testdb.New(t), Config: Config{Enabled: true, Page: "123", PageToken: "token", Graph: "v25.0"}}
+	// testdb uses a plain pool without the production identity hook. Use
+	// worker scope outside the transaction-local owner requests in this test.
+	cfg := testdb.New(t).Config()
+	cfg.ConnConfig.RuntimeParams["md.scope"] = "marketing"
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	s := Service{Pool: pool, Config: Config{Enabled: true, Page: "123", PageToken: "token", Graph: "v25.0"}}
 	who := Actor{Email: "owner@example.test"}
 	if err := s.Pool.QueryRow(ctx, "insert into users(email) values($1) returning id", who.Email).Scan(&who.ID); err != nil {
 		t.Fatal(err)

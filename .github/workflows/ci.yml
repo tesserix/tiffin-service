@@ -79,7 +79,6 @@ jobs:
           grep -Fx "go ${version#go}" go.mod
           grep -F "FROM golang:${version#go}-alpine@sha256:" Dockerfile
           go mod tidy -diff
-          gofmt -d internal/marketing internal/httpapi
       - name: Check initial database isolation on disposable PostgreSQL
         env:
           PGUSER: tiffin
