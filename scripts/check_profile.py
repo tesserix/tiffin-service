@@ -326,6 +326,8 @@ def check(browser, staff, width, picture):
             page.get_by_role("button", name="Save review group").click()
             expect(page.get_by_role("button", name="Change review group")).to_be_visible()
             page.get_by_role("button", name="New campaign").click()
+            expect(page.get_by_label("Private draft photo")).to_be_visible()
+            expect(page.get_by_role("button", name="Save approved photo to Drive")).to_have_count(0)
             page.get_by_label("Campaign brief").fill("Promote lunch")
             page.get_by_label("Post text").fill("Our lunch menu is ready.")
             page.get_by_role("button", name="Submit for review").click()
