@@ -17,23 +17,36 @@ import (
 )
 
 type Config struct {
-	ChatGPTCallback, ClaudeCallback                                        string
-	Worker, WorkerToken, Folder, GoogleClient, GoogleSecret, GoogleRefresh string
-	Graph, Page, PageToken, Phone, Group, WhatsAppToken                    string
-	Enabled                                                                bool
-	client                                                                 *http.Client
+	ChatGPTCallback, ClaudeCallback string
+
+	Worker, WorkerToken string
+
+	Folder, GoogleClient, GoogleSecret, GoogleRefresh string
+
+	Graph, Page, PageToken, Phone, Group, WhatsAppToken string
+
+	Enabled bool
+	client  *http.Client
 }
 
 func RuntimeConfig() Config {
 	return Config{
-		ChatGPTCallback: os.Getenv("MARKETING_CHATGPT_CALLBACK"), ClaudeCallback: os.Getenv("MARKETING_CLAUDE_CALLBACK"),
-		Worker: os.Getenv("MARKETING_WORKER"), WorkerToken: os.Getenv("MARKETING_WORKER_TOKEN"),
-		Folder: os.Getenv("MARKETING_DRIVE_FOLDER"), GoogleClient: os.Getenv("MARKETING_GOOGLE_CLIENT"),
-		GoogleSecret: os.Getenv("MARKETING_GOOGLE_SECRET"), GoogleRefresh: os.Getenv("MARKETING_GOOGLE_REFRESH"),
-		Graph: os.Getenv("MARKETING_GRAPH_VERSION"), Page: os.Getenv("MARKETING_FACEBOOK_PAGE"), PageToken: os.Getenv("MARKETING_FACEBOOK_TOKEN"),
-		Phone: os.Getenv("MARKETING_WHATSAPP_PHONE"), Group: os.Getenv("MARKETING_WHATSAPP_GROUP"), WhatsAppToken: os.Getenv("MARKETING_WHATSAPP_TOKEN"),
-		Enabled: os.Getenv("MARKETING_PUBLISH") == "enabled",
-		client:  &http.Client{Timeout: 16 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		ChatGPTCallback: os.Getenv("MARKETING_CHATGPT_CALLBACK"),
+		ClaudeCallback:  os.Getenv("MARKETING_CLAUDE_CALLBACK"),
+		Worker:          os.Getenv("MARKETING_WORKER"),
+		WorkerToken:     os.Getenv("MARKETING_WORKER_TOKEN"),
+		Folder:          os.Getenv("MARKETING_DRIVE_FOLDER"),
+		GoogleClient:    os.Getenv("MARKETING_GOOGLE_CLIENT"),
+		GoogleSecret:    os.Getenv("MARKETING_GOOGLE_SECRET"),
+		GoogleRefresh:   os.Getenv("MARKETING_GOOGLE_REFRESH"),
+		Graph:           os.Getenv("MARKETING_GRAPH_VERSION"),
+		Page:            os.Getenv("MARKETING_FACEBOOK_PAGE"),
+		PageToken:       os.Getenv("MARKETING_FACEBOOK_TOKEN"),
+		Phone:           os.Getenv("MARKETING_WHATSAPP_PHONE"),
+		Group:           os.Getenv("MARKETING_WHATSAPP_GROUP"),
+		WhatsAppToken:   os.Getenv("MARKETING_WHATSAPP_TOKEN"),
+		Enabled:         os.Getenv("MARKETING_PUBLISH") == "enabled",
+		client:          &http.Client{Timeout: 16 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 }
 

@@ -42,3 +42,14 @@ func TestDraftKeepsReviewConcernsAndRejectsUntrustedLinks(t *testing.T) {
 		t.Fatal(d, err)
 	}
 }
+
+func TestOnlyBrandDestination(t *testing.T) {
+	for _, text := range []string{"Order at otherbrand.example", "www.example.test", "https://mothersden.fe3dr.com/https://elsewhere.com", "mailto:contact@example.org"} {
+		if validCopy("facebook", text) {
+			t.Fatal(text)
+		}
+	}
+	if !validCopy("whatsapp", "View our menu\nhttps://mothersden.fe3dr.com/") {
+		t.Fatal("brand link rejected")
+	}
+}

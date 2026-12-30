@@ -87,7 +87,7 @@ function Review({ post: p, owners, status, edit, reload }: {
   const events = p.events.filter(e => e.revision === p.revision);
   const votes = events.filter(e => e.action === "approve");
   const changed = events.some(e => e.action === "changes");
-  const stale = p.team_changed || status[p.channel] !== p.destination;
+  const stale = p.expired || p.team_changed || status[p.channel] !== p.destination;
   const open = p.state === "review";
   const target = channels[p.channel] + (p.destination ? " · " + p.destination : " · Manual sharing");
   const timing = p.scheduled ? "Automatic release after approval at " + date(p.scheduled) : "Manual release";
@@ -113,7 +113,7 @@ function Review({ post: p, owners, status, edit, reload }: {
       {p.image && <Photo file={p.image} />}</div>}
     {p.review && <div className="rounded-xl bg-amber-50 p-3 text-sm"><strong>Draft review</strong><p className="whitespace-pre-wrap">{p.review}</p></div>}
     {p.scheduled && <p className="flex gap-2 text-sm"><CalendarClock size={18} />{open ? timing : date(p.scheduled)}</p>}
-    {open && stale && <p role="alert">Team or destination changed. Revise before approval.</p>}
+    {open && stale && <p role="alert">{p.expired ? "Delivery window passed. Revise to choose a new time." : "Team or destination changed. Revise before approval."}</p>}
     {p.receipt && <p className="text-xs text-muted">Provider reference · {p.receipt}</p>}
     {["uncertain", "sending"].includes(p.state) && <p>Check the destination before posting again. Delivery is unconfirmed.</p>}
     {open && <div className="flex flex-wrap items-center gap-2">
@@ -150,8 +150,8 @@ export default function Marketing() {
   }, [reload]);
   if (!data) return error ? <><ErrorNote message={error} /><Button onClick={reload}>Retry</Button></> : <Loading />;
   const [board, status] = data;
-  const groups: Record<string, Campaign[]> = { All: board.posts, Review: board.posts.filter(p => p.state === "review" && !p.ready),
-    Approved: board.posts.filter(p => p.ready), History: board.posts.filter(p => p.state !== "review") };
+  const groups: Record<string, Campaign[]> = { All: board.posts, Review: board.posts.filter(p => p.state === "review" && (!p.ready || p.expired)),
+    Approved: board.posts.filter(p => p.ready && !p.expired), History: board.posts.filter(p => p.state !== "review") };
   return <div className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h1 className="text-2xl font-bold">Marketing</h1><p className="text-sm text-muted">Every post needs approval from all {board.owners} owners.</p></div>

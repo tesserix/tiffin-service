@@ -78,6 +78,7 @@ CREATE TABLE marketing_grants (
  challenge text NOT NULL,
  code_hash bytea UNIQUE,
  token_hash bytea UNIQUE,
+ submissions bytea[] NOT NULL DEFAULT '{}',
  expires timestamptz NOT NULL,
  PRIMARY KEY(actor,client)
 );
@@ -98,3 +99,14 @@ CREATE FUNCTION marketing_principal(bearer bytea) RETURNS TABLE(actor_id uuid,ma
  WHERE g.token_hash=bearer AND g.expires>now()
 $$;
 REVOKE ALL ON FUNCTION marketing_exchange(text,text,bytea,text,bytea),marketing_principal(bytea) FROM PUBLIC;
+
+-- Reinviting a former owner must not restore an old assistant connection.
+CREATE FUNCTION marketing_revoke_owner() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path FROM CURRENT AS $$
+BEGIN
+ DELETE FROM marketing_grants WHERE actor IN (SELECT id FROM users WHERE email=OLD.email);
+ RETURN OLD;
+END $$;
+REVOKE ALL ON FUNCTION marketing_revoke_owner() FROM PUBLIC;
+CREATE TRIGGER revoke_marketing_access AFTER DELETE ON admin_emails
+ FOR EACH ROW EXECUTE FUNCTION marketing_revoke_owner();

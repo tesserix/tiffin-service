@@ -106,11 +106,13 @@ func (s *Server) assistantCall(c *gin.Context) {
 	}
 	token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
 	if !ok || token == "" {
-		token = ""
+		c.Header("WWW-Authenticate", `Bearer resource_metadata="`+issuer+`/.well-known/oauth-protected-resource/api/v1/marketing/mcp", scope="`+scope+`"`)
+		c.AbortWithStatus(401)
+		return
 	}
 	ctx := c.Request.Context()
 	who, client, err := s.Marketing.Principal(ctx, token)
-	if err != nil || token == "" {
+	if err != nil {
 		c.Header("WWW-Authenticate", `Bearer resource_metadata="`+issuer+`/.well-known/oauth-protected-resource/api/v1/marketing/mcp", scope="`+scope+`"`)
 		c.AbortWithStatus(401)
 		return
@@ -152,6 +154,10 @@ func (s *Server) assistantCall(c *gin.Context) {
 		if call.Params.Name != "submit_campaign_brief" || strings.TrimSpace(args.Brief) == "" || len([]rune(args.Brief)) > 1000 ||
 			(args.Channel != "facebook" && args.Channel != "whatsapp") {
 			reply["error"] = gin.H{"code": -32602, "message": "Invalid tool or brief"}
+			break
+		}
+		if err := s.Marketing.ReserveBrief(ctx, who, token, args.Channel, strings.TrimSpace(args.Brief)); err != nil {
+			reply["error"] = gin.H{"code": -32000, "message": "Duplicate or connection limit reached. Check the workspace."}
 			break
 		}
 		var id [16]byte

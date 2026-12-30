@@ -21,7 +21,7 @@ var (
 	ErrOffline  = errors.New("connection unavailable. Check the integration settings or compose manually")
 	ErrDelivery = errors.New("delivery is unconfirmed. Check the destination before creating another post")
 	uuid        = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
-	link        = regexp.MustCompile(`(?i)https?://[^\s]+|www\.[^\s]+`)
+	link        = regexp.MustCompile(`(?i)[a-z]+://|[\p{L}0-9-]+\.[\p{L}]{2,}\b`)
 )
 
 type Service struct {
@@ -70,7 +70,7 @@ func (s *Service) Board(ctx context.Context, who Actor) (json.RawMessage, error)
 	err := s.owner(ctx, who, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `with posts as (
 			select p.id,p.revision,p.channel,p.brief,p.caption as copy,p.source,p.review,p.image,p.destination,
-				p.scheduled,p.updated,p.state,p.receipt,marketing_ready(p.id) ready,
+				coalesce(p.scheduled<now()-interval '15 minutes',false) expired,p.scheduled,p.updated,p.state,p.receipt,marketing_ready(p.id) ready,
 				p.team_version<>(select coalesce(max(id),0) from role_changes) team_changed,
 				coalesce((select jsonb_agg(jsonb_build_object('revision',e.revision,'action',e.action,'name',u.name,
 					'mine',e.actor=md_actor(),'comment',e.comment,'created',e.created) order by e.id)
@@ -90,12 +90,8 @@ func validCopy(channel, caption string) bool {
 	} else if channel != "whatsapp" {
 		return false
 	}
-	for _, match := range link.FindAllString(caption, -1) {
-		if !strings.HasPrefix(match, "https://mothersden.fe3dr.com/") {
-			return false
-		}
-	}
-	return len([]rune(caption)) <= limit
+	remaining := strings.ReplaceAll(caption, "https://mothersden.fe3dr.com/", "")
+	return !link.MatchString(remaining) && len([]rune(caption)) <= limit
 }
 
 type delivery struct {
@@ -106,6 +102,11 @@ func (s *Service) Act(ctx context.Context, who Actor, in Input, source string) e
 	in.Comment, in.Brief, in.Copy = strings.TrimSpace(in.Comment), strings.TrimSpace(in.Brief), strings.TrimSpace(in.Copy)
 	if !uuid.MatchString(in.ID) || in.Revision < 0 || len([]rune(in.Comment)) > 1000 {
 		return ErrInput
+	}
+	if in.Action == "save" && in.Image != "" {
+		if _, _, err := s.Image(ctx, in.Image); err != nil {
+			return err
+		}
 	}
 	var send delivery
 	err := s.owner(ctx, who, func(tx pgx.Tx) error {
@@ -147,7 +148,7 @@ func (s *Service) Act(ctx context.Context, who Actor, in Input, source string) e
 				return ErrInput
 			}
 		case "approve":
-			if send.Copy == "" {
+			if send.Copy == "" || (scheduled != nil && !scheduled.After(time.Now())) {
 				return ErrConflict
 			}
 			in.Comment = ""

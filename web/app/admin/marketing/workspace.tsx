@@ -12,7 +12,7 @@ export type Status = { agent: boolean; drive: boolean; facebook: string; whatsap
 export type Campaign = {
   id: string; revision: number; channel: keyof typeof channels; brief: string; copy: string; review: string;
   image: string; destination: string; source: string; scheduled: string | null; state: string; ready: boolean;
-  receipt: string; team_changed: boolean;
+  receipt: string; expired: boolean; team_changed: boolean;
   events: { revision: number; action: string; name: string; mine: boolean; comment: string; created: string }[];
 };
 type Asset = { key: string; name: string; kind: string };
@@ -112,7 +112,7 @@ export function Composer({ post, status, close, done }: {
       {files.image && <><Photo file={files.image} /><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={rights} onChange={e => setRights(e.target.checked)} />We have permission to use this photo and it matches the meal.</label><Button size="sm" variant="ghost" onClick={() => setFiles({ ...files, image: "" })}>Remove photo</Button></>}
       {status.agent ? <Button variant="soft" disabled={!brief.trim() || !!busy} onClick={() => submit(true)}>
         {busy === "draft" ? "Reviewing menu…" : "Generate and review"}</Button> :
-        <p className="rounded-xl bg-cream p-3 text-sm">The AI worker is offline. Write a post or save the brief for later.</p>}
+        <p className="rounded-xl bg-cream p-3 text-sm">AI drafting is not configured. Write a post or save the brief for later.</p>}
       {review && <div className="rounded-xl bg-amber-50 p-3 text-sm"><strong>Review of the generated draft</strong><p className="whitespace-pre-wrap break-words">{review}</p></div>}
       {options.length > 1 && <div className="space-y-2"><p className="text-sm font-semibold">Choose an opening</p>
         {options.map((text, index) => <Button key={index} variant={copy === text ? "soft" : "ghost"} aria-pressed={copy === text}

@@ -1,0 +1,83 @@
+package httpapi_test
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+func TestAssistantOnlySubmitsBriefAfterPersonalConsent(t *testing.T) {
+	a := newApp(t, true)
+	owner := a.login("samyak.rout@gmail.com")
+	const host = "admin-mothersden.fe3dr.com"
+	const root = "/api/v1/marketing/"
+	const admin = "/api/v1/admin/marketing"
+	const callback = "https://claude.ai/api/mcp/auth_callback"
+	const resource = "https://" + host + root + "mcp"
+	send := func(method, path, token, body string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("X-Portal", host)
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		if path == root+"token" {
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		} else {
+			r.Header.Set("Content-Type", "application/json")
+		}
+		w := httptest.NewRecorder()
+		a.h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s got %d want %d", path, w.Code, want)
+		}
+		return w.Body.String()
+	}
+	send("GET", "/.well-known/oauth-authorization-server", "", "", 200)
+	send("GET", "/.well-known/oauth-protected-resource/api/v1/marketing/mcp", "", "", 200)
+	send("POST", root+"mcp", owner, "{}", 401)
+	verifier := strings.Repeat("z", 48)
+	hash := sha256.Sum256([]byte(verifier))
+	challenge := base64.RawURLEncoding.EncodeToString(hash[:])
+	query := url.Values{"response_type": {"code"}, "client_id": {"claude"}, "redirect_uri": {callback},
+		"state": {"nonce"}, "code_challenge": {challenge}, "code_challenge_method": {"S256"}, "resource": {resource}, "scope": {"marketing:brief"}}
+	send("GET", root+"authorize?"+query.Encode(), "", "", 302)
+	query.Set("scope", "publish")
+	send("GET", root+"authorize?"+query.Encode(), "", "", 400)
+	grant := a.must("POST", admin+"/consent", owner, map[string]string{"client_id": "claude", "redirect_uri": callback, "state": "nonce", "code_challenge": challenge}, 200)
+	redirect, err := url.Parse(grant["redirect"].(string))
+	if err != nil || redirect.Query().Get("state") != "nonce" {
+		t.Fatal("lost state")
+	}
+	form := url.Values{"client_id": {"claude"}, "grant_type": {"authorization_code"}, "resource": {resource},
+		"redirect_uri": {callback}, "code": {redirect.Query().Get("code")}, "code_verifier": {verifier}}
+	var response struct {
+		Token string `json:"access_token"`
+	}
+	if json.Unmarshal([]byte(send("POST", root+"token", "", form.Encode(), 200)), &response) != nil || response.Token == "" {
+		t.Fatal("no token")
+	}
+	call := func(method, params string) string {
+		t.Helper()
+		return send("POST", root+"mcp", response.Token, `{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":`+params+`}`, 200)
+	}
+	call("initialize", "{}")
+	call("ping", "{}")
+	if strings.Contains(call("tools/list", "{}"), "publish_campaign") || !strings.Contains(call("tools/call", `{"name":"publish_campaign"}`), "error") {
+		t.Fatal("unsafe tool")
+	}
+	params := `{"name":"submit_campaign_brief","arguments":{"brief":"Dinner","channel":"facebook"}}`
+	if !strings.Contains(call("tools/call", params), "Brief saved") {
+		t.Fatal("failed to save")
+	}
+	call("tools/call", params)
+	if len(a.must("GET", admin, owner, nil, 200)["posts"].([]any)) != 1 {
+		t.Fatal("duplicate submission")
+	}
+	a.must("POST", admin+"/disconnect", owner, map[string]string{"client_id": "claude"}, 204)
+	send("POST", root+"mcp", response.Token, "{}", 401)
+}
