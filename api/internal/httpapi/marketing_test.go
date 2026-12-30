@@ -160,3 +160,20 @@ func TestProviderConsentOwnerBoundary(t *testing.T) {
 		t.Fatal("disconnect should retain registration without exposing credentials")
 	}
 }
+
+func TestMarketingEmergencyControls(t *testing.T) {
+	a := newApp(t, true)
+	owner := a.login("samyak.rout@gmail.com")
+	other := a.login("reader@example.test")
+	const path = "/api/v1/admin/marketing/security"
+	a.must("GET", path, other, nil, 403)
+	a.must("POST", path, other, map[string]string{"action": "pause"}, 403)
+	a.must("POST", path, owner, map[string]string{"action": "enable_everything"}, 400)
+	for _, action := range []string{"pause", "resume", "block_assistants", "allow_assistants", "stop_publishing", "review_only", "revoke_all"} {
+		a.must("POST", path, owner, map[string]string{"action": action}, 204)
+	}
+	info := a.must("GET", path, owner, nil, 200)
+	if info["review_only"] != true || info["publishing_off"] != true || info["worker"] != false {
+		t.Fatal("wrong control state")
+	}
+}

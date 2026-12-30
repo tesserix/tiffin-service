@@ -49,10 +49,13 @@ func (s *Service) Consent(ctx context.Context, who Actor, req Consent) (string, 
 	}
 	code := rand.Text() + rand.Text()
 	err := s.owner(ctx, who, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `insert into marketing_grants(actor,client,callback,challenge,code_hash,expires)
+		tag, err := tx.Exec(ctx, `insert into marketing_grants(actor,client,callback,challenge,code_hash,expires)
 			values($1,$2,$3,$4,$5,now()+interval '2 minutes')
 			on conflict(actor,client) do update set callback=excluded.callback,challenge=excluded.challenge,
 			code_hash=excluded.code_hash,token_hash=null,submissions='{}',expires=excluded.expires`, who.ID, req.Client, req.Redirect, req.Challenge, digest(code))
+		if err == nil && tag.RowsAffected() != 1 {
+			return ErrGuard
+		}
 		return err
 	})
 	return code, err
@@ -88,18 +91,5 @@ func (s *Service) Disconnect(ctx context.Context, who Actor, client string) erro
 	return s.owner(ctx, who, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, "delete from marketing_grants where actor=$1 and client=$2", who.ID, client)
 		return err
-	})
-}
-
-// ReserveBrief bounds paid requests per grant and rejects replay before model use.
-func (s *Service) ReserveBrief(ctx context.Context, who Actor, token, channel, brief string) error {
-	return s.owner(ctx, who, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `update marketing_grants set submissions=array_append(submissions,$3::bytea)
-			where actor=$1 and token_hash=$2 and expires>now() and cardinality(submissions)<20
-			and not ($3::bytea=any(submissions))`, who.ID, digest(token), digest(channel+"\n"+brief))
-		if err != nil || tag.RowsAffected() != 1 {
-			return ErrConflict
-		}
-		return nil
 	})
 }

@@ -128,7 +128,7 @@ func (c Config) Draft(ctx context.Context, in Input, days []menu.Day) (Draft, er
 	if !c.agentEnabled() {
 		return Draft{}, ErrOffline
 	}
-	if strings.TrimSpace(in.Brief) == "" || len([]rune(in.Brief)) > 1000 || !validCopy(in.Channel, "") {
+	if Unsafe(in.Brief) || strings.TrimSpace(in.Brief) == "" || len([]rune(in.Brief)) > 1000 || !validCopy(in.Channel, "") {
 		return Draft{}, ErrInput
 	}
 	facts := map[string][]string{}
@@ -149,6 +149,9 @@ func (c Config) Draft(ctx context.Context, in Input, days []menu.Day) (Draft, er
 			if err != nil {
 				return Draft{}, err
 			}
+			if Unsafe(string(data)) {
+				return Draft{}, ErrGuard
+			}
 			input[kind] = string(data)
 		}
 	}
@@ -161,6 +164,9 @@ func (c Config) Draft(ctx context.Context, in Input, days []menu.Day) (Draft, er
 	if err != nil || json.Unmarshal(b, &d) != nil || strings.TrimSpace(d.Copy) == "" || !validCopy(in.Channel, d.Copy) || !validCopy(in.Channel, d.Alternative) ||
 		strings.TrimSpace(d.Review) == "" || len([]rune(d.Review)) > 1200 {
 		return Draft{}, ErrOffline
+	}
+	if Unsafe(d.Copy) || Unsafe(d.Review) || Unsafe(d.Alternative) {
+		return Draft{}, ErrGuard
 	}
 	return d, nil
 }

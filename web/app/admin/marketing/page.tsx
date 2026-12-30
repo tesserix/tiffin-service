@@ -8,6 +8,7 @@ import { Button, Card, Chip, ErrorNote, Field, inputCls, Loading, Modal } from "
 import { useSession } from "@/components/session";
 import { Assistants, clients } from "./assistants";
 import { ManageConnections } from "./connections";
+import { SecurityPanel } from "./security";
 import { ConsentResult } from "./authorize";
 import { Leads } from "./leads";
 import { channels, Composer, Photo, root, type Campaign, type Status } from "./workspace";
@@ -157,6 +158,7 @@ export default function Marketing() {
     <ErrorNote message={error} />
     <a className="inline-flex min-h-11 items-center font-semibold text-brand underline underline-offset-4 xl:hidden" href="#assistants">My assistants</a>
     <ConsentResult reload={reload} />
+    <SecurityPanel refresh={reload} />
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="min-w-0 space-y-4">
         <Leads start={brief => { setSeed(brief); setEditor("new"); }} />

@@ -51,3 +51,36 @@ Apply migration 028 before updating the service. Keep the CloudFormation paramet
 The publish action commits the owner event and sets a due timestamp in one transaction. Scheduled approvals use the same queue. The browser can close after the API acknowledges the request. The next tick asks the API for up to ten opaque revision references. Two workers can run in parallel per execution. Each rechecks the time window, approval set, destination and revision under the team lock. A changed or already claimed job does nothing. No model input, credentials, images or contact details are passed to Step Functions. Draft generation and owner review remain interactive.
 
 Only Lambda invocation failures receive bounded retries with jitter. Failed batches leave unclaimed rows eligible for the next tick. Once claimed, a post never returns to the queue automatically. A lost receipt or a claim older than two minutes requires checking the provider before starting another campaign. Check the MarketingFailureAlarm and AWS/States execution history, including timeouts, plus EventBridge failed invocations. Before enabling production destinations, verify the adapter response with an empty queue, then test an approved sandbox post and a repeated execution against that same revision.
+
+## Responding to suspicious assistant activity
+
+In Admin → Marketing → AI security, check the active owners, clients, expiry
+times and recent events. Block assistants to stop new grants and submissions.
+Revoke all sessions to require every owner to reconnect. Pause AI to also
+stop new generation and automated delivery claims. Already running work can
+finish. Check queued posts before resuming. Review only suspends paid
+drafting and automated delivery while leaving manual review available.
+These controls cannot turn on a provider or publishing at deployment level.
+
+Each grant permits 20 unique submissions. Across clients and Admin the
+service admits 5 requests per minute and 30 per Melbourne day per owner,
+100 per day across owners. Three blocked briefs in 15 minutes trigger an
+owner cooldown. Content checks are heuristics and can miss attacks or
+reject legitimate material. Review Drive guidance and every draft. Never
+supply customer data, credentials or private links. The audit ledger stores
+event metadata and cost reservations. Treat owner activity as private.
+
+Apply deploy/030.sql after 029 before releasing the API. Keep MaxDraftAudCents
+at zero until a conservative per-draft maximum covering both passes is known
+and provider limits are verified. Two generation leases can run at once.
+Reservations include failures and stop at A$5 per day or A$50 per month.
+These limits exclude infrastructure charges and are not a provider billing cap.
+
+For CloudFront use deploy/marketing-edge.yml in us-east-1 where authorized.
+Pass its verified global ARN as MarketingWebACL on mothersden-service.
+Supply an empty value only when no ACL is attached and edge rollout is pending.
+Preserve the existing parameter on subsequent updates. Verify WebACLId after
+deployment. The two approximate one-minute rate limits cover connector traffic
+(120 per IP) and combined marketing routes (360 total). WAF inspection charges
+apply to the entire distribution. Monitor blocked requests and legitimate
+shared-IP traffic. The dashboard does not send external alerts.

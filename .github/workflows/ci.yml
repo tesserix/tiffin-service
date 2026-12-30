@@ -110,6 +110,7 @@ jobs:
           psql -X -d mothersden -f ../deploy/027.sql
           psql -X -d mothersden -f ../deploy/028.sql
           psql -X -d mothersden -f ../deploy/029.sql
+          psql -X -d mothersden -f ../deploy/030.sql
           psql -X -d postgres -f ../deploy/check-isolation.sql
           psql -X -d mothersden -f ../deploy/check-boundaries.sql
           psql -X -d mothersden -v ON_ERROR_STOP=1 -c "ALTER ROLE mothersden_app LOGIN PASSWORD 'fixture'"
@@ -211,6 +212,14 @@ jobs:
         run: |
           require "yaml"
           resources = YAML.load_file("deploy/service.yml").fetch("Resources")
+          edge = YAML.load_file("deploy/marketing-edge.yml").dig("Resources","MarketingACL","Properties")
+          abort "Missing marketing rate limits" unless edge["Scope"] == "CLOUDFRONT" && edge["Rules"].length == 2
+          edge["Rules"].each do |rule|
+            rate = rule.dig("Statement","RateBasedStatement")
+            pattern = Regexp.new(rate.dig("ScopeDownStatement","RegexMatchStatement","RegexString"))
+            abort "Non-marketing route blocked" if %w[/ /api/v1/orders /api/v1/menu /api/v1/admin/orders].any? { |path| pattern.match?(path) }
+            abort "Unsafe WAF configuration" unless rate["EvaluationWindowSec"] == 60 && rule["Action"].key?("Block")
+          end
           limit = resources.dig("Api", "Properties", "ReservedConcurrentExecutions")
           pool = Integer(File.read("api/cmd/api/main.go")[/pool_max_conns=(\d+)/, 1])
           slots = Integer(File.read("deploy/bootstrap.sql")[/CONNECTION LIMIT (\d+)/, 1])

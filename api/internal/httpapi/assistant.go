@@ -149,7 +149,7 @@ func (s *Server) assistantCall(c *gin.Context) {
 		return
 	}
 	token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
-	if !ok || token == "" {
+	if !ok || len(token) != 52 {
 		c.Header("WWW-Authenticate", `Bearer resource_metadata="`+issuer+`/.well-known/oauth-protected-resource/api/v1/marketing/mcp", scope="`+scope+`"`)
 		c.AbortWithStatus(401)
 		return
@@ -205,9 +205,20 @@ func (s *Server) assistantCall(c *gin.Context) {
 			reply["error"] = gin.H{"code": -32602, "message": "Invalid tool or brief"}
 			break
 		}
-		if err := s.Marketing.ReserveBrief(ctx, who, token, args.Channel, strings.TrimSpace(args.Brief)); err != nil {
-			reply["error"] = gin.H{"code": -32000, "message": "Duplicate or connection limit reached. Check the workspace."}
+		ctx = db.WithActor(ctx, who.ID, who.Email, true)
+		svc, err = svc.Configured(ctx, s.Secrets, "agent")
+		if err != nil {
+			s.fail(c, err)
+			return
+		}
+		cost := svc.DraftCost()
+		lease, err := svc.Reserve(ctx, who, client, token, args.Channel, strings.TrimSpace(args.Brief), cost)
+		if err != nil {
+			reply["error"] = gin.H{"code": -32000, "message": "Brief blocked. Check marketing security, duplicate submissions and connection limits."}
 			break
+		}
+		if cost > 0 {
+			defer svc.Release(ctx, who, lease)
 		}
 		var id [16]byte
 		if _, err := rand.Read(id[:]); err != nil {
@@ -216,18 +227,20 @@ func (s *Server) assistantCall(c *gin.Context) {
 		}
 		id[6], id[8] = id[6]&15|64, id[8]&63|128
 		in := marketing.Input{ID: fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:]), Action: "save", Brief: args.Brief, Channel: args.Channel}
-		ctx = db.WithActor(ctx, who.ID, who.Email, true)
-		svc, err = svc.Configured(ctx, s.Secrets, "agent", "facebook", "whatsapp")
-		if err != nil {
-			s.fail(c, err)
-			return
-		}
-		if days, err := s.Menu.CustomerMenu(ctx); err == nil {
-			if d, err := svc.Draft(ctx, in, days); err == nil {
-				in.Review = d.Review
-				if !d.Held {
-					in.Copy = d.Copy
-				}
+		if cost > 0 {
+			days, err := s.Menu.CustomerMenu(ctx)
+			if err != nil {
+				s.fail(c, err)
+				return
+			}
+			d, err := svc.Draft(ctx, in, days)
+			if err != nil {
+				reply["error"] = gin.H{"code": -32000, "message": "Draft unavailable. No campaign saved."}
+				break
+			}
+			in.Review = d.Review
+			if !d.Held {
+				in.Copy = d.Copy
 			}
 		}
 		if err := svc.Act(ctx, who, in, client); err != nil {

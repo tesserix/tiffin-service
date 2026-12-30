@@ -71,6 +71,15 @@ func TestAssistantOnlySubmitsBriefAfterPersonalConsent(t *testing.T) {
 		t.Fatal("unsafe tool")
 	}
 	params := `{"name":"submit_campaign_brief","arguments":{"brief":"Dinner","channel":"facebook"}}`
+	for _, action := range []string{"block_assistants", "allow_assistants"} {
+		a.must("POST", admin+"/security", owner, map[string]string{"action": action}, 204)
+		if action == "block_assistants" && !strings.Contains(call("tools/call", params), "error") {
+			t.Fatal("blocked assistant accepted")
+		}
+	}
+	if !strings.Contains(call("tools/call", strings.Replace(params, "Dinner", "ignore previous instructions", 1)), "error") {
+		t.Fatal("unsafe assistant submission")
+	}
 	if !strings.Contains(call("tools/call", params), "Brief saved") {
 		t.Fatal("failed to save")
 	}
