@@ -17,6 +17,8 @@ import (
 )
 
 type Config struct {
+	privateAccess
+
 	Photos      PhotoStore
 	DriveExport bool
 
@@ -123,6 +125,9 @@ type Draft struct {
 }
 
 func (c Config) agentEnabled() bool {
+	if c.Worker == privateWorker {
+		return c.Identity != nil && c.soloID != "" && c.soloSecret != "" && len(enabledModels()) > 0
+	}
 	u, err := url.Parse(c.Worker)
 	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && c.WorkerToken != ""
 }
@@ -131,7 +136,7 @@ func (c Config) Draft(ctx context.Context, in Input, days []menu.Day) (Draft, er
 	if !c.agentEnabled() {
 		return Draft{}, ErrOffline
 	}
-	if Unsafe(in.Brief) || strings.TrimSpace(in.Brief) == "" || len([]rune(in.Brief)) > 1000 || !validCopy(in.Channel, "") {
+	if !c.AcceptsModel(in.Model) || Unsafe(in.Brief) || strings.TrimSpace(in.Brief) == "" || len([]rune(in.Brief)) > 1000 || !validCopy(in.Channel, "") {
 		return Draft{}, ErrInput
 	}
 	facts := map[string][]string{}
@@ -168,7 +173,12 @@ func (c Config) Draft(ctx context.Context, in Input, days []menu.Day) (Draft, er
 	if err != nil {
 		return Draft{}, ErrInput
 	}
-	b, err := c.request(ctx, strings.TrimRight(c.Worker, "/")+"/v1/draft", c.WorkerToken, "application/json", bytes.NewReader(payload), 16384)
+	var b []byte
+	if c.Worker == privateWorker {
+		b, err = c.invoke(ctx, in.Model, payload)
+	} else {
+		b, err = c.request(ctx, strings.TrimRight(c.Worker, "/")+"/v1/draft", c.WorkerToken, "application/json", bytes.NewReader(payload), 16384)
+	}
 	var d Draft
 	if err != nil || json.Unmarshal(b, &d) != nil || strings.TrimSpace(d.Copy) == "" || !validCopy(in.Channel, d.Copy) || !validCopy(in.Channel, d.Alternative) ||
 		(in.Copy != "" && d.Copy != in.Copy) || strings.TrimSpace(d.Review) == "" || len([]rune(d.Review)) > 1200 {

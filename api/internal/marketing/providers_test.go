@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/credentials"
 )
 
 type transport func(*http.Request) (*http.Response, error)
@@ -79,5 +81,43 @@ func TestPrivateWorkerBoundaries(t *testing.T) {
 	}
 	if len(cfg.Routes()) != 0 {
 		t.Fatal("routes available before configuration")
+	}
+}
+
+func TestSoloInvocation(t *testing.T) {
+	t.Setenv("MARKETING_MODELS", "vertex-chat,unknown")
+	t.Setenv("MARKETING_MAX_DRAFT_AUD_CENTS", "50")
+	cfg := RuntimeConfig()
+	cfg.Worker, cfg.soloID, cfg.soloSecret = privateWorker, "fixture", "private"
+	cfg.Identity = credentials.NewStaticCredentialsProvider("test", "test", "")
+	if routes := cfg.Routes(); len(routes) != 1 || routes[0] != "vertex-chat" {
+		t.Fatal(routes)
+	}
+	calls := 0
+	cfg.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		body, _ := io.ReadAll(r.Body)
+		reply := `{"access_token":"ephemeral","token_type":"Bearer"}`
+		if calls == 1 {
+			user, pass, ok := r.BasicAuth()
+			if !ok || user != "fixture" || pass != "private" || r.URL.String() != tokenEndpoint {
+				t.Fatal("unexpected token request")
+			}
+		} else {
+			if r.URL.String() != privateWorker || !strings.HasPrefix(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256 ") ||
+				!strings.Contains(string(body), `"token":"ephemeral"`) || strings.Contains(string(body), "private") {
+				t.Fatal("invalid invocation")
+			}
+			reply = `{"copy":"Dinner","review":"Check menu","held":true}`
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(reply))}, nil
+	})
+	in := Input{Channel: "whatsapp", Brief: "Dinner", Model: "bedrock-chat"}
+	if _, err := cfg.Draft(t.Context(), in, nil); err == nil || calls != 0 {
+		t.Fatal("unapproved route")
+	}
+	in.Model = "vertex-chat"
+	if d, err := cfg.Draft(t.Context(), in, nil); err != nil || !d.Held || calls != 2 {
+		t.Fatal(d, err, calls)
 	}
 }

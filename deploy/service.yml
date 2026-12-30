@@ -4,6 +4,10 @@ Parameters:
   MarketingWebACL:
     Type: String
     AllowedPattern: '^$|^arn:aws:wafv2:us-east-1:838547582458:global/webacl/mothersden-marketing/[a-f0-9-]+$'
+  MarketingModels:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^(bedrock-chat|vertex-chat|mothersden-openai|mothersden-claude)(,(bedrock-chat|vertex-chat|mothersden-openai|mothersden-claude))*$'
   MaxDraftAudCents:
     Type: Number
     Default: 0
@@ -663,6 +667,7 @@ Resources:
         Variables:
           LOG_KEY: !Sub '{{resolve:secretsmanager:${LogEncryption}:SecretString}}'
           RUST_LOG: "off"
+          MARKETING_MODELS: !Ref MarketingModels
           MARKETING_WORKER: !Ref MarketingWorkerUrl
           MARKETING_MAX_DRAFT_AUD_CENTS: !Ref MaxDraftAudCents
           MARKETING_SCHEDULE: !Ref MarketingSchedule

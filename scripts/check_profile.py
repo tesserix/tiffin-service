@@ -154,8 +154,15 @@ def check(browser, staff, width, picture):
                     review_group.append(invite)
                     return route.fulfill(status=204)
                 return route.fulfill(json=dict(invite=review_group[0]))
+            if path == "/api/v1/admin/marketing/draft":
+                data = route.request.post_data_json
+                assert data["model"] == "vertex-chat" and data["channel"] == "whatsapp"
+                followup = "Make it warmer" in data["brief"]
+                if followup:
+                    assert "Dinner is ready" in data["brief"]
+                return route.fulfill(json=dict(copy="Come home to dinner" if followup else "Dinner is ready", review="Check details", held=not followup))
             if path == "/api/v1/admin/marketing/status":
-                return route.fulfill(json=dict(review_group=bool(review_group), drive_app=True, drive=bool(connected), agent=False, facebook="", whatsapp="", claude=True, chatgpt=True))
+                return route.fulfill(json=dict(review_group=bool(review_group), drive_app=True, drive=bool(connected), agent=True, models=["bedrock-chat", "vertex-chat"], facebook="", whatsapp="", claude=True, chatgpt=True))
             if path == "/api/v1/admin/marketing/security":
                 if route.request.method == "POST":
                     assert route.request.post_data_json == {"action": "pause"}
@@ -339,6 +346,16 @@ def check(browser, staff, width, picture):
             assert len(short.input_value()) <= 160 and "4 January 2027" in short.input_value()
             page.get_by_role("button", name="Start over", exact=True).click()
             expect(editor).to_have_value("")
+            editor.fill("Promote dinner")
+            page.get_by_label("AI model", exact=True).select_option("vertex-chat")
+            page.get_by_role("button", name="AI rewrite", exact=True).click()
+            expect(short).to_have_value("Dinner is ready")
+            expect(page.get_by_role("button", name="Send to owners", exact=True)).to_be_disabled()
+            page.get_by_label("Follow-up", exact=True).fill("Make it warmer")
+            page.get_by_role("button", name="Refine with AI").click()
+            expect(short).to_have_value("Come home to dinner")
+            assert not campaigns
+            page.get_by_role("button", name="Start over", exact=True).click()
             page.get_by_role("button", name="New campaign").click()
             expect(page.get_by_label("Private draft photo")).to_be_visible()
             expect(page.get_by_role("button", name="Save approved photo to Drive")).to_have_count(0)

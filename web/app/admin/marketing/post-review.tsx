@@ -5,6 +5,10 @@ import { Button, Card, ErrorNote, Field, inputCls } from "@/components/ui";
 import { api } from "@/lib/api";
 import { channels, root, type Status } from "./workspace";
 
+const modelNames: Record<string, string> = {
+  "bedrock-chat": "Bedrock · GPT OSS", "vertex-chat": "Vertex AI · Gemini",
+  "mothersden-claude": "Anthropic · Claude via Bedrock", "mothersden-openai": "OpenAI via Bedrock",
+};
 const site = "https://mothersden.fe3dr.com/";
 const length = (text: string) => Array.from(text).length;
 const clean = (text: string) => text
@@ -30,6 +34,10 @@ function suggest(text: string, limit: number) {
 }
 
 export function PostReview({ status, done }: { status: Status; done: () => void }) {
+  const [model, setModel] = useState("");
+  const [follow, setFollow] = useState("");
+  const [turns, setTurns] = useState<{ question: string; answer: string }[]>([]);
+  const selected = status.models?.includes(model) ? model : status.models?.[0];
   const [source, setSource] = useState("");
   const [copy, setCopy] = useState("");
   const [channel, setChannel] = useState<keyof typeof channels>("whatsapp");
@@ -44,12 +52,12 @@ export function PostReview({ status, done }: { status: Status; done: () => void 
   const missing = numbers(source).some(value => !included.has(value));
 
   function reset(value: string) {
-    setSource(value); setCopy(""); setNote(""); setError(""); setSent(false); setHeld(false); setId("");
+    setFollow(""); setTurns([]); setSource(value); setCopy(""); setNote(""); setError(""); setSent(false); setHeld(false); setId("");
   }
-  async function revise(limit: number, ai: boolean) {
+  async function revise(limit: number, ai: boolean, refine = false) {
     if (busy || !source.trim()) return;
     setBusy("review"); setError("");
-    const original = limit < 240 ? copy : source;
+    const original = refine || limit < 240 ? copy : source;
     try {
       let result = suggest(original, limit);
       let review = "Quick edit · Check the meaning, dates and offer against your original.";
@@ -57,8 +65,10 @@ export function PostReview({ status, done }: { status: Status; done: () => void 
       if (ai) {
         const instruction = "Rewrite the following post in warm Australian English. Keep supplied facts, dates and prices. No icons or hashtags. One order link. Maximum " + limit + " characters.\n";
         const response = await api<{ copy: string; review: string; held: boolean }>(root + "/draft", {
-          body: { channel, brief: instruction + original },
+          body: { channel, model: selected, brief: instruction + (refine ? follow.trim() + "\n" : "") + original },
         });
+        setTurns(prev => [...prev, { question: refine ? follow.trim() : source, answer: response.copy }]);
+        setFollow("");
         result = response.copy;
         review = response.review;
         blocked = response.held;
@@ -93,6 +103,11 @@ export function PostReview({ status, done }: { status: Status; done: () => void 
           placeholder="Paste your announcement here. Keep the details that matter, like order dates and prices."
           onChange={e => reset(e.target.value)} />
       </Field>
+      {status.agent && selected && <Field label="AI model" hint={status.draft_cents ? 'Each AI request reserves A$' + (status.draft_cents / 100).toFixed(2) + ' from the shared A$10 monthly limit.' : undefined}>
+        <select className={inputCls} aria-label="AI model" value={selected} onChange={e => setModel(e.target.value)}>
+          {status.models?.map(m => <option key={m} value={m}>{modelNames[m] ?? m}</option>)}
+        </select>
+      </Field>}
       <div className="flex flex-wrap items-center gap-2">
         <Button disabled={!source.trim() || !!busy} onClick={() => revise(240, false)}><ArrowUp size={16} />Review my post</Button>
         {status.agent && <Button variant="soft" disabled={!source.trim() || length(source) > 800 || !!busy} onClick={() => revise(240, true)}>AI rewrite</Button>}
@@ -100,12 +115,27 @@ export function PostReview({ status, done }: { status: Status; done: () => void 
       </div>
       {status.agent && length(source) > 800 && <p className="text-sm">Shorten the original to 800 characters for AI rewrite.</p>}
       {busy && <p role="status">{busy === "send" ? "Sending for review…" : "Reviewing your post…"}</p>}
+      {turns.length > 0 && <details className="text-sm">
+        <summary className="cursor-pointer font-semibold">Conversation ({turns.length})</summary>
+        {turns.map((turn, index) => <div className="space-y-2 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]" key={index}>
+          <p className="ml-6 rounded-xl bg-cream p-3"><strong>You</strong> · {turn.question}</p>
+          <p className="mr-6 p-3"><strong>Mother’s Den</strong> · {turn.answer}</p>
+        </div>)}
+      </details>}
       {note ? <div className="space-y-3 rounded-2xl bg-cream p-3 sm:p-5">
         <p className="text-sm [overflow-wrap:anywhere]" aria-live="polite">{note}</p>
         <Field label="Suggested post"><textarea aria-label="Suggested post" className={inputCls} rows={6} value={copy} onChange={e => { setCopy(e.target.value); setNote("Edited by the author. Verify details before sharing."); }} /></Field>
         <p className="text-sm">{length(copy)} / 240 characters · {channels[channel]}</p>
         {missing && <p role="alert" className="text-sm text-chili">Some numbers were left out. Check dates, prices and quantities before sending.</p>}
-        {held && <p role="alert">Update your original and request a new review.</p>}
+        {held && <p role="alert">Resolve the feedback and request another AI review before sending.</p>}
+        {status.agent && <div className="space-y-2">
+          <Field label="Follow-up" hint="The assistant receives your current draft and this instruction.">
+            <textarea className={inputCls} aria-label="Follow-up" rows={2} maxLength={350} value={follow}
+              placeholder="Make it warmer and keep both dates" onChange={e => setFollow(e.target.value)} />
+          </Field>
+          <Button variant="soft" disabled={!follow.trim() || !copy.trim() || length(copy + follow) > 800 || !!busy}
+            onClick={() => revise(240, true, true)}>Refine with AI</Button>
+        </div>}
         <div className="flex flex-wrap gap-2">
           <Button variant="soft" disabled={held || !copy.trim()} onClick={() => revise(160, false)}>Make shorter</Button>
           <Button variant="ghost" onClick={() => reset("")}>Start over</Button>

@@ -78,6 +78,9 @@ func SaveConnection(ctx context.Context, store *secrets.Store, provider string, 
 func (s *Service) Configured(ctx context.Context, store *secrets.Store, providers ...string) (*Service, error) {
 	names := make([]string, 0, len(providers))
 	for _, provider := range providers {
+		if provider == "agent" && s.Worker == privateWorker {
+			provider = "solo"
+		}
 		names = append(names, "marketing_"+provider)
 	}
 	values, err := store.Selected(ctx, names)
@@ -87,7 +90,14 @@ func (s *Service) Configured(ctx context.Context, store *secrets.Store, provider
 	instance := *s
 	for key, value := range values {
 		var fields map[string]string
-		if json.Unmarshal([]byte(value), &fields) != nil || !instance.apply(strings.TrimPrefix(key, "marketing_"), fields) {
+		if json.Unmarshal([]byte(value), &fields) != nil {
+			return nil, ErrOffline
+		}
+		if key == "marketing_solo" && s.Worker == privateWorker {
+			instance.soloID, instance.soloSecret = fields["client"], fields["secret"]
+			continue
+		}
+		if !instance.apply(strings.TrimPrefix(key, "marketing_"), fields) {
 			return nil, ErrOffline
 		}
 	}
