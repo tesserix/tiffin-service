@@ -205,6 +205,11 @@ def check(browser, staff, width, picture):
                     document.body.prepend(banner);
                 }""")
                 page.screenshot(path=f"captures/{target}.png", full_page=True)
+            page.get_by_role("button", name="Manage connections", exact=True).click()
+            expect(page.get_by_text("Marketing connections", exact=True)).to_be_visible()
+            expect(page.get_by_role("button", name="Save connection")).to_be_visible()
+            page.get_by_text("Marketing connections", exact=True).evaluate("(el) => el.append(\" (demo)\")")
+            page.screenshot(path="captures/04-demo-connections.png", full_page=True)
             return
         page.route("**/*", respond)
         page.goto("http://localhost:4173" + ("/admin" if staff else "/"))
