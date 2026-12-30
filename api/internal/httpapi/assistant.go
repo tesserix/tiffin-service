@@ -163,7 +163,10 @@ func (s *Server) assistantCall(c *gin.Context) {
 		in := marketing.Input{ID: fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:]), Action: "save", Brief: args.Brief, Channel: args.Channel}
 		if days, err := s.Menu.CustomerMenu(ctx); err == nil {
 			if d, err := s.Marketing.Draft(ctx, in, days); err == nil {
-				in.Copy, in.Review = d.Copy, d.Review
+				in.Review = d.Review
+				if !d.Held {
+					in.Copy = d.Copy
+				}
 			}
 		}
 		if err := s.Marketing.Act(ctx, who, in, client); err != nil {

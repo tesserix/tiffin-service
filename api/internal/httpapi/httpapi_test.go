@@ -82,6 +82,7 @@ func newAppAt(t *testing.T, devAuth bool, at time.Time) *app {
 	kit := kitchen.NewService(pool, st)
 	h := httpapi.New(httpapi.Deps{
 		Marketing: &marketing.Service{Pool: pool},
+
 		Menu: menu.NewService(menu.NewStore(pool), st, now), Customers: cust, Orders: orders.NewService(pool, st, now),
 		Availability: availability.NewService(pool, now), Loyalty: loyalty.NewService(pool, st), Delivery: delivery.NewService(pool, st, kit, now),
 		Kitchen: kit, Analytics: analytics.NewService(pool), Secrets: secrets.NewStore(pool, box),

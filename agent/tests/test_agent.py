@@ -19,3 +19,15 @@ class MarketingTests(unittest.TestCase):
             Draft(copy="Order now", review="")
         with self.assertRaises(ValidationError):
             Draft(copy="x" * 401, review="Check date")
+
+    def test_review_keeps_hooks_separate_and_holds_unverified_claims(self):
+        from mothersden.app import Assessment, Proposal, assemble
+        proposal = Proposal(hook_a="Home late?", hook_b="Plan dinner.", body="View our menu.")
+        review = Assessment(scores=[2, 2, 1, 2, 2], blockers=["Check date"], edit="Verify the menu")
+        result = assemble(proposal, review)
+        self.assertEqual(result.copy, "Home late?\nView our menu.")
+        self.assertEqual(result.alternative, "Plan dinner.\nView our menu.")
+        self.assertIn("Check date", result.review)
+        self.assertTrue(result.held)
+        self.assertIn("western Melbourne", definition("fixture").agent.instructions)
+        self.assertIn("Review independently", definition("fixture", review=True).agent.instructions)

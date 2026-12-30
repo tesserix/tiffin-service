@@ -1,0 +1,8 @@
+{
+  "audience": "Busy households in western Melbourne",
+  "positioning": "Plan dinner around a home-style meal.",
+  "voice": "Warm and local. Name a dish only from the current menu.",
+  "candidate_url": "https://mothersden.fe3dr.com/",
+  "proposed_metric": "order_completed",
+  "check": "Confirm menu date, Melbourne time, delivery area, total price, order cutoff and stock. Never infer allergens or dietary suitability."
+}

@@ -64,6 +64,9 @@ export function Composer({ post, status, close, done }: {
   const [brief, setBrief] = useState(post?.brief ?? "");
   const [copy, setCopy] = useState(post?.copy ?? "");
   const [review, setReview] = useState(post?.review ?? "");
+  const [options, setOptions] = useState<string[]>([]);
+  const [held, setHeld] = useState(false);
+  const [rights, setRights] = useState(false);
   const [files, setFiles] = useState<Record<string, string>>({ template: "", skill: "", image: post?.image ?? "" });
   const [time, setTime] = useState("");
   const [busy, setBusy] = useState("");
@@ -77,7 +80,9 @@ export function Composer({ post, status, close, done }: {
     setBusy(generate ? "draft" : "save");
     try {
       if (generate) {
-        const d = await api<{ copy: string; review: string }>(root + "/draft", { body: { brief, channel, template: files.template, skill: files.skill } });
+        const d = await api<{ copy: string; review: string; alternative: string; held: boolean }>(root + "/draft", { body: { brief, channel, template: files.template, skill: files.skill } });
+        setOptions([d.copy, d.alternative].filter(Boolean));
+        setHeld(d.held);
         setCopy(d.copy);
         setReview(d.review);
       } else {
@@ -103,12 +108,16 @@ export function Composer({ post, status, close, done }: {
         placeholder="Invite Melbourne families to see this week’s lunch menu. Keep it warm and short."
         onChange={e => setBrief(e.target.value)} /></Field>
       <p className="text-xs text-muted">Keep customer names, addresses and private orders out of the brief.</p>
-      {status.drive && <Library selected={files} change={(key, value) => setFiles({ ...files, [key]: value })} />}
-      {files.image && <><Photo file={files.image} /><Button size="sm" variant="ghost" onClick={() => setFiles({ ...files, image: "" })}>Remove photo</Button></>}
+      {status.drive && <Library selected={files} change={(key, value) => { if (key === "image") setRights(false); setFiles({ ...files, [key]: value }); }} />}
+      {files.image && <><Photo file={files.image} /><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={rights} onChange={e => setRights(e.target.checked)} />We have permission to use this photo and it matches the meal.</label><Button size="sm" variant="ghost" onClick={() => setFiles({ ...files, image: "" })}>Remove photo</Button></>}
       {status.agent ? <Button variant="soft" disabled={!brief.trim() || !!busy} onClick={() => submit(true)}>
         {busy === "draft" ? "Reviewing menu…" : "Generate and review"}</Button> :
         <p className="rounded-xl bg-cream p-3 text-sm">The AI worker is offline. Write a post or save the brief for later.</p>}
       {review && <div className="rounded-xl bg-amber-50 p-3 text-sm"><strong>Review of the generated draft</strong><p className="whitespace-pre-wrap break-words">{review}</p></div>}
+      {options.length > 1 && <div className="space-y-2"><p className="text-sm font-semibold">Choose an opening</p>
+        {options.map((text, index) => <Button key={index} variant={copy === text ? "soft" : "ghost"} aria-pressed={copy === text}
+          onClick={() => setCopy(text)}>{index ? "B" : "A"} · {text.split("\n")[0]}</Button>)}</div>}
+      {held && <p role="alert" className="text-sm text-chili">This draft needs changes. Update the brief and generate again, or clear the post text to save only the brief.</p>}
       <Field label="Post text"><textarea rows={4} className={inputCls} value={copy} onChange={e => setCopy(e.target.value)} /></Field>
       <p className="text-xs text-muted">{Array.from(copy).length} / {limit} characters · Use https://mothersden.fe3dr.com/ for orders.</p>
       {destination ? <Field label="Publish after approval (optional)" hint="Your browser’s time zone. Leave blank to publish manually.">
@@ -116,7 +125,7 @@ export function Composer({ post, status, close, done }: {
         <p className="text-sm text-muted">Manual sharing only. An owner can copy the approved post.</p>}
       {post && <p className="text-sm">Saving starts a new review and clears previous approvals and scheduling.</p>}
       <ErrorNote message={error} />
-      <Button disabled={!!busy || !brief.trim() || Array.from(copy).length > limit || (!!time && !copy.trim())} onClick={() => submit(false)}>
+      <Button disabled={!!busy || (!!files.image && !rights) || (held && !!copy.trim()) || !brief.trim() || Array.from(copy).length > limit || (!!time && !copy.trim())} onClick={() => submit(false)}>
         {busy === "save" ? "Saving…" : copy.trim() ? "Submit for review" : "Save brief"}</Button>
     </fieldset>
   </Modal>;

@@ -1,8 +1,10 @@
 """Private, tool-free Mother’s Den campaign writer. Only the CRM can invoke it."""
 
 import asyncio
+import json
 import os
 import secrets
+from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -40,21 +42,65 @@ class Brief(BaseModel):
     skill: str = Field(default="", max_length=6000)
 
 
+KIT = Path(__file__).parent / "kit"
+
+
+def prompt(name: str) -> str:
+    return (KIT / "prompts" / (name + ".md")).read_text(encoding="utf-8")
+
+
+class Proposal(BaseModel):
+    hook_a: str = Field(min_length=1, max_length=90)
+    hook_b: str = Field(min_length=1, max_length=90)
+    body: str = Field(min_length=1, max_length=310)
+
+
+class Assessment(BaseModel):
+    scores: list[Annotated[int, Field(ge=0, le=2)]] = Field(min_length=5, max_length=5)
+    blockers: list[Annotated[str, Field(max_length=120)]] = Field(max_length=5)
+    edit: str = Field(min_length=1, max_length=350)
+
+
 class Draft(BaseModel):
+    alternative: str = Field(default="", max_length=400)
+    held: bool = False
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     copy: str = Field(min_length=1, max_length=400)
     review: str = Field(min_length=1, max_length=1200)
 
 
-def definition(model: str):
+def assemble(proposal: Proposal, review: Assessment) -> Draft:
+    score = sum(review.scores)
+    held = bool(review.blockers) or score < 8
+    notes = [f"{score}/10 · " + ("Needs changes" if held else "For owner review")]
+    notes.extend(review.blockers)
+    notes.append(review.edit)
+    return Draft(copy=proposal.hook_a + "\n" + proposal.body,
+                 alternative=proposal.hook_b + "\n" + proposal.body,
+                 held=held, review="\n".join(notes))
+
+
+def definition(model: str, review: bool = False):
+    guidance = (KIT / "brand.json").read_text(encoding="utf-8")
+    if review:
+        task = prompt("04-review") + """
+Assess both hooks against the same body. Return the five scores in the listed order,
+any blockers and one edit. Identify checks needing an owner in the edit.
+Do not claim to have visited the site or inspected the photo."""
+    else:
+        task = prompt("01-positioning") + prompt("03-copy") + """
+Return only hook_a, hook_b and a shared body for the requested channel.
+Each opening plus newline plus body must fit the channel limit.
+These examples illustrate style only and provide no current facts.
+""" + (KIT / "examples.md").read_text(encoding="utf-8")
     return AgentDefinition.declared(
         agent=Agent(
-            name="mothersden-marketing",
+            name="mothersden-review" if review else "mothersden-marketing",
             version="1.0.0",
             model=model,
-            instructions=VOICE,
+            instructions=VOICE + "\n" + guidance + "\n" + task,
             tools=(),
-            output_type=Draft,
+            output_type=Assessment if review else Proposal,
             guardrails=("injection", "pii"),
             budget=BudgetLimits(
                 max_input_tokens=8000, max_output_tokens=800,
@@ -97,23 +143,28 @@ async def draft(brief: Brief) -> Draft:
             or not url.hostname or url.username or url.query or url.fragment or not model
             or not os.getenv("MOTHERSDEN_SOLO_KEY")):
         raise HTTPException(503)
-    spec = definition(model)
     provider = OpenAICompatibleProvider(
         model, base_url=base, name="solo-agentgateway",
         capabilities=ModelCapabilities(structured_output=True, context_window_tokens=32768),
         api_key_variable="MOTHERSDEN_SOLO_KEY", secrets=GatewaySecrets(), timeout=12,
     )
+    async def invoke(spec, payload: str):
+        runner = AgentRunner(provider=provider, guardrails={
+            "pii": PIIGuard(tenant=TENANT),
+            "injection": InjectionGuard(instructions=spec.agent.instructions),
+        })
+        run = await runner.run(spec, payload, tenant=TENANT, run_id=str(uuid4()))
+        if run.state.value != "completed":
+            raise HTTPException(422)
+        return run.output
+
     try:
         async with asyncio.timeout(14):
-            runner = AgentRunner(provider=provider, guardrails={
-                "pii": PIIGuard(tenant=TENANT),
-                "injection": InjectionGuard(instructions=spec.agent.instructions),
-            })
-            run = await runner.run(spec, brief.model_dump_json(), tenant=TENANT, run_id=str(uuid4()))
-            if run.state.value != "completed":
-                raise HTTPException(422)
-            result = Draft.model_validate(run.output)
-            if brief.channel == "whatsapp" and len(result.copy) > 240:
+            proposal = Proposal.model_validate(await invoke(definition(model), brief.model_dump_json()))
+            evidence = json.dumps({"inputs": brief.model_dump(), "proposal": proposal.model_dump()})
+            assessment = Assessment.model_validate(await invoke(definition(model, review=True), evidence))
+            result = assemble(proposal, assessment)
+            if brief.channel == "whatsapp" and max(len(result.copy), len(result.alternative)) > 240:
                 raise HTTPException(422)
             return result
     except HTTPException:

@@ -33,7 +33,7 @@ func RuntimeConfig() Config {
 		Graph: os.Getenv("MARKETING_GRAPH_VERSION"), Page: os.Getenv("MARKETING_FACEBOOK_PAGE"), PageToken: os.Getenv("MARKETING_FACEBOOK_TOKEN"),
 		Phone: os.Getenv("MARKETING_WHATSAPP_PHONE"), Group: os.Getenv("MARKETING_WHATSAPP_GROUP"), WhatsAppToken: os.Getenv("MARKETING_WHATSAPP_TOKEN"),
 		Enabled: os.Getenv("MARKETING_PUBLISH") == "enabled",
-		client: &http.Client{Timeout: 16 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		client:  &http.Client{Timeout: 16 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 }
 
@@ -91,8 +91,10 @@ func (c Config) request(ctx context.Context, endpoint, token, mime string, body 
 }
 
 type Draft struct {
-	Copy   string `json:"copy"`
-	Review string `json:"review"`
+	Copy        string `json:"copy"`
+	Review      string `json:"review"`
+	Alternative string `json:"alternative"`
+	Held        bool   `json:"held"`
 }
 
 func (c Config) agentEnabled() bool {
@@ -134,7 +136,7 @@ func (c Config) Draft(ctx context.Context, in Input, days []menu.Day) (Draft, er
 	}
 	b, err := c.request(ctx, strings.TrimRight(c.Worker, "/")+"/v1/draft", c.WorkerToken, "application/json", bytes.NewReader(payload), 16384)
 	var d Draft
-	if err != nil || json.Unmarshal(b, &d) != nil || strings.TrimSpace(d.Copy) == "" || !validCopy(in.Channel, d.Copy) ||
+	if err != nil || json.Unmarshal(b, &d) != nil || strings.TrimSpace(d.Copy) == "" || !validCopy(in.Channel, d.Copy) || !validCopy(in.Channel, d.Alternative) ||
 		strings.TrimSpace(d.Review) == "" || len([]rune(d.Review)) > 1200 {
 		return Draft{}, ErrOffline
 	}
