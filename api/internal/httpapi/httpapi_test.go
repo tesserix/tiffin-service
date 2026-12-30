@@ -25,6 +25,7 @@ import (
 	"github.com/tesserix/tiffin-service/api/internal/httpapi"
 	"github.com/tesserix/tiffin-service/api/internal/kitchen"
 	"github.com/tesserix/tiffin-service/api/internal/loyalty"
+	"github.com/tesserix/tiffin-service/api/internal/marketing"
 	"github.com/tesserix/tiffin-service/api/internal/media"
 	"github.com/tesserix/tiffin-service/api/internal/menu"
 	"github.com/tesserix/tiffin-service/api/internal/orders"
@@ -80,6 +81,8 @@ func newAppAt(t *testing.T, devAuth bool, at time.Time) *app {
 	logs := &bytes.Buffer{}
 	kit := kitchen.NewService(pool, st)
 	h := httpapi.New(httpapi.Deps{
+		Marketing: &marketing.Service{Pool: pool, Config: marketing.Config{ClaudeCallback: "https://claude.ai/api/mcp/auth_callback"}},
+
 		Menu: menu.NewService(menu.NewStore(pool), st, now), Customers: cust, Orders: orders.NewService(pool, st, now),
 		Availability: availability.NewService(pool, now), Loyalty: loyalty.NewService(pool, st), Delivery: delivery.NewService(pool, st, kit, now),
 		Kitchen: kit, Analytics: analytics.NewService(pool), Secrets: secrets.NewStore(pool, box),

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { ChevronDown, LogOut, MapPin, MessageCircle, ReceiptText, Settings, Store } from "lucide-react";
+import { ChevronDown, LogOut, Mail, MapPin, MessageCircle, ReceiptText, Settings, Store } from "lucide-react";
 import { cognito } from "@/lib/api";
 import type { User } from "@/lib/types";
 import { useSession } from "./session";
@@ -34,6 +34,7 @@ export function AccountMenu({ user, staff = false }: { user: User; staff?: boole
     { href: cognito ? "https://mothersden.fe3dr.com/" : "/", label: "View customer site", icon: Store },
   ] : [
     { href: "/orders", label: "My orders", icon: ReceiptText },
+    { href: "/meal-updates", label: "Meal updates", icon: Mail },
     { href: "/expenses", label: "My expenses", icon: ReceiptText },
     { href: "/address", label: address ? `Delivery to ${address.suburb}` : "Delivery address", icon: MapPin },
   ];

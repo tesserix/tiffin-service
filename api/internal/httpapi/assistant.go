@@ -1,0 +1,187 @@
+package httpapi
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/tesserix/tiffin-service/api/internal/marketing"
+)
+
+const (
+	issuer   = "https://" + vendorHost
+	resource = issuer + "/api/v1/marketing/mcp"
+	scope    = "marketing:brief"
+)
+
+func (s *Server) assistantRoutes(r *gin.Engine, ad *gin.RouterGroup) {
+	ad.POST("/marketing/consent", s.assistantConsent)
+	ad.POST("/marketing/disconnect", func(c *gin.Context) {
+		var in marketing.Consent
+		if !bind(c, &in) {
+			return
+		}
+		if err := s.Marketing.Disconnect(c.Request.Context(), marketingActor(c), in.Client); err != nil {
+			s.fail(c, err)
+			return
+		}
+		c.Status(204)
+	})
+	public := r.Group("", func(c *gin.Context) {
+		c.Header("Cache-Control", "private, no-store")
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16384)
+		if portal(c) != vendorHost || s.Marketing == nil {
+			c.AbortWithStatus(404)
+			return
+		}
+		c.Next()
+	})
+	public.GET("/.well-known/oauth-protected-resource/api/v1/marketing/mcp", func(c *gin.Context) {
+		c.JSON(200, gin.H{"resource": resource, "authorization_servers": []string{issuer}, "scopes_supported": []string{scope}})
+	})
+	public.GET("/.well-known/oauth-authorization-server", func(c *gin.Context) {
+		c.JSON(200, gin.H{
+			"issuer": issuer, "authorization_endpoint": issuer + "/api/v1/marketing/authorize",
+			"token_endpoint": issuer + "/api/v1/marketing/token", "response_types_supported": []string{"code"},
+			"grant_types_supported": []string{"authorization_code"}, "code_challenge_methods_supported": []string{"S256"},
+			"token_endpoint_auth_methods_supported": []string{"none"}, "scopes_supported": []string{scope},
+		})
+	})
+	public.GET("/api/v1/marketing/authorize", func(c *gin.Context) {
+		q := c.Request.URL.Query()
+		req := marketing.Consent{Client: q.Get("client_id"), Redirect: q.Get("redirect_uri"), Challenge: q.Get("code_challenge")}
+		if q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" || q.Get("resource") != resource ||
+			q.Get("scope") != scope || q.Get("state") == "" || len(q.Get("state")) > 1024 || !s.Marketing.Allowed(req) {
+			c.JSON(400, gin.H{"error": "invalid_request"})
+			return
+		}
+		c.Redirect(302, issuer+"/admin/marketing#"+url.Values{"client_id": {req.Client}, "redirect_uri": {req.Redirect},
+			"code_challenge": {req.Challenge}, "state": {q.Get("state")}}.Encode())
+	})
+	public.POST("/api/v1/marketing/token", func(c *gin.Context) {
+		if c.PostForm("grant_type") != "authorization_code" || c.PostForm("resource") != resource {
+			c.JSON(400, gin.H{"error": "invalid_request"})
+			return
+		}
+		token, err := s.Marketing.Exchange(c.Request.Context(), c.PostForm("client_id"), c.PostForm("redirect_uri"), c.PostForm("code"), c.PostForm("code_verifier"))
+		if err != nil {
+			c.JSON(400, gin.H{"error": "invalid_grant"})
+			return
+		}
+		c.JSON(200, gin.H{"access_token": token, "token_type": "Bearer", "scope": scope, "expires_in": 28800})
+	})
+	public.POST("/api/v1/marketing/mcp", s.assistantCall)
+	public.GET("/api/v1/marketing/mcp", func(c *gin.Context) { c.Status(405) })
+}
+
+func (s *Server) assistantConsent(c *gin.Context) {
+	var in struct {
+		marketing.Consent
+		State string `json:"state"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if in.State == "" || len(in.State) > 1024 || c.GetHeader("X-MD-Mobile") != "" {
+		c.AbortWithStatus(400)
+		return
+	}
+	code, err := s.Marketing.Consent(c.Request.Context(), marketingActor(c), in.Consent)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"redirect": in.Redirect + "?" + url.Values{"code": {code}, "state": {in.State}, "iss": {issuer}}.Encode()})
+}
+
+func (s *Server) assistantCall(c *gin.Context) {
+	if c.GetHeader("Origin") != "" && c.GetHeader("Origin") != issuer {
+		c.AbortWithStatus(403)
+		return
+	}
+	token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
+	if !ok || token == "" {
+		c.Header("WWW-Authenticate", `Bearer resource_metadata="`+issuer+`/.well-known/oauth-protected-resource/api/v1/marketing/mcp", scope="`+scope+`"`)
+		c.AbortWithStatus(401)
+		return
+	}
+	ctx := c.Request.Context()
+	who, client, err := s.Marketing.Principal(ctx, token)
+	if err != nil {
+		c.Header("WWW-Authenticate", `Bearer resource_metadata="`+issuer+`/.well-known/oauth-protected-resource/api/v1/marketing/mcp", scope="`+scope+`"`)
+		c.AbortWithStatus(401)
+		return
+	}
+	var call struct {
+		JSONRPC string          `json:"jsonrpc"`
+		ID      json.RawMessage `json:"id"`
+		Method  string          `json:"method"`
+		Params  struct {
+			Name      string `json:"name"`
+			Arguments struct {
+				Brief   string `json:"brief"`
+				Channel string `json:"channel"`
+			} `json:"arguments"`
+		} `json:"params"`
+	}
+	if !bind(c, &call) {
+		return
+	}
+	if call.JSONRPC != "2.0" || len(call.ID) == 0 {
+		c.Status(202)
+		return
+	}
+	reply := gin.H{"jsonrpc": "2.0", "id": call.ID}
+	switch call.Method {
+	case "initialize":
+		reply["result"] = gin.H{"protocolVersion": "2025-06-18", "capabilities": gin.H{"tools": gin.H{}},
+			"serverInfo": gin.H{"name": "mothersden-marketing", "version": "1.0.0"}}
+	case "ping":
+		reply["result"] = gin.H{}
+	case "tools/list":
+		reply["result"] = gin.H{"tools": []gin.H{{
+			"name": "submit_campaign_brief", "description": "Send one marketing idea for Mother’s Den owners to review. No publication. Exclude private customer information.",
+			"inputSchema": gin.H{"type": "object", "additionalProperties": false, "required": []string{"brief", "channel"},
+				"properties": gin.H{"brief": gin.H{"type": "string", "maxLength": 1000, "minLength": 1}, "channel": gin.H{"type": "string", "enum": []string{"facebook", "whatsapp"}}}},
+		}}}
+	case "tools/call":
+		args := call.Params.Arguments
+		if call.Params.Name != "submit_campaign_brief" || strings.TrimSpace(args.Brief) == "" || len([]rune(args.Brief)) > 1000 ||
+			(args.Channel != "facebook" && args.Channel != "whatsapp") {
+			reply["error"] = gin.H{"code": -32602, "message": "Invalid tool or brief"}
+			break
+		}
+		if err := s.Marketing.ReserveBrief(ctx, who, token, args.Channel, strings.TrimSpace(args.Brief)); err != nil {
+			reply["error"] = gin.H{"code": -32000, "message": "Duplicate or connection limit reached. Check the workspace."}
+			break
+		}
+		var id [16]byte
+		if _, err := rand.Read(id[:]); err != nil {
+			s.fail(c, err)
+			return
+		}
+		id[6], id[8] = id[6]&15|64, id[8]&63|128
+		in := marketing.Input{ID: fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:]), Action: "save", Brief: args.Brief, Channel: args.Channel}
+		if days, err := s.Menu.CustomerMenu(ctx); err == nil {
+			if d, err := s.Marketing.Draft(ctx, in, days); err == nil {
+				in.Review = d.Review
+				if !d.Held {
+					in.Copy = d.Copy
+				}
+			}
+		}
+		if err := s.Marketing.Act(ctx, who, in, client); err != nil {
+			reply["error"] = gin.H{"code": -32603, "message": "Could not submit. Check the owner workspace."}
+			break
+		}
+		reply["result"] = gin.H{"content": []gin.H{{"type": "text", "text": "Brief saved for owner review. Nothing was published."}}}
+	default:
+		reply["error"] = gin.H{"code": -32601, "message": "Method not found"}
+	}
+	c.JSON(200, reply)
+}

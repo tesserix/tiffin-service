@@ -27,6 +27,7 @@ import (
 	"github.com/tesserix/tiffin-service/api/internal/httpapi"
 	"github.com/tesserix/tiffin-service/api/internal/kitchen"
 	"github.com/tesserix/tiffin-service/api/internal/loyalty"
+	"github.com/tesserix/tiffin-service/api/internal/marketing"
 	"github.com/tesserix/tiffin-service/api/internal/media"
 	"github.com/tesserix/tiffin-service/api/internal/menu"
 	"github.com/tesserix/tiffin-service/api/internal/orders"
@@ -177,6 +178,7 @@ func run(log *slog.Logger) error {
 		orderService.Router = geo
 	}
 	handler := httpapi.New(httpapi.Deps{
+		Marketing: &marketing.Service{Pool: pool, Config: marketing.RuntimeConfig()},
 		Publisher: publisher, Archive: archive, SocketURL: os.Getenv("SOCKET_URL"), SocketKey: os.Getenv("SOCKET_KEY"),
 		Menu: menuSvc, Customers: cust, Orders: orderService, Kitchen: kit, Availability: availability.NewService(pool, time.Now), Loyalty: loy,
 		Delivery: delivery.NewService(pool, st, kit, time.Now), Chat: chats,
