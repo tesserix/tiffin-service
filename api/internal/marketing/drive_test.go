@@ -1,7 +1,10 @@
 package marketing
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"strings"
@@ -179,5 +182,50 @@ func TestApprovedDriveUploadUsesFixedIDAndFolder(t *testing.T) {
 	})
 	if err := cfg.uploadApproved(t.Context(), "token", "stable", "post-v1.jpg", []byte("photo-bytes")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLibraryPhotoOnlyReadsSelectedVersion(t *testing.T) {
+	cfg := RuntimeConfig()
+	cfg.Folder, cfg.GoogleClient, cfg.GoogleSecret, cfg.GoogleRefresh = "marketing", "client", "secret", "refresh"
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	metadata := `{"id":"meal","version":"7","mimeType":"image/png","parents":["marketing"]}`
+	content := buf.String()
+	cfg.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		body := metadata
+		switch {
+		case r.URL.Host == "oauth2.googleapis.com":
+			body = `{"access_token":"fixture"}`
+		case r.Method != http.MethodGet:
+			t.Fatal("Drive write attempted")
+		case r.URL.Path == "/drive/v3/files":
+			body = `{"files":[{"id":"meal","version":"7","mimeType":"image/png"}]}`
+		case r.URL.Path != "/drive/v3/files/meal":
+			t.Fatal("unexpected file lookup")
+		case r.URL.Query().Get("alt") == "media":
+			body = content
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	ctx := context.Background()
+	if key, err := cfg.LibraryPhoto(ctx, "meal"); err != nil || key != "meal:7" {
+		t.Fatal("expected pinned library photo", err)
+	}
+	for _, id := range []string{"missing", "private:other", "../meal"} {
+		if _, err := cfg.LibraryPhoto(ctx, id); err == nil {
+			t.Fatal("non-library image accepted")
+		}
+	}
+	content = content[:12]
+	if _, err := cfg.LibraryPhoto(ctx, "meal"); err == nil {
+		t.Fatal("corrupt photo accepted")
+	}
+	content = buf.String()
+	metadata = strings.Replace(metadata, "marketing", "outside", 1)
+	if _, err := cfg.LibraryPhoto(ctx, "meal"); err == nil {
+		t.Fatal("moved photo accepted")
 	}
 }

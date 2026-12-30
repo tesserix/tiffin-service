@@ -198,20 +198,32 @@ func (s *Server) assistantCall(c *gin.Context) {
 	case "ping":
 		reply["result"] = gin.H{}
 	case "tools/list":
-		reply["result"] = gin.H{"tools": []gin.H{{
-			"name": "submit_campaign_brief", "description": "Send one marketing idea for Mother’s Den owners to review. No publication. Exclude private customer information.",
+		tools := []gin.H{{
+			"name": "submit_campaign_brief", "description": "Idea only. Never use to bypass a missing photo. Send one marketing idea for Mother’s Den owners to review. No publication. Exclude private customer information.",
 			"inputSchema": gin.H{"type": "object", "additionalProperties": false, "required": []string{"brief", "channel"},
 				"properties": gin.H{"brief": gin.H{"type": "string", "maxLength": 1000, "minLength": 1}, "channel": gin.H{"type": "string", "enum": []string{"facebook", "whatsapp"}}}},
-		}, campaignDraftTool(client)}}
+		}, campaignDraftTool("submit_campaign_draft"), campaignDraftTool(libraryTool)}
+		if client == "chatgpt" {
+			tools = append(tools, campaignDraftTool(photoTool))
+		}
+		reply["result"] = gin.H{"tools": tools}
 	case "tools/call":
 		args, valid := parseCampaignArgs(call.Params.Name, client, call.Params.Arguments)
 		brief, channel := args.Brief, args.Channel
 		if !valid {
+			if call.Params.Name == photoTool || call.Params.Name == libraryTool || (call.Params.Name == "submit_campaign_draft" && call.Params.Arguments["photo"] != nil) {
+				reply["result"] = revisionRequest("Provide a finished caption, brief, channel and a supported attachment or marketing library file ID. Sandbox paths cannot transfer. Do not submit a text-only fallback.")
+				break
+			}
 			reply["error"] = gin.H{"code": -32602, "message": "Invalid tool or brief"}
 			break
 		}
 		ctx = db.WithActor(ctx, who.ID, who.Email, true)
-		svc, err = svc.Configured(ctx, s.Secrets, "agent")
+		providers := []string{"agent"}
+		if args.DriveID != "" {
+			providers = append(providers, "drive")
+		}
+		svc, err = svc.Configured(ctx, s.Secrets, providers...)
 		if err != nil {
 			s.fail(c, err)
 			return
@@ -220,7 +232,9 @@ func (s *Server) assistantCall(c *gin.Context) {
 		dedupe := strings.TrimSpace(brief)
 		if args.Caption != "" {
 			dedupe += "\n" + strings.TrimSpace(args.Caption)
-			if args.Photo.ID != "" {
+			if args.DriveID != "" {
+				dedupe += "\nlibrary " + args.DriveID
+			} else if args.Photo.ID != "" {
 				dedupe += "\nwith photo"
 			}
 		}
@@ -246,7 +260,9 @@ func (s *Server) assistantCall(c *gin.Context) {
 				break
 			}
 			message = "Draft saved for owner review. No photo attached. Attach it privately in Admin if needed. Nothing published."
-			if in.Image != "" {
+			if args.DriveID != "" {
+				message = "Draft saved with the selected library photo for owner review. No Drive changes or publication."
+			} else if in.Image != "" {
 				message = "Draft saved with private photo for owner review. Nothing published or uploaded to Drive."
 			}
 		} else if cost > 0 {
