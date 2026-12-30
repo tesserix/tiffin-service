@@ -715,6 +715,14 @@ Resources:
           var admin = host === 'admin-mothersden.fe3dr.com';
           if (!admin && host !== 'mothersden.fe3dr.com') return {statusCode:403};
           r.headers['x-portal'] = {value:host};
+          if (r.uri.startsWith('/api/v1/marketing/')) {
+            var path = r.uri.slice('/api/v1/marketing/'.length);
+            if (!admin || !/^(authorize|token|register|mcp)$/.test(path)) return {statusCode:404};
+            if (r.method !== (path === 'authorize' ? 'GET' : 'POST')) return {statusCode:405};
+            var size = r.headers['content-length'], origin = r.headers.origin;
+            if (size && Number(size.value) > 16384) return {statusCode:413};
+            if (path === 'mcp' && origin && (origin.multiValue || origin.value !== 'https://' + host)) return {statusCode:403};
+          }
           if (/^\/(api|media)\//.test(r.uri)) return r;
           if (admin && r.uri.startsWith('/.well-known/oauth-')) return r;
           if (admin && r.uri === '/') return {statusCode:302, headers:{location:{value:'/admin'}}};
