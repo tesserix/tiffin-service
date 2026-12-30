@@ -58,7 +58,7 @@ function Connections({ status, reload }: { status: Status; reload: () => void })
     <ManageConnections status={status} reload={reload} />
     {request && <Modal open title={"Connect " + clients[request.get("client_id") as keyof typeof clients] + "?"} onClose={cancel}>
       <p className="mb-2 break-all text-sm font-semibold">Owner · {user?.email || user?.name}</p>
-      <p className="mb-4">Allow this assistant to submit marketing briefs in your name for eight hours. It can trigger AI drafting. It cannot read campaigns, approve or publish. Only allow a connection you just started.</p>
+      <p className="mb-4">Allow this assistant to submit marketing briefs, captions and private photos in your name for eight hours. It can trigger AI drafting. It cannot read campaigns, approve or publish. Only allow a connection you just started.</p>
       <ErrorNote message={error} />
       <div className="flex gap-2"><Button disabled={busy} onClick={connect}>Allow briefs</Button><Button variant="ghost" onClick={cancel}>Cancel</Button></div>
     </Modal>}
@@ -82,6 +82,16 @@ function Review({ post: p, owners, status, edit, reload }: {
   const changed = events.some(e => e.action === "changes");
   const stale = p.expired || p.team_changed || status[p.channel] !== p.destination;
   const open = p.state === "review";
+  const privatePhoto = p.image?.startsWith("private:");
+  const exportPending = privatePhoto && !p.exported && status.drive_export;
+  async function exportPhoto() {
+    setBusy(true);
+    setError("");
+    try {
+      await api(root + "/export", { body: { id: p.id, revision: p.revision } });
+    } catch { setError("Drive export unconfirmed. Check the folder and connection, then retry this revision."); }
+    finally { setBusy(false); reload(); }
+  }
   const target = channels[p.channel] + (p.destination ? " · " + p.destination : " · Manual sharing");
   const queued = open && p.ready && !stale && p.scheduled && events.some(e => e.action === "publish");
   const timing = queued ? "Queued for the next delivery run" : p.scheduled ? "Automatic release after approval at " + date(p.scheduled) : "Manual release";
@@ -107,8 +117,16 @@ function Review({ post: p, owners, status, edit, reload }: {
         <span>Revision {p.revision}</span>
       </div>
       <h2 className="mt-1 font-semibold">{p.brief}</h2></div>
-    {p.copy && <div className="space-y-3 rounded-xl bg-cream p-4"><p className="whitespace-pre-wrap leading-relaxed">{p.copy}</p>
-      {p.image && <Photo file={p.image} />}</div>}
+    {p.copy && <div className="overflow-hidden rounded-2xl border border-line bg-cream">
+      {p.image && <div className="bg-paper p-3"><Photo file={p.image} /></div>}
+      <div className="space-y-2 p-4">
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted">{channels[p.channel]} preview · {Array.from(p.copy).length} characters</p>
+        <p className="whitespace-pre-wrap leading-relaxed">{p.copy}</p>
+      </div>
+    </div>}
+    {privatePhoto && <p className="text-sm text-muted">{p.exported ? "Approved photo saved to Drive." :
+      status.drive_export ? "The last approval sends this photo to the shared Drive folder. Anyone with folder access can see it." :
+      "Private photo. Reconnect Google Drive with file creation enabled to export after approval."}</p>}
     {p.review && <div className="rounded-xl bg-amber-50 p-3 text-sm"><strong>Draft review</strong><p className="whitespace-pre-wrap">{p.review}</p></div>}
     {p.scheduled && <p className="flex gap-2 text-sm"><CalendarClock size={18} />{open ? timing : date(p.scheduled)}</p>}
     {open && stale && <p role="alert">{p.expired ? "Delivery window passed. Revise to choose a new time." : "Team or destination changed. Revise before approval."}</p>}
@@ -118,14 +136,15 @@ function Review({ post: p, owners, status, edit, reload }: {
       <span className="mr-auto text-sm">{stale ? 0 : votes.length} of {owners} approved</span>
       <Button size="sm" variant="ghost" disabled={busy} onClick={edit}>Revise</Button>
       <Button size="sm" variant="ghost" disabled={busy} onClick={() => act("archive", "Archive campaign")}>Archive</Button>
-      {!stale && !changed && p.copy && !votes.some(e => e.mine) && <Button size="sm" disabled={busy} onClick={() => act("approve", "Approve revision")}>Approve</Button>}
-      {p.ready && !p.scheduled && !stale && (p.destination ?
+      {!stale && !changed && p.copy && !votes.some(e => e.mine) && <Button size="sm" disabled={busy} onClick={() => act("approve", exportPending ? "Approve revision and allow Drive export after all votes" : "Approve revision")}>Approve</Button>}
+      {p.ready && !stale && exportPending && <Button disabled={busy} onClick={exportPhoto}>Save approved photo to Drive</Button>}
+      {p.ready && !p.scheduled && !stale && !exportPending && (p.destination ?
         <Button disabled={busy} onClick={() => act("publish", "Queue for publishing")}>Queue for publishing</Button> :
         <Button disabled={busy} onClick={() => act("handoff", "Prepare manual handoff")}>Prepare manual handoff</Button>)}
     </div>}
     {open && !p.ready && !stale && !!p.copy && status.review_group &&
       <ReviewMessage key={p.revision} post={p} />}
-    {p.state === "handoff" && <Button onClick={async () => {
+    {((open && p.ready && !stale) || p.state === "handoff") && <Button onClick={async () => {
       try { await navigator.clipboard.writeText(p.copy); setCopied(true); } catch { setError("Select the approved text above and copy it manually."); }
     }}>{copied ? "Copied" : "Copy approved text"}</Button>}
     <details className="border-t border-line pt-3 text-sm" open={changed || undefined}>

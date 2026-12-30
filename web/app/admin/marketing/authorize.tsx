@@ -110,6 +110,8 @@ export function Authorize({ status, reload }: { status: Status; reload: () => vo
     {ready && !confirm && <form key={provider} className="space-y-3" onSubmit={connect}>
       {provider === "drive" ? <>
         <p>Google grants read access to all files this account can see. Use a dedicated account with only the marketing folder shared. We import from that folder only.</p>
+        <label className="flex items-start gap-2"><input type="checkbox" name="group" value="export" />
+          Allow the app to create files in this folder after unanimous approval. Anyone with folder access can see exported photos. Leave unchecked for read-only access.</label>
         <Field label="Drive folder link or ID"><input name="target" required className={inputCls} /></Field>
       </> : <>
         <p>{provider === "facebook" ? "Sign in as a Page manager. Publishing stays under owner approval." :

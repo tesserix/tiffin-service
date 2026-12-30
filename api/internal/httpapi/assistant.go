@@ -167,8 +167,8 @@ func (s *Server) assistantCall(c *gin.Context) {
 		ID      json.RawMessage `json:"id"`
 		Method  string          `json:"method"`
 		Params  struct {
-			Name      string            `json:"name"`
-			Arguments map[string]string `json:"arguments"`
+			Name      string                     `json:"name"`
+			Arguments map[string]json.RawMessage `json:"arguments"`
 		} `json:"params"`
 	}
 	if !connectorJSON(c, &call, 16384) {
@@ -202,11 +202,11 @@ func (s *Server) assistantCall(c *gin.Context) {
 			"name": "submit_campaign_brief", "description": "Send one marketing idea for Mother’s Den owners to review. No publication. Exclude private customer information.",
 			"inputSchema": gin.H{"type": "object", "additionalProperties": false, "required": []string{"brief", "channel"},
 				"properties": gin.H{"brief": gin.H{"type": "string", "maxLength": 1000, "minLength": 1}, "channel": gin.H{"type": "string", "enum": []string{"facebook", "whatsapp"}}}},
-		}}}
+		}, campaignDraftTool(client)}}
 	case "tools/call":
-		brief, channel := call.Params.Arguments["brief"], call.Params.Arguments["channel"]
-		if len(call.Params.Arguments) != 2 || call.Params.Name != "submit_campaign_brief" || strings.TrimSpace(brief) == "" || len([]rune(brief)) > 1000 ||
-			(channel != "facebook" && channel != "whatsapp") {
+		args, valid := parseCampaignArgs(call.Params.Name, client, call.Params.Arguments)
+		brief, channel := args.Brief, args.Channel
+		if !valid {
 			reply["error"] = gin.H{"code": -32602, "message": "Invalid tool or brief"}
 			break
 		}
@@ -217,7 +217,14 @@ func (s *Server) assistantCall(c *gin.Context) {
 			return
 		}
 		cost := svc.DraftCost()
-		lease, err := svc.Reserve(ctx, who, client, token, channel, strings.TrimSpace(brief), cost)
+		dedupe := strings.TrimSpace(brief)
+		if args.Caption != "" {
+			dedupe += "\n" + strings.TrimSpace(args.Caption)
+			if args.Photo.ID != "" {
+				dedupe += "\nwith photo"
+			}
+		}
+		lease, err := svc.Reserve(ctx, who, client, token, channel, dedupe, cost)
 		if err != nil {
 			reply["error"] = gin.H{"code": -32000, "message": "Brief blocked. Check marketing security, duplicate submissions and connection limits."}
 			break
@@ -232,7 +239,17 @@ func (s *Server) assistantCall(c *gin.Context) {
 		}
 		id[6], id[8] = id[6]&15|64, id[8]&63|128
 		in := marketing.Input{ID: fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:]), Action: "save", Brief: brief, Channel: channel}
-		if cost > 0 {
+		message := "Brief saved for owner review. Nothing was published."
+		if args.Caption != "" {
+			if feedback := s.reviewFinishedDraft(c, svc, args, &in); feedback != nil {
+				reply["result"] = feedback
+				break
+			}
+			message = "Draft saved for owner review. No photo attached. Attach it privately in Admin if needed. Nothing published."
+			if in.Image != "" {
+				message = "Draft saved with private photo for owner review. Nothing published or uploaded to Drive."
+			}
+		} else if cost > 0 {
 			days, err := s.Menu.CustomerMenu(ctx)
 			if err != nil {
 				s.fail(c, err)
@@ -252,7 +269,7 @@ func (s *Server) assistantCall(c *gin.Context) {
 			reply["error"] = gin.H{"code": -32603, "message": "Could not submit. Check the owner workspace."}
 			break
 		}
-		reply["result"] = gin.H{"content": []gin.H{{"type": "text", "text": "Brief saved for owner review. Nothing was published."}}}
+		reply["result"] = gin.H{"content": []gin.H{{"type": "text", "text": message}}}
 	default:
 		reply["error"] = gin.H{"code": -32601, "message": "Method not found"}
 	}

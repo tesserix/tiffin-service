@@ -23,6 +23,10 @@ var providerFields = map[string][]string{
 
 func (c *Config) apply(provider string, fields map[string]string) bool {
 	keys, ok := providerFields[provider]
+	if provider == "drive" && fields["export"] == "enabled" {
+		keys = append(keys, "export")
+		c.DriveExport = true
+	}
 	if !ok || len(fields) != len(keys) {
 		return false
 	}
@@ -60,7 +64,7 @@ func (c *Config) apply(provider string, fields map[string]string) bool {
 
 func SaveConnection(ctx context.Context, store *secrets.Store, provider string, fields map[string]string) error {
 	var cfg Config
-	if !cfg.apply(provider, fields) {
+	if fields["export"] != "" || !cfg.apply(provider, fields) {
 		return secrets.ErrInvalid
 	}
 	raw, err := json.Marshal(fields)

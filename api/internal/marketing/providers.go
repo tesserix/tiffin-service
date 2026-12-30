@@ -17,6 +17,9 @@ import (
 )
 
 type Config struct {
+	Photos      PhotoStore
+	DriveExport bool
+
 	ChatGPTCallback, ClaudeCallback string
 
 	Worker, WorkerToken string
@@ -143,6 +146,12 @@ func (c Config) Draft(ctx context.Context, in Input, days []menu.Day) (Draft, er
 		}
 	}
 	input := map[string]any{"channel": in.Channel, "brief": in.Brief, "menu": facts}
+	if in.Copy != "" {
+		if !validCopy(in.Channel, in.Copy) || Unsafe(in.Copy) {
+			return Draft{}, ErrInput
+		}
+		input["caption"] = in.Copy
+	}
 	for kind, key := range map[string]string{"template": in.Template, "skill": in.Skill} {
 		if key != "" {
 			data, _, err := c.asset(ctx, key, kind)
@@ -162,7 +171,7 @@ func (c Config) Draft(ctx context.Context, in Input, days []menu.Day) (Draft, er
 	b, err := c.request(ctx, strings.TrimRight(c.Worker, "/")+"/v1/draft", c.WorkerToken, "application/json", bytes.NewReader(payload), 16384)
 	var d Draft
 	if err != nil || json.Unmarshal(b, &d) != nil || strings.TrimSpace(d.Copy) == "" || !validCopy(in.Channel, d.Copy) || !validCopy(in.Channel, d.Alternative) ||
-		strings.TrimSpace(d.Review) == "" || len([]rune(d.Review)) > 1200 {
+		(in.Copy != "" && d.Copy != in.Copy) || strings.TrimSpace(d.Review) == "" || len([]rune(d.Review)) > 1200 {
 		return Draft{}, ErrOffline
 	}
 	if Unsafe(d.Copy) || Unsafe(d.Review) || Unsafe(d.Alternative) {
@@ -180,7 +189,7 @@ func (c Config) publish(ctx context.Context, job delivery) (string, error) {
 	var mime string
 	if job.Image != "" {
 		var err error
-		photo, mime, err = c.asset(ctx, job.Image, "image")
+		photo, mime, err = c.Image(ctx, job.Image)
 		if err != nil {
 			return "", err
 		}

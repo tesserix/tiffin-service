@@ -161,3 +161,23 @@ func TestDeliveryRequiresFreshTeamAndNeverRetriesAmbiguousResult(t *testing.T) {
 		t.Fatal("orphaned claim was not flagged", err)
 	}
 }
+
+func TestApprovedDriveUploadUsesFixedIDAndFolder(t *testing.T) {
+	cfg := RuntimeConfig()
+	cfg.Folder = "curated"
+	cfg.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "www.googleapis.com" || r.URL.Path != "/upload/drive/v3/files" || r.URL.Query().Get("uploadType") != "multipart" {
+			t.Fatal("unexpected upload destination")
+		}
+		body, _ := io.ReadAll(r.Body)
+		for _, expected := range []string{`"id":"stable"`, `"parents":["curated"]`, "image/jpeg", "photo-bytes"} {
+			if !strings.Contains(string(body), expected) {
+				t.Fatal("missing upload field", expected)
+			}
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"id":"stable"}`))}, nil
+	})
+	if err := cfg.uploadApproved(t.Context(), "token", "stable", "post-v1.jpg", []byte("photo-bytes")); err != nil {
+		t.Fatal(err)
+	}
+}

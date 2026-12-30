@@ -133,5 +133,8 @@ func (c Config) asset(ctx context.Context, key, kind string) ([]byte, string, er
 }
 
 func (c Config) Image(ctx context.Context, key string) ([]byte, string, error) {
+	if strings.HasPrefix(key, "private:") {
+		return c.privatePhoto(ctx, key)
+	}
 	return c.asset(ctx, key, "image")
 }

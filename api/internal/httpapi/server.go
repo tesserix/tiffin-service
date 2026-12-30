@@ -73,6 +73,11 @@ const (
 )
 
 func New(d Deps) *gin.Engine {
+	if d.Marketing != nil {
+		svc := *d.Marketing
+		svc.Photos = d.Photos
+		d.Marketing = &svc
+	}
 	s := &Server{d}
 	r := gin.New()
 	r.Use(gin.CustomRecoveryWithWriter(io.Discard, s.onPanic), s.accessLog())
@@ -222,6 +227,8 @@ func New(d Deps) *gin.Engine {
 	ad.POST("/marketing", s.marketingWrite)
 	ad.POST("/marketing/draft", s.marketingDraft)
 	ad.GET("/marketing/assets", s.marketingAssets)
+	ad.POST("/marketing/photos", s.campaignPhoto)
+	ad.POST("/marketing/export", s.exportPhoto)
 	ad.GET("/marketing/status", s.marketingStatus)
 	ad.GET("/marketing/review-group", s.reviewGroup)
 	ad.PUT("/marketing/review-group", s.reviewGroup)

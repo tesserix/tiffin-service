@@ -92,7 +92,7 @@ export function Assistants({ connections, status, reload }: Props) {
       <Button size="sm" variant="ghost" aria-label="Refresh assistant connections" onClick={reload}><RefreshCw size={15} /></Button>
     </div>
     <p className="text-xs text-muted">{owner}</p>
-    <p>Each owner connects separately. Assistants can submit briefs for review. They can’t read campaigns, approve or publish.</p>
+    <p>Each owner connects separately. Assistants can submit briefs and finished drafts. Ask for the caption and photo first, then submit for review. Attach the photo privately in Admin if needed. They can’t read campaigns, approve or publish.</p>
     {(Object.keys(clients) as Client[]).map(id => {
       const name = clients[id];
       const expiry = Date.parse(connections[id]);

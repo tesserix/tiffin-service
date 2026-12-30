@@ -97,6 +97,21 @@ func TestAssistantOnlySubmitsBriefAfterPersonalConsent(t *testing.T) {
 	if len(a.must("GET", admin, owner, nil, 200)["posts"].([]any)) != 1 {
 		t.Fatal("duplicate submission")
 	}
+	draft := `{"name":"submit_campaign_draft","arguments":{"brief":"After work","channel":"whatsapp","caption":"Dinner for two"}}`
+	if !strings.Contains(call("tools/call", draft), "Revise") || len(a.must("GET", admin, owner, nil, 200)["posts"].([]any)) != 1 {
+		t.Fatal("incomplete draft reached owners")
+	}
+	draft = strings.Replace(draft, "Dinner for two", "Dinner for two. Order at https://mothersden.fe3dr.com/", 1)
+	if !strings.Contains(call("tools/list", "{}"), "submit_campaign_draft") || !strings.Contains(call("tools/call", draft), "Draft saved") {
+		t.Fatal("finished draft unavailable")
+	}
+	if !strings.Contains(call("tools/call", draft), "error") {
+		t.Fatal("duplicate draft accepted")
+	}
+	posts := a.must("GET", admin, owner, nil, 200)["posts"].([]any)
+	if len(posts) != 2 || posts[0].(map[string]any)["copy"] != "Dinner for two. Order at https://mothersden.fe3dr.com/" || posts[0].(map[string]any)["ready"] == true {
+		t.Fatal("draft changed or already approved")
+	}
 	a.must("POST", admin+"/disconnect", owner, map[string]string{"client_id": "claude"}, 204)
 	send("POST", root+"mcp", response.Token, "{}", 401)
 }

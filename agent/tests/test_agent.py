@@ -92,3 +92,26 @@ class GatewayIdentityTests(unittest.TestCase):
                 for invalid in ("", "two\nlines", "x" * 16385):
                     path.write_text(invalid)
                     self.assertIsNone(GatewaySecrets.load())
+
+
+class FinishedCaptionReview(unittest.IsolatedAsyncioTestCase):
+    async def test_reviews_original_without_a_writer_pass(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
+        from mothersden.app import AgentRunner, draft
+
+        caption = "Monday dinner for two. Order at https://mothersden.fe3dr.com/"
+        response = SimpleNamespace(state=SimpleNamespace(value="completed"), output={
+            "scores": [1, 1, 1, 2, 1], "blockers": ["Check date"], "edit": "Use the menu date",
+        })
+        run = AsyncMock(return_value=response)
+        config = {"MOTHERSDEN_SOLO_URL": "https://gateway.example.test/v1",
+                  "MOTHERSDEN_SOLO_HOST": "gateway.example.test",
+                  "MOTHERSDEN_SOLO_MODEL": "fixture", "MOTHERSDEN_SOLO_KEY": "fixture"}
+        with patch.dict("os.environ", config), patch.object(AgentRunner, "run", run):
+            result = await draft(Brief(channel="whatsapp", brief="Meal for two", caption=caption))
+        self.assertEqual(run.await_count, 1)
+        self.assertIn(caption, run.await_args.args[1])
+        self.assertEqual(result.copy, caption)
+        self.assertTrue(result.held)
+        self.assertIn("Use the menu date", result.review)

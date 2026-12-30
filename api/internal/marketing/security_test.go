@@ -111,3 +111,15 @@ func TestUnsafeContent(t *testing.T) {
 		t.Fatal("ordinary brief rejected")
 	}
 }
+
+func TestCampaignLinksAndLongCopy(t *testing.T) {
+	copy := strings.Repeat("Fresh meals for families. ", 42) + "\nhttps://mothersden.fe3dr.com\nhttps://www.facebook.com/776144652548778\nhttps://www.instagram.com/p/Dhf3resOE14/"
+	if !validCopy("whatsapp", copy) || Unsafe(copy) {
+		t.Fatal("approved campaign links refused")
+	}
+	for _, suffix := range []string{"other", "?redirect=other", ".example", "/unknown"} {
+		if validCopy("whatsapp", copy+suffix) {
+			t.Fatal("unapproved destination accepted")
+		}
+	}
+}
