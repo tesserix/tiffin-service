@@ -219,8 +219,10 @@ func (s *Server) assistantCall(c *gin.Context) {
 		cost := svc.DraftCost()
 		dedupe := strings.TrimSpace(brief)
 		if args.Caption != "" {
-			cost = 0
 			dedupe += "\n" + strings.TrimSpace(args.Caption)
+			if args.Photo.ID != "" {
+				dedupe += "\nwith photo"
+			}
 		}
 		lease, err := svc.Reserve(ctx, who, client, token, channel, dedupe, cost)
 		if err != nil {
@@ -239,7 +241,7 @@ func (s *Server) assistantCall(c *gin.Context) {
 		in := marketing.Input{ID: fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:]), Action: "save", Brief: brief, Channel: channel}
 		message := "Brief saved for owner review. Nothing was published."
 		if args.Caption != "" {
-			if feedback := s.reviewFinishedDraft(c, args, &in); feedback != nil {
+			if feedback := s.reviewFinishedDraft(c, svc, args, &in); feedback != nil {
 				reply["result"] = feedback
 				break
 			}

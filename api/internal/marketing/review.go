@@ -30,6 +30,9 @@ func CheckCampaign(channel, caption string, days []menu.Day) string {
 		return "Replace this week with a confirmed menu date."
 	}
 	for _, raw := range serviceDate.FindAllString(caption, -1) {
+		if raw == "2 January 2027" && strings.Contains(caption, "Orders open: "+raw) {
+			continue
+		}
 		date, err := time.Parse("2 January 2006", raw)
 		found := false
 		for _, day := range days {

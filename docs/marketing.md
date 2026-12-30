@@ -84,3 +84,32 @@ deployment. The two approximate one-minute rate limits cover connector traffic
 (120 per IP) and combined marketing routes (360 total). WAF inspection charges
 apply to the entire distribution. Monitor blocked requests and legitimate
 shared-IP traffic. The dashboard does not send external alerts.
+
+## Finished promotions and private photo review
+
+Apply deploy/031.sql after 030. Refresh connector tools after release. Use
+submit_campaign_draft with the finished caption, audience brief and channel.
+ChatGPT can include a temporary file reference when supported. A pasted URL
+is never a photo. Claude and clients without attachments can submit the
+caption, then an owner can paste a photo in Revise. Remove any personal
+information before submission. Private uploads use the existing private
+media bucket, with metadata stripped and a unique key per image content.
+Cancelling the editor does not delete a previously uploaded object.
+
+A Revise result means no owner card was created. Correct the requested
+items before trying again. Each attempt counts toward existing limits.
+With no worker, the server checks the caption against explicit campaign
+rules and listed menu dates. Owners must check photos, rights, claims,
+stock and order cutoffs. The optional ADK reviewer uses the submitted
+text and curated review rubric when the priced worker is available.
+Its score is never an owner vote. Deploy the upgraded worker before
+enabling metered review. Never send a photo URL to the model.
+
+Drive is read-only by default. To opt in, reconnect the dedicated account
+with file creation enabled and confirm the exact marketing folder. Its
+existing sharing settings apply to exports. The last approval triggers a
+private-photo export only when enabled. Verify membership and the current
+revision again before retrying. A pre-generated Google file ID makes
+ambiguous retries safe. Revisions reset approvals and export state.
+Already exported copies remain in Drive. Copy approved text or download
+the photo for manual sharing. No approval turns on automatic publishing.

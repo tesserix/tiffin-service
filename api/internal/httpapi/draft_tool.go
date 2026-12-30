@@ -64,7 +64,7 @@ func revisionRequest(message string) gin.H {
 	return gin.H{"isError": true, "content": []gin.H{{"type": "text", "text": "Revise before submitting again. " + message + " Nothing saved or published."}}}
 }
 
-func (s *Server) reviewFinishedDraft(c *gin.Context, args draftArgs, in *marketing.Input) gin.H {
+func (s *Server) reviewFinishedDraft(c *gin.Context, svc *marketing.Service, args draftArgs, in *marketing.Input) gin.H {
 	ctx := c.Request.Context()
 	days, err := s.Menu.CustomerMenu(ctx)
 	if err != nil {
@@ -74,7 +74,17 @@ func (s *Server) reviewFinishedDraft(c *gin.Context, args draftArgs, in *marketi
 		return revisionRequest(feedback)
 	}
 	in.Copy = strings.TrimSpace(args.Caption)
-	in.Review = "Campaign checks passed · wording, links and format. Owners must verify the offer, service details and any image."
+	in.Review = "Rules checked · format, links and written menu dates. Owners must verify the offer, service details and any image."
+	if svc.DraftCost() > 0 {
+		review, err := svc.Draft(ctx, *in, days)
+		if err != nil {
+			return revisionRequest("Independent review unavailable. Stop and ask the owner to check the connection.")
+		}
+		if review.Held {
+			return revisionRequest(review.Review)
+		}
+		in.Review = review.Review
+	}
 	if args.Photo.URL != "" {
 		in.Image, err = s.importDraftPhoto(ctx, args.Photo.URL)
 		if err != nil {
