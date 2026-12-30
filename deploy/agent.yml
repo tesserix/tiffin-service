@@ -52,7 +52,7 @@ Resources:
                 Action: ecr:GetAuthorizationToken
                 Resource: '*'
               - Effect: Allow
-                Action: [ecr:BatchCheckLayerAvailability, ecr:CompleteLayerUpload, ecr:InitiateLayerUpload, ecr:PutImage, ecr:UploadLayerPart, ecr:DescribeImages]
+                Action: [ecr:BatchGetImage, ecr:BatchCheckLayerAvailability, ecr:CompleteLayerUpload, ecr:InitiateLayerUpload, ecr:PutImage, ecr:UploadLayerPart, ecr:DescribeImages]
                 Resource: !GetAtt Images.Arn
   Execution:
     Type: AWS::IAM::Role
