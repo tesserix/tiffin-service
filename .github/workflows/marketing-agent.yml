@@ -1,6 +1,10 @@
 name: Marketing ADK contract
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        default: false
   pull_request:
     paths: ['agent/**', '.github/workflows/marketing-agent.yml']
 permissions:
@@ -9,6 +13,10 @@ permissions:
 jobs:
   contract:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -19,5 +27,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker build -t mothersden-agent agent
+          docker build --provenance=false --sbom=false -t mothersden-agent agent
           docker run --rm --network none -v "$PWD/agent/tests:/tests:ro" --entrypoint /opt/adk-venv/bin/python mothersden-agent -m unittest discover -s /tests
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+        with:
+          role-to-assume: arn:aws:iam::838547582458:role/mothersden-agent-image-publisher
+          allowed-account-ids: '838547582458'
+          aws-region: ap-south-1
+      - name: Stage tested Lambda image
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+        run: |
+          set -euo pipefail
+          registry=838547582458.dkr.ecr.ap-south-1.amazonaws.com
+          repo=mothersden-marketing-agent
+          aws ecr get-login-password | docker login "$registry" -u AWS --password-stdin
+          docker tag mothersden-agent "$registry/$repo:$GITHUB_SHA"
+          docker push "$registry/$repo:$GITHUB_SHA"
+          aws ecr describe-images --repository-name "$repo" --image-ids imageTag="$GITHUB_SHA" --query 'imageDetails[0].imageDigest'

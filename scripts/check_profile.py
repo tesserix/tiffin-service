@@ -346,6 +346,7 @@ def check(browser, staff, width, picture):
             assert len(short.input_value()) <= 160 and "4 January 2027" in short.input_value()
             page.get_by_role("button", name="Start over", exact=True).click()
             expect(editor).to_have_value("")
+            existing_campaigns = list(campaigns)
             editor.fill("Promote dinner")
             page.get_by_label("AI model", exact=True).select_option("vertex-chat")
             page.get_by_role("button", name="AI rewrite", exact=True).click()
@@ -354,7 +355,7 @@ def check(browser, staff, width, picture):
             page.get_by_label("Follow-up", exact=True).fill("Make it warmer")
             page.get_by_role("button", name="Refine with AI").click()
             expect(short).to_have_value("Come home to dinner")
-            assert not campaigns
+            assert campaigns == existing_campaigns
             page.get_by_role("button", name="Start over", exact=True).click()
             page.get_by_role("button", name="New campaign").click()
             expect(page.get_by_label("Private draft photo")).to_be_visible()
