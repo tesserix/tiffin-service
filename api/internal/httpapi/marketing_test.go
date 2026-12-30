@@ -177,3 +177,27 @@ func TestMarketingEmergencyControls(t *testing.T) {
 		t.Fatal("wrong control state")
 	}
 }
+
+func TestWhatsAppReviewGroupIsPrivateAndSeparateFromPublishing(t *testing.T) {
+	a := newApp(t, true)
+	owner := a.login("samyak.rout@gmail.com")
+	customer := a.login("customer@example.test")
+	const path = "/api/v1/admin/marketing/review-group"
+	const invite = "https://chat.whatsapp.com/ABCDEFGHIJKLMNOPQRSTUV"
+	body := map[string]string{"invite": invite + "?mode=gi_t"}
+	a.must("GET", path, "", nil, 401)
+	a.must("GET", path, customer, nil, 403)
+	a.must("PUT", path, customer, body, 403)
+	a.must("GET", path, owner, nil, 404)
+	for _, bad := range []string{"http://chat.whatsapp.com/ABCDEFGHIJKLMNOPQRSTUV", invite + "/other", invite + "?next=bad", "https://chat.whatsapp.com.other.test/ABCDEFGHIJKLMNOPQRSTUV"} {
+		a.must("PUT", path, owner, map[string]string{"invite": bad}, 400)
+	}
+	a.must("PUT", path, owner, body, 204)
+	code, status, raw := a.do("GET", "/api/v1/admin/marketing/status", owner, nil)
+	if code != 200 || status["review_group"] != true || strings.Contains(raw, "ABCDEFGHIJKLMNOPQRSTUV") || status["whatsapp_saved"] == true {
+		t.Fatal("review invite leaked or changed publishing configuration")
+	}
+	if a.must("GET", path, owner, nil, 200)["invite"] != invite {
+		t.Fatal("expected canonical group link")
+	}
+}
