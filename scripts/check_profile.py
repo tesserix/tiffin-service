@@ -23,6 +23,7 @@ def check(browser, staff, width, picture):
         logout = []
         submitted = []
         expenses = []
+        campaigns = []
         portions = [dict(size=size, pieces=count, amount=ml, revision=1)
                     for size, count, ml in [("small", 2, 250), ("medium", 3, 500), ("large", 5, 750)]]
         failures = {320: [503], 768: [503, 503]}.get(width, [])
@@ -105,6 +106,16 @@ def check(browser, staff, width, picture):
                     avg_rating=0, per_day=[], top_items=[]))
             if path == "/api/v1/admin/queue":
                 return route.fulfill(json={"cards": []})
+            if path == "/api/v1/admin/marketing/status":
+                return route.fulfill(json=dict(drive=False, agent=False, facebook="", whatsapp="", claude=False, chatgpt=False))
+            if path == "/api/v1/admin/marketing":
+                if route.request.method == "POST":
+                    data = route.request.post_data_json
+                    assert data["action"] == "save" and data["channel"] == "whatsapp"
+                    assert data["copy"] == "Our lunch menu is ready."
+                    campaigns.append(dict(data, revision=1, source="owner", events=[], state="review", ready=False, destination=""))
+                    return route.fulfill(status=204)
+                return route.fulfill(json=dict(owners=2, posts=campaigns, connections={}))
             if path == "/api/v1/admin/inventory":
                 if route.request.method == "POST":
                     body = route.request.post_data_json
@@ -194,6 +205,14 @@ def check(browser, staff, width, picture):
                 page.keyboard.press("Escape")
                 expect(toggle).to_be_focused()
                 expect(nav).to_be_hidden()
+            page.goto("http://localhost:4173/admin/marketing")
+            page.get_by_role("button", name="New campaign").click()
+            page.get_by_label("Campaign brief").fill("Promote lunch")
+            page.get_by_label("Post text").fill("Our lunch menu is ready.")
+            page.get_by_role("button", name="Submit for review").click()
+            expect(page.get_by_text("Our lunch menu is ready.", exact=True)).to_be_visible()
+            expect(page.get_by_role("button", name="Publish now")).to_have_count(0)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.goto("http://localhost:4173/admin/inventory")
             expect(page.get_by_label("Quantity")).to_have_count(0)
             page.get_by_label("What did you buy?").fill("Fuel")

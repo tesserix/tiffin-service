@@ -24,6 +24,7 @@ import (
 	"github.com/tesserix/tiffin-service/api/internal/dispatch"
 	"github.com/tesserix/tiffin-service/api/internal/kitchen"
 	"github.com/tesserix/tiffin-service/api/internal/loyalty"
+	"github.com/tesserix/tiffin-service/api/internal/marketing"
 	"github.com/tesserix/tiffin-service/api/internal/media"
 	"github.com/tesserix/tiffin-service/api/internal/menu"
 	"github.com/tesserix/tiffin-service/api/internal/orders"
@@ -37,6 +38,7 @@ type Photos interface {
 }
 
 type Deps struct {
+	Marketing    *marketing.Service
 	Publisher    *dispatch.Service
 	Archive      orders.ArchiveStore
 	SocketURL    string
@@ -97,6 +99,11 @@ func New(d Deps) *gin.Engine {
 					s.Log.Error("notification dispatch failed")
 					c.Status(500)
 					return
+				}
+				if s.Marketing != nil && ctx.Err() == nil {
+					if err := s.Marketing.Dispatch(ctx); err != nil {
+						s.Log.Error("marketing dispatch needs review")
+					}
 				}
 				if acceptErr != nil {
 					c.Status(500)
@@ -203,6 +210,12 @@ func New(d Deps) *gin.Engine {
 	cook.PUT("/portions/:profile", s.updatePortions)
 	cook.GET("/queue", s.adminQueue)
 	cook.POST("/queue/:id/work", s.adminWork)
+	s.assistantRoutes(r, ad)
+	ad.GET("/marketing", s.marketingBoard)
+	ad.POST("/marketing", s.marketingWrite)
+	ad.POST("/marketing/draft", s.marketingDraft)
+	ad.GET("/marketing/assets", s.marketingAssets)
+	ad.GET("/marketing/status", func(c *gin.Context) { c.JSON(200, s.Marketing.Status()) })
 	ad.GET("/expenses", s.expenseInbox)
 	ad.GET("/inventory", s.adminStatement)
 	ad.POST("/inventory", s.adminEntry)
@@ -335,6 +348,12 @@ func claims(c *gin.Context) auth.Claims { return c.MustGet(ctxUser).(auth.Claims
 func (s *Server) fail(c *gin.Context, err error) {
 	status, msg := http.StatusInternalServerError, "something went wrong"
 	switch {
+	case errors.Is(err, marketing.ErrInput):
+		status, msg = http.StatusBadRequest, err.Error()
+	case errors.Is(err, marketing.ErrConflict):
+		status, msg = http.StatusConflict, err.Error()
+	case errors.Is(err, marketing.ErrDelivery), errors.Is(err, marketing.ErrOffline):
+		status, msg = http.StatusServiceUnavailable, err.Error()
 	case errors.Is(err, customers.ErrReferral):
 		status, msg = http.StatusBadRequest, customers.ErrReferral.Error()
 	case errors.Is(err, customers.ErrLocation):

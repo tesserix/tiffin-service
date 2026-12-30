@@ -1,0 +1,23 @@
+name: Marketing ADK contract
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['agent/**', '.github/workflows/marketing-agent.yml']
+permissions:
+  contents: read
+  packages: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the agent in the Tesserix ADK image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build -t mothersden-agent agent
+          docker run --rm --network none -v "$PWD/agent/tests:/tests:ro" --entrypoint /opt/adk-venv/bin/python mothersden-agent -m unittest discover -s /tests

@@ -77,10 +77,28 @@ INSERT INTO expense_splits(entry_id,revision,actor,payer_id,shares)
  VALUES(md_actor(),1,md_actor(),md_actor(),jsonb_build_object(md_actor(),600,'00000000-0000-0000-0000-000000000001',600));
 INSERT INTO expense_settlements(id,actor,sender,recipient,cents)
  VALUES(gen_random_uuid(),md_actor(),'00000000-0000-0000-0000-000000000001',md_actor(),100);
+INSERT INTO marketing_posts(id,author,brief,channel,caption,destination,source,scheduled,team_version)
+ VALUES(md_actor(),md_actor(),'Lunch','facebook','Lunch menu','123','owner',now(),(SELECT coalesce(max(id),0) FROM role_changes));
+DO $$ BEGIN
+ IF marketing_ready(md_actor()) THEN RAISE EXCEPTION 'unapproved post'; END IF;
+END $$;
+INSERT INTO marketing_events(post,revision,actor,action,comment) VALUES(md_actor(),1,md_actor(),'approve','');
+DO $$ BEGIN
+ IF NOT marketing_ready(md_actor()) OR EXISTS(SELECT FROM marketing_claim('123',''))
+ THEN RAISE EXCEPTION 'approval or worker boundary'; END IF;
+END $$;
+SET LOCAL md.scope='marketing';
+DO $$ BEGIN
+ IF EXISTS(SELECT FROM marketing_claim('456','')) OR (SELECT count(*) FROM marketing_claim('123',''))<>1
+ THEN RAISE EXCEPTION 'scheduled destination'; END IF;
+ IF EXISTS(SELECT FROM marketing_claim('123','')) THEN RAISE EXCEPTION 'duplicate claim'; END IF;
+ PERFORM marketing_finish('00000000-0000-0000-0000-000000000003','receipt');
+END $$;
 SET LOCAL md.scope='customer';
 SET LOCAL md.actor='00000000-0000-0000-0000-000000000001';
 SET LOCAL md.email='customer@example.test';
 DO $$ BEGIN
+ IF EXISTS(SELECT FROM marketing_posts) OR EXISTS(SELECT FROM marketing_events) THEN RAISE EXCEPTION 'customer can read campaigns'; END IF;
  IF EXISTS(SELECT FROM expense_allocations) OR EXISTS(SELECT FROM expense_balances)
     OR EXISTS(SELECT FROM expense_splits) OR EXISTS(SELECT FROM expense_settlements)
  THEN RAISE EXCEPTION 'customer can read shared finances'; END IF;

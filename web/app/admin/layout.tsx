@@ -10,7 +10,7 @@ import { Logo } from "@/components/Logo";
 import { NotificationBell } from "@/components/Notifications";
 import {
   BookOpen, Scale, Boxes, CalendarDays, ChartNoAxesCombined, ChefHat, ClipboardPlus, Gauge, Gift,
-  LayoutDashboard, Menu, MessagesSquare, Settings, Star, Truck, Users, UsersRound, Utensils,
+  LayoutDashboard, Megaphone, Menu, MessagesSquare, Settings, Star, Truck, Users, UsersRound, Utensils,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/shadcn/dialog";
 
@@ -29,6 +29,7 @@ const groups = [
     { href: "/admin/capacity", label: "Capacity", icon: Gauge },
   ] },
   { title: "Community", items: [
+    { href: "/admin/marketing", label: "Marketing", icon: Megaphone },
     { href: "/admin/messages", label: "Messages", icon: MessagesSquare },
     { href: "/admin/reviews", label: "Reviews", icon: Star },
     { href: "/admin/customers", label: "Customers", icon: Users },

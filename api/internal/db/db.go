@@ -120,3 +120,8 @@ func DeliveryWorker(ctx context.Context) context.Context {
 func AcceptanceWorker(ctx context.Context) context.Context {
 	return context.WithValue(ctx, identityKey{}, identity{"", "", "acceptance"})
 }
+
+// MarketingWorker allows only approved delivery claims and receipts.
+func MarketingWorker(ctx context.Context) context.Context {
+	return context.WithValue(ctx, identityKey{}, identity{"", "", "marketing"})
+}
