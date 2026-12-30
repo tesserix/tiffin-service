@@ -89,9 +89,13 @@ DO $$ BEGIN
 END $$;
 SET LOCAL md.scope='marketing';
 DO $$ BEGIN
- IF EXISTS(SELECT FROM marketing_claim('456','')) OR (SELECT count(*) FROM marketing_claim('123',''))<>1
+ IF EXISTS(SELECT FROM marketing_due_jobs('456','')) OR (SELECT count(*) FROM marketing_due_jobs('123',''))<>1
+ THEN RAISE EXCEPTION 'wrong workflow candidates'; END IF;
+ IF EXISTS(SELECT FROM marketing_take(md_actor(),2,'123',''))
+ OR EXISTS(SELECT FROM marketing_take(md_actor(),1,'456',''))
+ OR (SELECT count(*) FROM marketing_take(md_actor(),1,'123',''))<>1
  THEN RAISE EXCEPTION 'scheduled destination'; END IF;
- IF EXISTS(SELECT FROM marketing_claim('123','')) THEN RAISE EXCEPTION 'duplicate claim'; END IF;
+ IF EXISTS(SELECT FROM marketing_take(md_actor(),1,'123','')) THEN RAISE EXCEPTION 'duplicate claim'; END IF;
  PERFORM marketing_finish('00000000-0000-0000-0000-000000000003','receipt');
 END $$;
 SET LOCAL md.scope='customer';

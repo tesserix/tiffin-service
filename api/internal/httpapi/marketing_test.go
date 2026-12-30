@@ -1,6 +1,10 @@
 package httpapi_test
 
-import "testing"
+import (
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
 
 func TestMarketingRequiresEveryCurrentOwnerAndFreshApprovals(t *testing.T) {
 	a := newApp(t, true)
@@ -77,5 +81,27 @@ func TestMealInterestsAreExplicitAndRevocable(t *testing.T) {
 	a.must("DELETE", me, user, nil, 204)
 	if len(a.must("GET", list, owner, nil, 200)["subscribers"].([]any)) != 0 {
 		t.Fatal("withdrawal ignored")
+	}
+}
+
+func TestMarketingTaskEnvelope(t *testing.T) {
+	a := newApp(t, true)
+	const path = "/internal/archive"
+	a.must("POST", path, "", map[string]string{"job": "marketing-due"}, 403)
+	for _, tc := range []struct {
+		body string
+		want string
+	}{
+		{`{"job":"marketing-due"}`, `{"jobs":[],"ok":true}`},
+		{`{"job":"marketing-send","Item":{"id":"bad","revision":1}}`, `{"ok":false}`},
+		{`{"job":"marketing-send","Item":{"id":"b1111111-1111-4111-8111-111111111111","revision":1}}`, `{"ok":true}`},
+	} {
+		req := httptest.NewRequest("POST", path, strings.NewReader(tc.body))
+		req.Header.Set("X-Amzn-Request-Context", "null")
+		out := httptest.NewRecorder()
+		a.h.ServeHTTP(out, req)
+		if out.Body.String() != tc.want {
+			t.Fatalf("unexpected task response %s", out.Body.String())
+		}
 	}
 }

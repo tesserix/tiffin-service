@@ -120,13 +120,44 @@ func TestDeliveryRequiresFreshTeamAndNeverRetriesAmbiguousResult(t *testing.T) {
 	act("save", nil)
 	in.Revision++
 	act("approve", nil)
+	calls := 0
 	s.client = &http.Client{Transport: transport(func(*http.Request) (*http.Response, error) {
+		calls++
 		return nil, io.ErrUnexpectedEOF
 	})}
-	act("publish", ErrDelivery)
+	act("publish", nil)
 	act("publish", ErrConflict)
+	jobs, err := s.Due(ctx)
+	if err != nil || len(jobs) != 1 || calls != 0 {
+		t.Fatal("expected one queued delivery", err)
+	}
+	job := jobs[0]
+	stale := job
+	stale.Revision--
+	if err := s.Dispatch(ctx, stale); err != nil || calls != 0 {
+		t.Fatal("stale claim", err)
+	}
+	if err := s.Dispatch(ctx, job); err != ErrDelivery || calls != 1 {
+		t.Fatal("ambiguous send", err)
+	}
+	if err := s.Dispatch(ctx, job); err != nil || calls != 1 {
+		t.Fatal("replay", err)
+	}
+	if jobs, err := s.Due(ctx); err != nil || len(jobs) != 0 {
+		t.Fatal("retried uncertain post", err)
+	}
 	board, err := s.Board(ctx, who)
 	if err != nil || !strings.Contains(string(board), "uncertain") {
 		t.Fatal("missing review state", err)
+	}
+	if _, err := pool.Exec(ctx, "update marketing_posts set state='sending',updated=now()-interval '3 minutes' where id=$1", who.ID); err != nil {
+		t.Fatal(err)
+	}
+	if jobs, err := s.Due(ctx); err != nil || len(jobs) != 0 {
+		t.Fatal("orphaned claim should never be resent", err)
+	}
+	board, err = s.Board(ctx, who)
+	if err != nil || !strings.Contains(string(board), "uncertain") {
+		t.Fatal("orphaned claim was not flagged", err)
 	}
 }

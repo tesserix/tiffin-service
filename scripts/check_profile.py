@@ -228,7 +228,7 @@ def check(browser, staff, width, picture):
             page.get_by_label("Post text").fill("Our lunch menu is ready.")
             page.get_by_role("button", name="Submit for review").click()
             expect(page.get_by_text("Our lunch menu is ready.", exact=True)).to_be_visible()
-            expect(page.get_by_role("button", name="Publish now")).to_have_count(0)
+            expect(page.get_by_role("button", name="Queue for publishing")).to_have_count(0)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.get_by_role("button", name="Find local leads").click()
             expect(page.get_by_text("Local Hub", exact=True)).to_be_visible()

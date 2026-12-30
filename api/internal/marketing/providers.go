@@ -45,7 +45,7 @@ func RuntimeConfig() Config {
 		Phone:           os.Getenv("MARKETING_WHATSAPP_PHONE"),
 		Group:           os.Getenv("MARKETING_WHATSAPP_GROUP"),
 		WhatsAppToken:   os.Getenv("MARKETING_WHATSAPP_TOKEN"),
-		Enabled:         os.Getenv("MARKETING_PUBLISH") == "enabled",
+		Enabled:         os.Getenv("MARKETING_PUBLISH") == "enabled" && os.Getenv("MARKETING_SCHEDULE") == "ENABLED",
 		client:          &http.Client{Timeout: 16 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 }

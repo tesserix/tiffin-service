@@ -91,7 +91,8 @@ function Review({ post: p, owners, status, edit, reload }: {
   const stale = p.expired || p.team_changed || status[p.channel] !== p.destination;
   const open = p.state === "review";
   const target = channels[p.channel] + (p.destination ? " · " + p.destination : " · Manual sharing");
-  const timing = p.scheduled ? "Automatic release after approval at " + date(p.scheduled) : "Manual release";
+  const queued = open && p.ready && !stale && p.scheduled && events.some(e => e.action === "publish");
+  const timing = queued ? "Queued for the next delivery run" : p.scheduled ? "Automatic release after approval at " + date(p.scheduled) : "Manual release";
   async function act(action: string, title?: string) {
     if (busy) return;
     if (title && !await decide({ title: title + "?", message: "Revision " + p.revision + " · " + target + ". " + timing + ". " +
@@ -106,7 +107,7 @@ function Review({ post: p, owners, status, edit, reload }: {
   return <Card className="space-y-4 [overflow-wrap:anywhere] sm:p-6">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <strong className="text-sm">{target}</strong>
-      <Chip tone={open && p.ready && !stale ? "good" : "neutral"}>{labels[p.state] ?? (changed || stale ? "Needs changes" : p.ready ? "Approved" : p.copy ? "In review" : "Brief")}</Chip>
+      <Chip tone={open && p.ready && !stale ? "good" : "neutral"}>{labels[p.state] ?? (changed || stale ? "Needs changes" : queued ? "Queued" : p.ready ? "Approved" : p.copy ? "In review" : "Brief")}</Chip>
     </div>
     <div><p className="text-xs text-muted">{events.find(e => e.action === "save")?.name} · {p.source === "owner" ? "Workspace" : p.source} · Revision {p.revision}</p>
       <h2 className="mt-1 font-semibold">{p.brief}</h2></div>
@@ -123,7 +124,7 @@ function Review({ post: p, owners, status, edit, reload }: {
       <Button size="sm" variant="ghost" disabled={busy} onClick={() => act("archive", "Archive campaign")}>Archive</Button>
       {!stale && !changed && p.copy && !votes.some(e => e.mine) && <Button size="sm" disabled={busy} onClick={() => act("approve", "Approve revision")}>Approve</Button>}
       {p.ready && !p.scheduled && !stale && (p.destination ?
-        <Button disabled={busy} onClick={() => act("publish", "Publish now")}>Publish now</Button> :
+        <Button disabled={busy} onClick={() => act("publish", "Queue for publishing")}>Queue for publishing</Button> :
         <Button disabled={busy} onClick={() => act("handoff", "Prepare manual handoff")}>Prepare manual handoff</Button>)}
     </div>}
     {p.state === "handoff" && <Button onClick={async () => {
