@@ -23,7 +23,7 @@ type Config struct {
 
 	Folder, GoogleClient, GoogleSecret, GoogleRefresh string
 
-	Graph, Page, PageToken, Phone, Group, WhatsAppToken string
+	Graph, Page, PageToken, Phone, Group, WhatsAppToken, WhatsAppGraph string
 
 	Enabled bool
 	client  *http.Client
@@ -34,17 +34,12 @@ func RuntimeConfig() Config {
 		ChatGPTCallback: os.Getenv("MARKETING_CHATGPT_CALLBACK"),
 		ClaudeCallback:  os.Getenv("MARKETING_CLAUDE_CALLBACK"),
 		Worker:          os.Getenv("MARKETING_WORKER"),
-		WorkerToken:     os.Getenv("MARKETING_WORKER_TOKEN"),
 		Folder:          os.Getenv("MARKETING_DRIVE_FOLDER"),
 		GoogleClient:    os.Getenv("MARKETING_GOOGLE_CLIENT"),
-		GoogleSecret:    os.Getenv("MARKETING_GOOGLE_SECRET"),
-		GoogleRefresh:   os.Getenv("MARKETING_GOOGLE_REFRESH"),
 		Graph:           os.Getenv("MARKETING_GRAPH_VERSION"),
 		Page:            os.Getenv("MARKETING_FACEBOOK_PAGE"),
-		PageToken:       os.Getenv("MARKETING_FACEBOOK_TOKEN"),
 		Phone:           os.Getenv("MARKETING_WHATSAPP_PHONE"),
 		Group:           os.Getenv("MARKETING_WHATSAPP_GROUP"),
-		WhatsAppToken:   os.Getenv("MARKETING_WHATSAPP_TOKEN"),
 		Enabled:         os.Getenv("MARKETING_PUBLISH") == "enabled" && os.Getenv("MARKETING_SCHEDULE") == "ENABLED",
 		client:          &http.Client{Timeout: 16 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
@@ -56,8 +51,15 @@ var (
 	groupID  = regexp.MustCompile(`^[a-zA-Z0-9_.@-]{1,120}$`)
 )
 
+func (c Config) graphVersion(channel string) string {
+	if channel == "whatsapp" && c.WhatsAppGraph != "" {
+		return c.WhatsAppGraph
+	}
+	return c.Graph
+}
+
 func (c Config) destination(channel string) string {
-	if !c.Enabled || !graphAPI.MatchString(c.Graph) {
+	if !c.Enabled || !graphAPI.MatchString(c.graphVersion(channel)) {
 		return ""
 	}
 	if channel == "facebook" && digits.MatchString(c.Page) && c.PageToken != "" {
@@ -160,7 +162,7 @@ func (c Config) publish(ctx context.Context, job delivery) (string, error) {
 	if c.destination(job.Channel) == "" || !validCopy(job.Channel, job.Copy) || job.Copy == "" {
 		return "", ErrConflict
 	}
-	base := "https://graph.facebook.com/" + c.Graph + "/"
+	base := "https://graph.facebook.com/" + c.graphVersion(job.Channel) + "/"
 	var photo []byte
 	var mime string
 	if job.Image != "" {

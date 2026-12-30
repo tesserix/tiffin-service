@@ -13,10 +13,10 @@ separate from the repository’s artifact publisher.
   the Fe3dr client group still permits only PostgreSQL to prod-postgres.
   Check the existing pool ap-south-1_oPD9yBUzP still maps verified Google
   email and serves login.fe3dr.com. No new Google secret is needed.
-- Confirm RDS capacity for 32 active API connections and monitor DBConnections,
-  FreeableMemory, Lambda Throttles, Errors and Duration. Sixteen reserved ARM64
-  executions each use a pool of up to two connections. Allow extra headroom
-  for idle pools and deployments. CloudFront shares only the public menu (3s),
+- The production database role has eight slots. Reserve seven Lambda executions
+  with one connection each. Release idle sessions after requests and enforce a
+  five-minute role timeout in mothersden only via deploy/029.sql. Monitor
+  DBConnections, FreeableMemory, Lambda Throttles, Errors and Duration. CloudFront shares only the public menu (3s),
   configuration and rewards catalogue (5s) across API requests. Checkout
   still validates availability against PostgreSQL. There is no provisioned concurrency. Existing
   NAT and RDS charges continue. Secrets Manager, logs, API Gateway, Lambda,

@@ -8,7 +8,7 @@ import { Button, ErrorNote, Field, inputCls, Loading, Modal } from "@/components
 
 export const root = "/admin/marketing";
 export const channels = { whatsapp: "WhatsApp", facebook: "Facebook" };
-export type Status = { agent: boolean; drive: boolean; facebook: string; whatsapp: string; chatgpt: boolean; claude: boolean };
+export type Status = { facebook_saved?: boolean; whatsapp_saved?: boolean; agent_saved?: boolean; agent: boolean; drive: boolean; facebook: string; whatsapp: string; chatgpt: boolean; claude: boolean };
 export type Campaign = {
   id: string; revision: number; channel: keyof typeof channels; brief: string; copy: string; review: string;
   image: string; destination: string; source: string; scheduled: string | null; state: string; ready: boolean;

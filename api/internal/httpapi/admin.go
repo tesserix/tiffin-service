@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -315,6 +316,10 @@ func (s *Server) adminListSecrets(c *gin.Context) {
 }
 
 func (s *Server) adminPutSecret(c *gin.Context) {
+	if strings.HasPrefix(c.Param("name"), "marketing_") {
+		c.JSON(400, gin.H{"error": "Use Marketing connections."})
+		return
+	}
 	if c.Param("name") == vendorKey || (!s.DevAuth && c.Param("name") == "stripe_secret_key") {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Use Stripe account verification in Settings."})
 		return

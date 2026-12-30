@@ -120,3 +120,22 @@ func TestReferralIsolation(t *testing.T) {
 		t.Fatal("customer could modify referrals")
 	}
 }
+
+func TestLambdaReleasesIdleSessionsBetweenInvocations(t *testing.T) {
+	ctx := t.Context()
+	pool, err := db.Connect(ctx, os.Getenv("ISOLATION_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	for i := 0; i < 3; i++ {
+		var timeout string
+		if err := pool.QueryRow(ctx, "show idle_session_timeout").Scan(&timeout); err != nil || timeout != "5min" {
+			t.Fatal("missing per-role timeout", timeout, err)
+		}
+		db.ReleaseIdle(pool)
+		if pool.Stat().TotalConns() != 0 {
+			t.Fatal("frozen worker retained a connection")
+		}
+	}
+}

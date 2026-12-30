@@ -123,6 +123,10 @@ def check(browser, staff, width, picture):
             if path == "/api/v1/admin/marketing/leads":
                 return route.fulfill(json={"leads": [dict(name="Local Hub", segment="Community centres",
                     reason="Group meals", km=4, source="https://www.openstreetmap.org/way/4")]})
+            if path == "/api/v1/admin/marketing/connections/drive":
+                assert route.request.method == "PUT"
+                assert route.request.post_data_json["refresh"] == "demo-refresh"
+                return route.fulfill(status=204)
             if path == "/api/v1/admin/marketing/status":
                 return route.fulfill(json=dict(drive=False, agent=False, facebook="", whatsapp="", claude=False, chatgpt=False))
             if path == "/api/v1/admin/marketing":
@@ -223,6 +227,15 @@ def check(browser, staff, width, picture):
                 expect(toggle).to_be_focused()
                 expect(nav).to_be_hidden()
             page.goto("http://localhost:4173/admin/marketing")
+            page.get_by_role("button", name="Manage connections").click()
+            page.get_by_label("Drive folder ID").fill("demo-folder")
+            page.get_by_label("Google client ID").fill("demo-client")
+            page.get_by_label("Google client secret").fill("demo-secret")
+            page.get_by_label("Google refresh token").fill("demo-refresh")
+            page.get_by_role("button", name="Save connection").click()
+            expect(page.get_by_text("Connection saved securely.", exact=True)).to_be_visible()
+            expect(page.get_by_label("Google refresh token")).to_have_value("")
+            page.keyboard.press("Escape")
             page.get_by_role("button", name="New campaign").click()
             page.get_by_label("Campaign brief").fill("Promote lunch")
             page.get_by_label("Post text").fill("Our lunch menu is ready.")

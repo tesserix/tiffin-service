@@ -86,7 +86,7 @@ func run(log *slog.Logger) error {
 			os.Getenv("PGPASSWORD") == "" || len(key) != 32 || len(origin) < 32 || os.Getenv("SEED") == "true" {
 			return fmt.Errorf("invalid production environment or authentication configuration")
 		}
-		dsn = "dbname=mothersden user=mothersden_app sslmode=verify-full sslrootcert=/var/task/rds.pem pool_max_conns=2"
+		dsn = "dbname=mothersden user=mothersden_app sslmode=verify-full sslrootcert=/var/task/rds.pem pool_max_conns=1 connect_timeout=4"
 		key = base64.StdEncoding.EncodeToString([]byte(key))
 	} else {
 		client = ""
@@ -186,7 +186,14 @@ func run(log *slog.Logger) error {
 		Signer: signer, DevAuth: local, CognitoID: client, OriginKey: origin, StripeID: stripeID, Now: time.Now, Log: log,
 		GoogleID: os.Getenv("GOOGLE_CLIENT_ID"),
 	})
-	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: handler,
+	var entry http.Handler = handler
+	if !local {
+		entry = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer db.ReleaseIdle(pool)
+			handler.ServeHTTP(w, r)
+		})
+	}
+	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: entry,
 		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelError),
 
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}

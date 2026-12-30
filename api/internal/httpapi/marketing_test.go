@@ -105,3 +105,29 @@ func TestMarketingTaskEnvelope(t *testing.T) {
 		}
 	}
 }
+
+func TestMarketingSecretsAreWriteOnlyAndScoped(t *testing.T) {
+	a := newApp(t, true)
+	owner := a.login("samyak.rout@gmail.com")
+	other := a.login("reader@example.test")
+	const path = "/api/v1/admin/marketing/connections/"
+	const status = "/api/v1/admin/marketing/status"
+	const marker = "private-refresh-fixture"
+	fields := map[string]string{"folder": "folder-id", "client": "client-id", "secret": "fixture", "refresh": marker}
+	a.must("PUT", path+"drive", other, fields, 403)
+	a.must("PUT", path+"drive", owner, map[string]string{"folder": "bad/path"}, 400)
+	a.must("PUT", path+"other", owner, fields, 400)
+	a.must("PUT", "/api/v1/admin/secrets/marketing_drive", owner, map[string]string{"value": "bad"}, 400)
+	a.must("PUT", path+"drive", owner, fields, 204)
+	a.must("PUT", path+"chatgpt", owner, map[string]string{"callback": "https://untrusted.example/callback"}, 400)
+	a.must("PUT", path+"chatgpt", owner, map[string]string{"callback": "https://chatgpt.com/connector/oauth/fixture"}, 204)
+	a.must("PUT", path+"facebook", owner, map[string]string{"page": "123", "token": marker, "version": "v25.0"}, 204)
+	code, data, raw := a.do("GET", status, owner, nil)
+	if code != 200 || data["drive"] != true || data["chatgpt"] != true || data["facebook"] != "" || strings.Contains(raw, marker) {
+		t.Fatal("missing connection, exposed token or accidental publishing")
+	}
+	if strings.Contains(a.logs.String(), marker) {
+		t.Fatal("sensitive log")
+	}
+	a.must("GET", path+"drive", owner, nil, 404)
+}

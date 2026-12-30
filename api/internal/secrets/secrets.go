@@ -115,3 +115,26 @@ func (s *Store) List(ctx context.Context) ([]Entry, error) {
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[Entry])
 }
+
+// Selected decrypts an explicit set in one statement, under the caller's RLS scope.
+func (s *Store) Selected(ctx context.Context, names []string) (map[string]string, error) {
+	rows, err := s.pool.Query(ctx, "select name,ciphertext from secrets where name=any($1::text[])", names)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	values := make(map[string]string)
+	for rows.Next() {
+		var name string
+		var sealed []byte
+		if err := rows.Scan(&name, &sealed); err != nil {
+			return nil, err
+		}
+		value, err := s.box.open(name, sealed)
+		if err != nil {
+			return nil, err
+		}
+		values[name] = string(value)
+	}
+	return values, rows.Err()
+}
