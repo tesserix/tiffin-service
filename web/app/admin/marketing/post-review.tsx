@@ -13,14 +13,16 @@ const clean = (text: string) => text
   .replace(/[ \t]+/g, " ").replace(/!+/g, ".").trim();
 
 function suggest(text: string, limit: number) {
+  const skip = /^(?:facebook|instagram|order online|follow us|with love|team mother|thank you|please share|as part of|view the menu|our neighbours|all you need to do|mother.s den\s*[–-])/i;
   const lines = clean(text).split(/\n+|(?<=[.?])\s+/).map(s => s.trim())
-    .filter(s => s && !/^(facebook|instagram|order online|follow us|with love|team mother|mother.s den\s*[–-])\b/i.test(s));
+    .filter(s => s && !skip.test(s));
   const facts = lines.filter(s => /\d/.test(s));
-  const hook = lines.find(s => !facts.includes(s) && s.length > 6 && !/^view the menu and order online/i.test(s) && !/^(thank|as part of|please share)/i.test(s));
-  const end = "View the menu and order online\n" + site;
+  const phrases = lines.filter(s => !/\d/.test(s) && s.length > 6);
+  const hook = phrases.find(s => /\b(meals?|lunch|dinner|thalis?|curry|homemade|home-style)\b/i.test(s)) ?? phrases[0];
+  const end = "View the menu and order\n" + site;
   const selected = new Set<string>();
-  for (const line of [...facts, hook, ...lines.filter(s => !/^(thank|please share|as part of|view the menu and order online)/i.test(s))]) {
-    if (!line || selected.has(line) || selected.size >= 4) continue;
+  for (const line of [...facts, hook, ...phrases]) {
+    if (!line || selected.has(line) || selected.size >= 3) continue;
     if (length([...selected, line, end].join("\n") + "\n") <= limit) selected.add(line);
   }
   const body = [hook && selected.has(hook) ? hook : "", ...[...selected].filter(s => s !== hook)].filter(Boolean).join("\n");
@@ -37,7 +39,9 @@ export function PostReview({ status, done }: { status: Status; done: () => void 
   const [id, setId] = useState("");
   const [sent, setSent] = useState(false);
   const [held, setHeld] = useState(false);
-  const missing = source.match(/\d+(?:[.:]\d+)?/g)?.some(value => !copy.includes(value));
+  const numbers = (s: string) => clean(s).match(/\d+(?:[.:]\d+)?/g) ?? [];
+  const included = new Set(numbers(copy));
+  const missing = numbers(source).some(value => !included.has(value));
 
   function reset(value: string) {
     setSource(value); setCopy(""); setNote(""); setError(""); setSent(false); setHeld(false); setId("");
@@ -60,14 +64,16 @@ export function PostReview({ status, done }: { status: Status; done: () => void 
         blocked = response.held;
       }
       if (!result) throw new Error("Add a shorter sentence about the meal or offer to review.");
-      setId(id || crypto.randomUUID()); setCopy(result); setNote(review); setHeld(blocked);
+      setCopy(result); setNote(review); setHeld(blocked);
     } catch (e) { setError((e as Error).message); } finally { setBusy(""); }
   }
   async function submit() {
-    if (busy || !id || held || !copy.trim()) return;
+    if (busy || held || !copy.trim()) return;
     setBusy("send"); setError("");
     try {
-      await api(root, { body: { id, revision: 0, action: "save", brief: copy.trim().split("\n")[0].slice(0, 90), channel, copy: copy.trim(), review: note } });
+      const draftId = id || crypto.randomUUID();
+      setId(draftId);
+      await api(root, { body: { id: draftId, revision: 0, action: "save", brief: copy.trim().split("\n")[0].slice(0, 90), channel, copy: copy.trim(), review: note } });
       reset(""); setSent(true); done();
     } catch (e) { setError((e as Error).message); } finally { setBusy(""); }
   }
@@ -94,9 +100,9 @@ export function PostReview({ status, done }: { status: Status; done: () => void 
       </div>
       {status.agent && length(source) > 800 && <p className="text-sm">Shorten the original to 800 characters for AI rewrite.</p>}
       {busy && <p role="status">{busy === "send" ? "Sending for review…" : "Reviewing your post…"}</p>}
-      {copy !== "" || id ? <div className="space-y-3 rounded-2xl bg-cream p-3 sm:p-5">
+      {note ? <div className="space-y-3 rounded-2xl bg-cream p-3 sm:p-5">
         <p className="text-sm [overflow-wrap:anywhere]" aria-live="polite">{note}</p>
-        <Field label="Suggested post"><textarea className={inputCls} rows={6} value={copy} onChange={e => { setCopy(e.target.value); setNote("Edited by the author. Verify details before sharing."); }} /></Field>
+        <Field label="Suggested post"><textarea aria-label="Suggested post" className={inputCls} rows={6} value={copy} onChange={e => { setCopy(e.target.value); setNote("Edited by the author. Verify details before sharing."); }} /></Field>
         <p className="text-sm">{length(copy)} / 240 characters · {channels[channel]}</p>
         {missing && <p role="alert" className="text-sm text-chili">Some numbers were left out. Check dates, prices and quantities before sending.</p>}
         {held && <p role="alert">Update your original and request a new review.</p>}
