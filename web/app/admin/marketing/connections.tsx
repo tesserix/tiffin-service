@@ -53,7 +53,7 @@ function Setup({ status, reload }: { status: Status; reload: () => void }) {
   }
   return <form autoComplete="off" className="space-y-4" onSubmit={submit}>
     <Field label="Integration">
-      <select className={inputCls} value={provider} disabled={busy} onChange={e => {
+      <select aria-label="Integration" className={inputCls} value={provider} disabled={busy} onChange={e => {
         setMessage(""); setError(""); select(e.target.value as Provider);
       }}>
         {Object.entries(providers).map(([key, p]) => <option key={key} value={key}>{p.title}</option>)}
