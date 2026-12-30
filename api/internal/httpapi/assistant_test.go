@@ -46,6 +46,7 @@ func TestAssistantOnlySubmitsBriefAfterPersonalConsent(t *testing.T) {
 	query := url.Values{"response_type": {"code"}, "client_id": {"claude"}, "redirect_uri": {callback},
 		"state": {"nonce"}, "code_challenge": {challenge}, "code_challenge_method": {"S256"}, "resource": {resource}, "scope": {"marketing:brief"}}
 	send("GET", root+"authorize?"+query.Encode(), "", "", 302)
+	send("GET", root+"authorize?"+query.Encode()+"&scope=publish", "", "", 400)
 	query.Set("scope", "publish")
 	send("GET", root+"authorize?"+query.Encode(), "", "", 400)
 	grant := a.must("POST", admin+"/consent", owner, map[string]string{"client_id": "claude", "redirect_uri": callback, "state": "nonce", "code_challenge": challenge}, 200)
@@ -55,6 +56,7 @@ func TestAssistantOnlySubmitsBriefAfterPersonalConsent(t *testing.T) {
 	}
 	form := url.Values{"client_id": {"claude"}, "grant_type": {"authorization_code"}, "resource": {resource},
 		"redirect_uri": {callback}, "code": {redirect.Query().Get("code")}, "code_verifier": {verifier}}
+	send("POST", root+"token", "", form.Encode()+"&client_id=chatgpt", 400)
 	var response struct {
 		Token string `json:"access_token"`
 	}
@@ -71,6 +73,13 @@ func TestAssistantOnlySubmitsBriefAfterPersonalConsent(t *testing.T) {
 		t.Fatal("unsafe tool")
 	}
 	params := `{"name":"submit_campaign_brief","arguments":{"brief":"Dinner","channel":"facebook"}}`
+	send("POST", root+"mcp", response.Token, `{"jsonrpc":"2.0","method":"ping","id":1}{}`, 400)
+	send("POST", root+"mcp", response.Token, `{"id":1,"id":2,"jsonrpc":"2.0","method":"ping"}`, 400)
+	for _, extra := range []string{`"publish":true`, `"Brief":"Other"`} {
+		if !strings.Contains(call("tools/call", strings.Replace(params, `"brief"`, extra+`,"brief"`, 1)), "error") {
+			t.Fatal("unexpected tool arguments accepted")
+		}
+	}
 	for _, action := range []string{"block_assistants", "allow_assistants"} {
 		a.must("POST", admin+"/security", owner, map[string]string{"action": action}, 204)
 		if action == "block_assistants" && !strings.Contains(call("tools/call", params), "error") {
@@ -99,11 +108,35 @@ func TestAssistantRegistrationOnlyAcceptsKnownPublicClients(t *testing.T) {
 		"https://other.test/":                          400,
 	} {
 		req := httptest.NewRequest("POST", "/api/v1/marketing/register", strings.NewReader(`{"redirect_uris":["`+callback+`"],"token_endpoint_auth_method":"none"}`))
+		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Portal", "admin-mothersden.fe3dr.com")
 		out := httptest.NewRecorder()
 		a.h.ServeHTTP(out, req)
 		if out.Code != want || (want == 201 && !strings.Contains(out.Body.String(), `"client_id":"claude"`)) {
 			t.Fatalf("unexpected registration response %d", out.Code)
+		}
+	}
+}
+
+func TestConnectorRequestBoundaries(t *testing.T) {
+	a := newApp(t, true)
+	for _, tc := range []struct {
+		media, body string
+		want        int
+	}{
+		{"text/plain", "{}", 415},
+		{"application/json", "{}" + strings.Repeat(" ", 16383), 413},
+		{"application/json", "{}{}", 400},
+		{"application/json", `{"client_name":"one","client_name":"two"}`, 400},
+	} {
+		r := httptest.NewRequest("POST", "/api/v1/marketing/register", strings.NewReader(tc.body))
+		r.ContentLength = -1
+		r.Header.Set("Content-Type", tc.media)
+		r.Header.Set("X-Portal", "admin-mothersden.fe3dr.com")
+		w := httptest.NewRecorder()
+		a.h.ServeHTTP(w, r)
+		if w.Code != tc.want || w.Header().Get("Cache-Control") != "private, no-store" {
+			t.Errorf("%s got %d want %d or missing cache protection", tc.media, w.Code, tc.want)
 		}
 	}
 }

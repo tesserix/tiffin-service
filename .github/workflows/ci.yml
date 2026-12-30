@@ -231,6 +231,8 @@ jobs:
           abort "Unexpected public API paths" unless cached.map { |r| r["PathPattern"] }.sort == %w[/api/v1/config /api/v1/menu /api/v1/rewards]
           api = routes.find { |r| r["PathPattern"] == "/api/*" }
           abort "Private API caching enabled" unless api.fetch("CachePolicyId") == "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
+      - name: Check connector request routing
+        run: ruby -ryaml -e 'puts YAML.load_file("deploy/service.yml").dig("Resources","Router","Properties","FunctionCode")' | node scripts/check_router.cjs
       - run: python3 scripts/check_relay.py
       - run: python3 scripts/check_delivery.py
 
