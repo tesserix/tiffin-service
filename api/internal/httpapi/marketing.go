@@ -183,6 +183,8 @@ func (s *Server) marketingStatus(c *gin.Context) {
 	}
 	for _, entry := range entries {
 		switch entry.Name {
+		case reviewGroupKey:
+			status["review_group"] = true
 		case "marketing_drive_app", "marketing_facebook_app", "marketing_whatsapp_app":
 			status[entry.Name[len("marketing_"):]] = true
 		}

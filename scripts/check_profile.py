@@ -26,6 +26,8 @@ def check(browser, staff, width, picture):
         submitted = []
         expenses = []
         campaigns = []
+        review_group = []
+        invite = "https://chat.whatsapp.com/ABCDEFGHIJKLMNOPQRSTUV"
         security = dict(daily=3, blocked=2, today=25, month=75, sessions=[], recent=[], paused=False,
                         assistants_off=False, publishing_off=False, review_only=False, worker=False, publishing=False)
         grants = {"chatgpt": (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()}
@@ -146,8 +148,14 @@ def check(browser, staff, width, picture):
                 assert route.request.post_data_json == dict(code="demo", state="fixture")
                 connected.append(True)
                 return route.fulfill(status=204)
+            if path == "/api/v1/admin/marketing/review-group":
+                if route.request.method == "PUT":
+                    assert route.request.post_data_json == {"invite": invite}
+                    review_group.append(invite)
+                    return route.fulfill(status=204)
+                return route.fulfill(json=dict(invite=review_group[0]))
             if path == "/api/v1/admin/marketing/status":
-                return route.fulfill(json=dict(drive_app=True, drive=bool(connected), agent=False, facebook="", whatsapp="", claude=True, chatgpt=True))
+                return route.fulfill(json=dict(review_group=bool(review_group), drive_app=True, drive=bool(connected), agent=False, facebook="", whatsapp="", claude=True, chatgpt=True))
             if path == "/api/v1/admin/marketing/security":
                 if route.request.method == "POST":
                     assert route.request.post_data_json == {"action": "pause"}
@@ -312,6 +320,11 @@ def check(browser, staff, width, picture):
             expect(page.get_by_text("Connection saved securely.", exact=True)).to_be_visible()
             expect(page.get_by_label("Google refresh token")).to_have_value("")
             page.keyboard.press("Escape")
+            page.get_by_role("button", name="Set up review group").click()
+            page.get_by_label("Private WhatsApp invite").fill(invite)
+            page.get_by_label("Only reviewers can access this group").check()
+            page.get_by_role("button", name="Save review group").click()
+            expect(page.get_by_role("button", name="Change review group")).to_be_visible()
             page.get_by_role("button", name="New campaign").click()
             page.get_by_label("Campaign brief").fill("Promote lunch")
             page.get_by_label("Post text").fill("Our lunch menu is ready.")
@@ -319,6 +332,13 @@ def check(browser, staff, width, picture):
             expect(page.get_by_text("Our lunch menu is ready.", exact=True)).to_be_visible()
             expect(page.get_by_role("button", name="Queue for publishing")).to_have_count(0)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.get_by_role("button", name="Review in WhatsApp").click()
+            preview = page.get_by_label("Review message").input_value()
+            assert "Draft" in preview and "Our lunch menu is ready." in preview
+            assert "Promote lunch" not in preview and invite not in preview
+            expect(page.get_by_role("link", name="Open review group")).to_have_attribute("href", invite)
+            page.keyboard.press("Escape")
+            assert len(campaigns) == 2 and not campaigns[-1]["ready"]
             page.get_by_role("button", name="Find local leads").click()
             expect(page.get_by_text("Local Hub", exact=True)).to_be_visible()
             page.get_by_role("button", name="Create brief").click()
