@@ -53,3 +53,17 @@ func TestOnlyBrandDestination(t *testing.T) {
 		t.Fatal("brand link rejected")
 	}
 }
+
+func TestReviewerMustReturnSubmittedCaption(t *testing.T) {
+	c := Config{Worker: "https://worker.internal", WorkerToken: "fixture"}
+	c.client = &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), `"caption":"Original"`) {
+			t.Fatal("missing submitted caption")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"copy":"Rewrite","review":"Fine"}`))}, nil
+	})}
+	if _, err := c.Draft(t.Context(), Input{Channel: "whatsapp", Brief: "Family meal", Copy: "Original"}, nil); err == nil {
+		t.Fatal("silent rewrite accepted")
+	}
+}
