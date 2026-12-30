@@ -135,7 +135,9 @@ def check(browser, staff, width, picture):
                 assert route.request.post_data_json["target"] == "demo-folder"
                 return route.fulfill(json=dict(url="https://accounts.google.com/o/oauth2/v2/auth?state=fixture"))
             if route.request.url.startswith("https://accounts.google.com/o/oauth2/v2/auth?state=fixture"):
-                return route.fulfill(status=302, headers={"Location": "http://localhost:4173/admin/marketing?code=demo&state=fixture"})
+                # A fresh navigation lets the export fixture apply the production .html rewrite.
+                return route.fulfill(content_type="text/html", body=(
+                    '<script>location.replace("http://localhost:4173/admin/marketing?code=demo&state=fixture")</script>'))
             if path == "/api/v1/admin/marketing/connections/drive/finish":
                 assert route.request.post_data_json == dict(code="demo", state="fixture")
                 connected.append(True)

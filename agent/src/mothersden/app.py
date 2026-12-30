@@ -121,8 +121,26 @@ These examples illustrate style only and provide no current facts.
 
 
 class GatewaySecrets:
+    def __init__(self, value: str) -> None:
+        self._value = value
+
+    @classmethod
+    def load(cls) -> "GatewaySecrets | None":
+        path = os.getenv("MOTHERSDEN_SOLO_TOKEN_FILE")
+        if path is None:
+            value = os.getenv("MOTHERSDEN_SOLO_KEY", "")
+        else:
+            try:
+                with Path(path).open("rb") as stream:
+                    value = stream.read(16386).decode("ascii").removesuffix("\n")
+            except (OSError, UnicodeError, ValueError):
+                return None
+        if not value or len(value) > 16384 or not value.isascii() or not value.isprintable() or " " in value:
+            return None
+        return cls(value)
+
     def secret(self, name: str) -> str | None:
-        return os.environ.get(name) if name == "MOTHERSDEN_SOLO_KEY" else None
+        return self._value if name == "MOTHERSDEN_SOLO_KEY" else None
 
 
 def authorize(authorization: Annotated[str, Header()] = "") -> None:
@@ -144,14 +162,15 @@ async def draft(brief: Brief) -> Draft:
     base = os.getenv("MOTHERSDEN_SOLO_URL", "").rstrip("/").removesuffix("/v1")
     url = urlsplit(base)
     model = os.getenv("MOTHERSDEN_SOLO_MODEL")
+    identity = await asyncio.to_thread(GatewaySecrets.load)
     if (url.scheme != "https" or url.hostname != os.getenv("MOTHERSDEN_SOLO_HOST")
             or not url.hostname or url.username or url.query or url.fragment or not model
-            or not os.getenv("MOTHERSDEN_SOLO_KEY")):
+            or identity is None):
         raise HTTPException(503)
     provider = OpenAICompatibleProvider(
         model, base_url=base, name="solo-agentgateway",
         capabilities=ModelCapabilities(structured_output=True, context_window_tokens=32768),
-        api_key_variable="MOTHERSDEN_SOLO_KEY", secrets=GatewaySecrets(), timeout=12,
+        api_key_variable="MOTHERSDEN_SOLO_KEY", secrets=identity, timeout=12,
     )
     async def invoke(spec, payload: str):
         runner = AgentRunner(provider=provider, guardrails={
