@@ -129,6 +129,7 @@ func run(log *slog.Logger) error {
 	}
 
 	st := settings.NewStore(pool)
+	marketingConfig := marketing.RuntimeConfig()
 	var geo customers.Geocoder = customers.DevGeocoder{}
 	if !local {
 		cfg, err := config.LoadDefaultConfig(ctx)
@@ -136,6 +137,7 @@ func run(log *slog.Logger) error {
 			return fmt.Errorf("load location configuration: %w", err)
 		}
 		geo = customers.NewLocation(cfg)
+		marketingConfig.Identity = cfg.Credentials
 	}
 	cust := customers.NewService(pool, st, geo)
 	if local {
@@ -178,7 +180,7 @@ func run(log *slog.Logger) error {
 		orderService.Router = geo
 	}
 	handler := httpapi.New(httpapi.Deps{
-		Marketing: &marketing.Service{Pool: pool, Config: marketing.RuntimeConfig()},
+		Marketing: &marketing.Service{Pool: pool, Config: marketingConfig},
 		Publisher: publisher, Archive: archive, SocketURL: os.Getenv("SOCKET_URL"), SocketKey: os.Getenv("SOCKET_KEY"),
 		Menu: menuSvc, Customers: cust, Orders: orderService, Kitchen: kit, Availability: availability.NewService(pool, time.Now), Loyalty: loy,
 		Delivery: delivery.NewService(pool, st, kit, time.Now), Chat: chats,

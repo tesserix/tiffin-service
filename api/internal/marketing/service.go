@@ -30,6 +30,7 @@ type Service struct {
 }
 
 type Input struct {
+	Model     string     `json:"model"`
 	ID        string     `json:"id"`
 	Action    string     `json:"action"`
 	Revision  int        `json:"revision"`

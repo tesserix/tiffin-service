@@ -1,0 +1,97 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Private Mother’s Den text worker and immutable image delivery
+Parameters:
+  ImageDigest:
+    Type: String
+    AllowedPattern: '^$|^sha256:[a-f0-9]{64}$'
+    Default: ''
+  ApiRole:
+    Type: String
+    AllowedPattern: '^mothersden-service-Runtime-[A-Za-z0-9]+$'
+Conditions:
+  Ready: !Not [!Equals [!Ref ImageDigest, '']]
+Resources:
+  Images:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: mothersden-marketing-agent
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: {ScanOnPush: true}
+      RepositoryPolicyText:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer]
+            Condition:
+              ArnLike:
+                aws:SourceArn: !Sub 'arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:mothersden-marketing-agent'
+  Publisher:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: mothersden-agent-image-publisher
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub 'arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: repo:tesserix@263674381/tiffin-service@1503947055:ref:refs/heads/main
+      Policies:
+        - PolicyName: PushAgent
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+              - Effect: Allow
+                Action: [ecr:BatchCheckLayerAvailability, ecr:CompleteLayerUpload, ecr:InitiateLayerUpload, ecr:PutImage, ecr:UploadLayerPart, ecr:DescribeImages]
+                Resource: !GetAtt Images.Arn
+  Execution:
+    Type: AWS::IAM::Role
+    Condition: Ready
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+  Worker:
+    Type: AWS::Lambda::Function
+    Condition: Ready
+    Properties:
+      FunctionName: mothersden-marketing-agent
+      PackageType: Image
+      Code:
+        ImageUri: !Sub '${Images.RepositoryUri}@${ImageDigest}'
+      ImageConfig:
+        EntryPoint: [/opt/adk-venv/bin/python, -m, awslambdaric]
+        Command: [mothersden.runtime.handler]
+        WorkingDirectory: /app
+      Role: !GetAtt Execution.Arn
+      MemorySize: 1024
+      Timeout: 14
+      ReservedConcurrentExecutions: 2
+  Invocation:
+    Type: AWS::IAM::Policy
+    Condition: Ready
+    Properties:
+      Roles: [!Ref ApiRole]
+      PolicyName: InvokeMarketingAgent
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource: !GetAtt Worker.Arn
+            Condition:
+              ArnEquals:
+                lambda:SourceFunctionArn: !Sub 'arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:mothersden-api'

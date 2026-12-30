@@ -66,7 +66,11 @@ func (s *Server) marketingDraft(c *gin.Context) {
 		return
 	}
 	cost := svc.DraftCost()
-	if cost == 0 {
+	if !svc.AcceptsModel(in.Model) {
+		s.fail(c, marketing.ErrInput)
+		return
+	}
+	if cost <= 0 {
 		s.fail(c, marketing.ErrOffline)
 		return
 	}
@@ -186,6 +190,8 @@ func (s *Server) marketingStatus(c *gin.Context) {
 	status := svc.Status()
 	status["drive_export"] = svc.DriveExport
 	status["agent"] = svc.DraftCost() > 0
+	status["models"] = svc.Routes()
+	status["draft_cents"] = svc.DraftCost()
 	entries, err := s.Secrets.List(ctx)
 	if err != nil {
 		s.fail(c, err)
