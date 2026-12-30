@@ -6,6 +6,7 @@ import { useLoad } from "@/lib/useLoad";
 import { useDecision } from "@/components/Decision";
 import { Button, Card, Chip, ErrorNote, Field, inputCls, Loading, Modal } from "@/components/ui";
 import { ManageConnections } from "./connections";
+import { ConsentResult } from "./authorize";
 import { Leads } from "./leads";
 import { channels, Composer, Photo, root, type Campaign, type Status } from "./workspace";
 
@@ -60,13 +61,13 @@ function Connections({ board, status, reload }: { board: Board; status: Status; 
     <ManageConnections status={status} reload={reload} />
     <details className="border-t border-line pt-3">
       <summary className="cursor-pointer font-semibold">My assistants</summary>
-      <p className="my-3 text-muted">While signed in here, add this MCP server in your assistant and approve access here. Each connection can submit briefs for eight hours.</p>
+      <p className="my-3 text-muted">In Claude, add a custom connector. In ChatGPT, create an app in developer mode. Use this MCP URL with OAuth, then return here to allow briefs for eight hours. Your personal plan does not fund background drafts.</p>
       <code className="block break-all rounded-lg bg-cream p-2 text-xs">https://admin-mothersden.fe3dr.com/api/v1/marketing/mcp</code>
       {(Object.keys(clients) as (keyof typeof clients)[]).map(id => <div key={id} className="mt-3">
         <strong>{clients[id]}</strong>
         {board.connections[id] ? <><p>Until {date(board.connections[id])}</p>
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => disconnect(id)}>Disconnect {clients[id]}</Button></> :
-          <p className="text-muted">{status[id] ? "Client ID · " + id : "Setup needed"}</p>}
+          <p className="text-muted">{status[id] ? "Ready to authorize · client ID " + id : "Setup needed"}</p>}
       </div>)}
       {!request && <ErrorNote message={error} />}
     </details>
@@ -164,6 +165,7 @@ export default function Marketing() {
         <Button onClick={() => { setSeed(""); setEditor("new"); }}><Plus size={17} />New campaign</Button></div>
     </div>
     <ErrorNote message={error} />
+    <ConsentResult reload={reload} />
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="min-w-0 space-y-4">
         <Leads start={brief => { setSeed(brief); setEditor("new"); }} />

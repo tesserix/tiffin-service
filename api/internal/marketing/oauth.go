@@ -16,7 +16,8 @@ const driveScope = "https://www.googleapis.com/auth/drive.readonly"
 
 type pendingConsent struct {
 	Actor, State, Verifier, Target, Group, Registration string
-	Expires                                            int64
+
+	Expires int64
 }
 
 func supportsConsent(provider string) bool {
