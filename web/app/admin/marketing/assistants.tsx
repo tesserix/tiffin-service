@@ -17,8 +17,8 @@ const providers = {
     renew: "Open Mothers Den Marketing in ChatGPT and reconnect the account when prompted. If the plugin is missing, add it using the steps below.",
   },
   claude: {
-    url: "https://claude.ai/settings/connectors",
-    create: "In Settings → Connectors, add a custom connector. Name it Mothers Den Marketing, paste the server URL and select Connect.",
+    url: "https://claude.ai/plugins/yours?filter=connectors-only",
+    create: "In Claude’s Connectors tab, select Add → Add custom connector. Name it Mothers Den Marketing, paste the server URL and select Connect.",
     renew: "Open Mothers Den Marketing in Claude’s Connectors settings and reconnect. If the connector is missing, add it using the steps below.",
   },
 };
@@ -46,7 +46,7 @@ function Guide({ id, owner, renew, close }: { id: Client; owner: string; renew: 
       </div>
       {copy === "manual" && <p role="status">Select the URL above and copy it manually.</p>}
       <ol className="list-decimal space-y-2 pl-5">
-        <li>{provider.create}</li>
+        <li>{renew ? <details><summary className="cursor-pointer font-semibold">Need to add it again?</summary>{provider.create}</details> : provider.create}</li>
         <li>When Mother’s Den opens, check your owner account and select <strong>Allow briefs</strong>. Access lasts eight hours.</li>
         <li>Return here to check the connection. Try asking {name} to submit a WhatsApp dinner brief for owner review.</li>
       </ol>
