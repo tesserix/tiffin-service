@@ -105,6 +105,13 @@ func TestDeliveryRequiresFreshTeamAndNeverRetriesAmbiguousResult(t *testing.T) {
 	if _, err := s.Pool.Exec(ctx, "insert into admin_emails values($1)", who.Email); err != nil {
 		t.Fatal(err)
 	}
+	peer := Actor{Email: "peer@example.test"}
+	if err := pool.QueryRow(ctx, "insert into users(email) values($1) returning id", peer.Email).Scan(&peer.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "insert into admin_emails values($1)", peer.Email); err != nil {
+		t.Fatal(err)
+	}
 	in := Input{ID: who.ID, Channel: "facebook", Brief: "Dinner", Copy: "Dinner menu"}
 	act := func(action string, expected error) {
 		t.Helper()
@@ -116,6 +123,9 @@ func TestDeliveryRequiresFreshTeamAndNeverRetriesAmbiguousResult(t *testing.T) {
 	act("save", nil)
 	in.Revision++
 	act("approve", nil)
+	if err := s.Act(ctx, peer, in, "owner"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.Pool.Exec(ctx, "insert into role_changes values(default,$1,$1,true,false,false)", who.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -123,6 +133,9 @@ func TestDeliveryRequiresFreshTeamAndNeverRetriesAmbiguousResult(t *testing.T) {
 	act("save", nil)
 	in.Revision++
 	act("approve", nil)
+	if err := s.Act(ctx, peer, in, "owner"); err != nil {
+		t.Fatal(err)
+	}
 	calls := 0
 	s.client = &http.Client{Transport: transport(func(*http.Request) (*http.Response, error) {
 		calls++

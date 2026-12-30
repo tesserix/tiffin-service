@@ -1,0 +1,112 @@
+"use client";
+import { useState } from "react";
+import { ArrowUp, Check, MessageSquareText } from "lucide-react";
+import { Button, Card, ErrorNote, Field, inputCls } from "@/components/ui";
+import { api } from "@/lib/api";
+import { channels, root, type Status } from "./workspace";
+
+const site = "https://mothersden.fe3dr.com/";
+const length = (text: string) => Array.from(text).length;
+const clean = (text: string) => text
+  .replace(/(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[\u200d\ufe0f])/gu, "")
+  .replace(/https?:\/\/\S+|#\S+/gi, "")
+  .replace(/[ \t]+/g, " ").replace(/!+/g, ".").trim();
+
+function suggest(text: string, limit: number) {
+  const lines = clean(text).split(/\n+|(?<=[.?])\s+/).map(s => s.trim())
+    .filter(s => s && !/^(facebook|instagram|order online|follow us|with love|team mother|mother.s den\s*[–-])\b/i.test(s));
+  const facts = lines.filter(s => /\d/.test(s));
+  const hook = lines.find(s => !facts.includes(s) && s.length > 6 && !/^view the menu and order online/i.test(s) && !/^(thank|as part of|please share)/i.test(s));
+  const end = "View the menu and order online\n" + site;
+  const selected = new Set<string>();
+  for (const line of [...facts, hook, ...lines.filter(s => !/^(thank|please share|as part of|view the menu and order online)/i.test(s))]) {
+    if (!line || selected.has(line) || selected.size >= 4) continue;
+    if (length([...selected, line, end].join("\n") + "\n") <= limit) selected.add(line);
+  }
+  const body = [hook && selected.has(hook) ? hook : "", ...[...selected].filter(s => s !== hook)].filter(Boolean).join("\n");
+  return body ? body + "\n\n" + end : "";
+}
+
+export function PostReview({ status, done }: { status: Status; done: () => void }) {
+  const [source, setSource] = useState("");
+  const [copy, setCopy] = useState("");
+  const [channel, setChannel] = useState<keyof typeof channels>("whatsapp");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [id, setId] = useState("");
+  const [sent, setSent] = useState(false);
+  const [held, setHeld] = useState(false);
+  const missing = source.match(/\d+(?:[.:]\d+)?/g)?.some(value => !copy.includes(value));
+
+  function reset(value: string) {
+    setSource(value); setCopy(""); setNote(""); setError(""); setSent(false); setHeld(false); setId("");
+  }
+  async function revise(limit: number, ai: boolean) {
+    if (busy || !source.trim()) return;
+    setBusy("review"); setError("");
+    const original = limit < 240 ? copy : source;
+    try {
+      let result = suggest(original, limit);
+      let review = "Quick edit · Check the meaning, dates and offer against your original.";
+      let blocked = false;
+      if (ai) {
+        const instruction = "Rewrite the following post in warm Australian English. Keep supplied facts, dates and prices. No icons or hashtags. One order link. Maximum " + limit + " characters.\n";
+        const response = await api<{ copy: string; review: string; held: boolean }>(root + "/draft", {
+          body: { channel, brief: instruction + original },
+        });
+        result = response.copy;
+        review = response.review;
+        blocked = response.held;
+      }
+      if (!result) throw new Error("Add a shorter sentence about the meal or offer to review.");
+      setId(id || crypto.randomUUID()); setCopy(result); setNote(review); setHeld(blocked);
+    } catch (e) { setError((e as Error).message); } finally { setBusy(""); }
+  }
+  async function submit() {
+    if (busy || !id || held || !copy.trim()) return;
+    setBusy("send"); setError("");
+    try {
+      await api(root, { body: { id, revision: 0, action: "save", brief: copy.trim().split("\n")[0].slice(0, 90), channel, copy: copy.trim(), review: note } });
+      reset(""); setSent(true); done();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(""); }
+  }
+  return <Card className="min-w-0 space-y-4 sm:p-6">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="flex items-center gap-2 text-lg font-bold"><MessageSquareText size={20} className="text-brand" />Post review</h2>
+      <div className="flex gap-1 rounded-xl bg-cream p-1">
+        {(Object.keys(channels) as (keyof typeof channels)[]).map(c =>
+          <Button key={c} size="sm" disabled={!!busy} variant={channel === c ? "soft" : "ghost"} aria-pressed={channel === c}
+            onClick={() => { if (channel !== c) { setChannel(c); reset(source); } }}>{channels[c]}</Button>)}
+      </div>
+    </div>
+    {sent && <p role="status" className="flex gap-2 text-sm"><Check size={18} />Sent to all owners. You and one other owner must approve.</p>}
+    <fieldset disabled={!!busy} className="min-w-0 space-y-3">
+      <Field label="Post to review" hint="Only the edited post and review notes go to the team. Leave out customer details.">
+        <textarea aria-label="Post to review" rows={copy ? 3 : 5} className={inputCls} maxLength={3000} value={source}
+          placeholder="Paste your announcement here. Keep the details that matter, like order dates and prices."
+          onChange={e => reset(e.target.value)} />
+      </Field>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button disabled={!source.trim() || !!busy} onClick={() => revise(240, false)}><ArrowUp size={16} />Review my post</Button>
+        {status.agent && <Button variant="soft" disabled={!source.trim() || length(source) > 800 || !!busy} onClick={() => revise(240, true)}>AI rewrite</Button>}
+        <span className="text-xs text-muted">{length(source)} characters · Quick edit is free</span>
+      </div>
+      {status.agent && length(source) > 800 && <p className="text-sm">Shorten the original to 800 characters for AI rewrite.</p>}
+      {busy && <p role="status">{busy === "send" ? "Sending for review…" : "Reviewing your post…"}</p>}
+      {copy !== "" || id ? <div className="space-y-3 rounded-2xl bg-cream p-3 sm:p-5">
+        <p className="text-sm [overflow-wrap:anywhere]" aria-live="polite">{note}</p>
+        <Field label="Suggested post"><textarea className={inputCls} rows={6} value={copy} onChange={e => { setCopy(e.target.value); setNote("Edited by the author. Verify details before sharing."); }} /></Field>
+        <p className="text-sm">{length(copy)} / 240 characters · {channels[channel]}</p>
+        {missing && <p role="alert" className="text-sm text-chili">Some numbers were left out. Check dates, prices and quantities before sending.</p>}
+        {held && <p role="alert">Update your original and request a new review.</p>}
+        <div className="flex flex-wrap gap-2">
+          <Button variant="soft" disabled={held || !copy.trim()} onClick={() => revise(160, false)}>Make shorter</Button>
+          <Button variant="ghost" onClick={() => reset("")}>Start over</Button>
+          <Button disabled={!!busy || held || !copy.trim() || length(copy) > 240} onClick={submit}>Send to owners</Button>
+        </div>
+      </div> : null}
+      <ErrorNote message={error} />
+    </fieldset>
+  </Card>;
+}

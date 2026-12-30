@@ -15,6 +15,8 @@ INSERT INTO orders(id,user_id,payment_method,owed_applied_cents)
 INSERT INTO order_days(order_id,day,deliver_at,items_cents,delivery_fee_cents,total_cents,address_text,distance_km,status)
  SELECT id,current_date+n,now(),100,0,100,'fixture',1,
  CASE WHEN n=0 THEN 'placed' ELSE 'ready' END FROM orders CROSS JOIN (VALUES (0),(1),(20)) days(n);
+INSERT INTO users(id,email) VALUES ('00000000-0000-0000-0000-000000000004','reviewer@example.test');
+INSERT INTO admin_emails VALUES ('reviewer@example.test');
 SET LOCAL ROLE mothersden_app;
 DO $$ BEGIN
  IF EXISTS (SELECT FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r'
@@ -88,6 +90,15 @@ DO $$ BEGIN
  IF marketing_ready(md_actor()) THEN RAISE EXCEPTION 'unapproved post'; END IF;
 END $$;
 INSERT INTO marketing_events(post,revision,actor,action,comment) VALUES(md_actor(),1,md_actor(),'approve','');
+DO $$ BEGIN
+ IF marketing_ready(md_actor()) THEN RAISE EXCEPTION 'author alone cannot approve'; END IF;
+END $$;
+SET LOCAL md.actor='00000000-0000-0000-0000-000000000004';
+SET LOCAL md.email='reviewer@example.test';
+INSERT INTO marketing_events(post,revision,actor,action,comment)
+ VALUES('00000000-0000-0000-0000-000000000003',1,md_actor(),'approve','');
+SET LOCAL md.actor='00000000-0000-0000-0000-000000000003';
+SET LOCAL md.email='owner@example.test';
 DO $$ BEGIN
  IF NOT marketing_ready(md_actor()) OR EXISTS(SELECT FROM marketing_claim('123',''))
  THEN RAISE EXCEPTION 'approval or worker boundary'; END IF;

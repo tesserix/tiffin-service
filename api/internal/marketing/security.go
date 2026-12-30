@@ -107,7 +107,7 @@ func (s *Service) Reserve(ctx context.Context, who Actor, source, token, channel
 		 when count(*) filter(where result='accepted' and created>=`+dailyStart+`)>=100 then 'workspace_limit'
 		 when $2>0 and count(*) filter(where lease>now())>=2 then 'busy'
 		 when $2+coalesce(sum(cents) filter(where created>=`+dailyStart+`),0)>500
-		  or $2+coalesce(sum(cents) filter(where created>=`+monthStart+`),0)>5000 then 'budget'
+		  or $2+coalesce(sum(cents) filter(where created>=`+monthStart+`),0)>1000 then 'budget'
 		 else 'accepted' end
 		 from marketing_controls c left join marketing_audit on created>=least(`+monthStart+`,now()-interval '15 minutes')
 		 group by c.singleton`, source != "owner", cost, Unsafe(brief)).Scan(&result); err != nil {
