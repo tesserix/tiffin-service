@@ -80,10 +80,17 @@ func New(d Deps) *gin.Engine {
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) })
 	if s.Archive != nil {
 		r.POST("/internal/archive", func(c *gin.Context) {
-			var event struct{ Job string }
+			var event struct {
+				Job  string
+				Item marketing.Job
+			}
 			// Lambda Web Adapter serializes a direct pass-through event context as null.
 			if c.GetHeader("X-Amzn-Request-Context") != "null" || c.ShouldBindJSON(&event) != nil {
 				c.AbortWithStatus(403)
+				return
+			}
+			if s.Marketing != nil && (event.Job == "marketing-due" || event.Job == "marketing-send") {
+				s.marketingTask(c, event.Job, event.Item)
 				return
 			}
 			if event.Job == "dispatch" && s.Publisher != nil {
@@ -99,11 +106,6 @@ func New(d Deps) *gin.Engine {
 					s.Log.Error("notification dispatch failed")
 					c.Status(500)
 					return
-				}
-				if s.Marketing != nil && ctx.Err() == nil {
-					if err := s.Marketing.Dispatch(ctx); err != nil {
-						s.Log.Error("marketing dispatch needs review")
-					}
 				}
 				if acceptErr != nil {
 					c.Status(500)

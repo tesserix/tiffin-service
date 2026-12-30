@@ -1,6 +1,10 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: Mother’s Den production API and static storefront
 Parameters:
+  MarketingSchedule:
+    Type: String
+    Default: DISABLED
+    AllowedValues: [ENABLED, DISABLED]
   GoogleClientId:
     Type: String
     NoEcho: true
@@ -176,6 +180,148 @@ Resources:
       ScalingConfig: {MaximumConcurrency: 3}
       EventSourceArn: !GetAtt DeliveryQueue.Arn
       FunctionName: !Ref DeliveryWorker
+  MarketingExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: states.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnEquals:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:mothersden-marketing'
+      Policies:
+        - PolicyName: invoke-api
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt Api.Arn
+  MarketingWorkflow:
+    Type: AWS::StepFunctions::StateMachine
+    Properties:
+      StateMachineName: mothersden-marketing
+      StateMachineType: STANDARD
+      RoleArn: !GetAtt MarketingExecutionRole.Arn
+      Definition:
+        StartAt: FindDue
+        TimeoutSeconds: 240
+        States:
+          FindDue:
+            Type: Task
+            Resource: !Sub 'arn:${AWS::Partition}:states:::lambda:invoke'
+            Parameters:
+              FunctionName: !GetAtt Api.Arn
+              Payload: {job: marketing-due}
+            TimeoutSeconds: 30
+            Retry:
+              - ErrorEquals: [Lambda.ServiceException, Lambda.AWSLambdaException, Lambda.SdkClientException, Lambda.TooManyRequestsException]
+                IntervalSeconds: 2
+                BackoffRate: 2
+                MaxAttempts: 3
+                JitterStrategy: FULL
+            Next: CheckQueue
+          CheckQueue:
+            Type: Choice
+            Choices:
+              - And:
+                  - {Variable: '$.Payload.ok', IsPresent: true}
+                  - {Variable: '$.Payload.ok', BooleanEquals: true}
+                Next: PublishBatch
+            Default: QueueFailed
+          QueueFailed:
+            Type: Fail
+            Error: MarketingQueueUnavailable
+          PublishBatch:
+            Type: Map
+            ItemsPath: '$.Payload.jobs'
+            MaxConcurrency: 2
+            ItemProcessor:
+              ProcessorConfig: {Mode: INLINE}
+              StartAt: PublishRevision
+              States:
+                PublishRevision:
+                  Type: Task
+                  Resource: !Sub 'arn:${AWS::Partition}:states:::lambda:invoke'
+                  Parameters:
+                    FunctionName: !GetAtt Api.Arn
+                    Payload:
+                      job: marketing-send
+                      Item.$: '$'
+                  TimeoutSeconds: 30
+                  Retry:
+                    - ErrorEquals: [Lambda.ServiceException, Lambda.AWSLambdaException, Lambda.SdkClientException, Lambda.TooManyRequestsException]
+                      IntervalSeconds: 2
+                      BackoffRate: 2
+                      MaxAttempts: 3
+                      JitterStrategy: FULL
+                  Next: CheckDelivery
+                CheckDelivery:
+                  Type: Choice
+                  Choices:
+                    - And:
+                        - {Variable: '$.Payload.ok', IsPresent: true}
+                        - {Variable: '$.Payload.ok', BooleanEquals: true}
+                      Next: Done
+                  Default: Review
+                Done:
+                  Type: Succeed
+                Review:
+                  Type: Fail
+                  Error: CheckCampaignDelivery
+            End: true
+  MarketingTickRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: events.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnEquals:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/mothersden-marketing'
+      Policies:
+        - PolicyName: start-marketing
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: states:StartExecution
+                Resource: !Ref MarketingWorkflow
+  MarketingTick:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: mothersden-marketing
+      ScheduleExpression: rate(1 minute)
+      State: !Ref MarketingSchedule
+      Targets:
+        - Id: marketing
+          Arn: !Ref MarketingWorkflow
+          RoleArn: !GetAtt MarketingTickRole.Arn
+          Input: '{}'
+          RetryPolicy: {MaximumEventAgeInSeconds: 60, MaximumRetryAttempts: 2}
+  MarketingFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Check marketing workflow execution and reconcile uncertain receipts before reposting
+      Namespace: AWS/States
+      MetricName: ExecutionsFailed
+      Dimensions: [{Name: StateMachineArn, Value: !Ref MarketingWorkflow}]
+      Statistic: Sum
+      ComparisonOperator: GreaterThanThreshold
+      Threshold: 0
+      Period: 300
+      EvaluationPeriods: 1
+      TreatMissingData: notBreaching
   RetryTick:
     Type: AWS::Events::Rule
     Properties:
@@ -503,6 +649,7 @@ Resources:
         Variables:
           LOG_KEY: !Sub '{{resolve:secretsmanager:${LogEncryption}:SecretString}}'
           RUST_LOG: "off"
+          MARKETING_SCHEDULE: !Ref MarketingSchedule
           APP_ENV: production
           AUTH_MODE: cognito
           COGNITO_CLIENT_ID: !Ref Login

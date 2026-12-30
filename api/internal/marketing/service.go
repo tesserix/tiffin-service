@@ -109,7 +109,7 @@ func (s *Service) Act(ctx context.Context, who Actor, in Input, source string) e
 		}
 	}
 	var send delivery
-	err := s.owner(ctx, who, func(tx pgx.Tx) error {
+	return s.owner(ctx, who, func(tx pgx.Tx) error {
 		var rev int
 		var ready bool
 		var state, dest string
@@ -163,10 +163,11 @@ func (s *Service) Act(ctx context.Context, who Actor, in Input, source string) e
 					if dest == "" {
 						return ErrConflict
 					}
-					next, send.ID = "sending", in.ID
+					next = "review"
 				}
 			}
-			_, err = tx.Exec(ctx, "update marketing_posts set state=$2,updated=clock_timestamp() where id=$1", in.ID, next)
+			_, err = tx.Exec(ctx, `update marketing_posts set state=$2,updated=clock_timestamp(),
+				scheduled=case when $3 then clock_timestamp() else scheduled end where id=$1`, in.ID, next, in.Action == "publish")
 		default:
 			return ErrInput
 		}
@@ -177,19 +178,29 @@ func (s *Service) Act(ctx context.Context, who Actor, in Input, source string) e
 			values($1,$2,$3,$4,$5) on conflict do nothing`, in.ID, rev, who.ID, in.Action, in.Comment)
 		return err
 	})
-	if err != nil || send.ID == "" {
-		return err
-	}
-	return s.deliver(ctx, send)
 }
 
-func (s *Service) Dispatch(ctx context.Context) error {
-	fb, wa := s.destination("facebook"), s.destination("whatsapp")
-	if fb == "" && wa == "" {
-		return nil
+type Job struct {
+	ID       string `json:"id"`
+	Revision int    `json:"revision"`
+}
+
+func (s *Service) Due(ctx context.Context) ([]Job, error) {
+	rows, err := s.Pool.Query(db.MarketingWorker(ctx), "select * from marketing_due_jobs($1,$2)",
+		s.destination("facebook"), s.destination("whatsapp"))
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Job])
+}
+
+func (s *Service) Dispatch(ctx context.Context, item Job) error {
+	if !uuid.MatchString(item.ID) || item.Revision < 1 {
+		return ErrInput
 	}
 	var job delivery
-	err := s.Pool.QueryRow(db.MarketingWorker(ctx), "select * from marketing_claim($1,$2)", fb, wa).
+	err := s.Pool.QueryRow(db.MarketingWorker(ctx), "select * from marketing_take($1,$2,$3,$4)",
+		item.ID, item.Revision, s.destination("facebook"), s.destination("whatsapp")).
 		Scan(&job.ID, &job.Channel, &job.Copy, &job.Image)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

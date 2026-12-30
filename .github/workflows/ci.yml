@@ -108,6 +108,7 @@ jobs:
           psql -X -d mothersden -f ../deploy/025.sql
           psql -X -d mothersden -f ../deploy/026.sql
           psql -X -d mothersden -f ../deploy/027.sql
+          psql -X -d mothersden -f ../deploy/028.sql
           psql -X -d postgres -f ../deploy/check-isolation.sql
           psql -X -d mothersden -f ../deploy/check-boundaries.sql
           psql -X -d mothersden -v ON_ERROR_STOP=1 -c "ALTER ROLE mothersden_app LOGIN PASSWORD 'fixture'"

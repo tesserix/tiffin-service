@@ -93,3 +93,26 @@ func (s *Server) marketingLeads(c *gin.Context) {
 	}
 	c.JSON(200, gin.H{"leads": leads})
 }
+
+// The Lambda Web Adapter passes the JSON body to Step Functions without HTTP status.
+func (s *Server) marketingTask(c *gin.Context, task string, item marketing.Job) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 19*time.Second)
+	defer cancel()
+	if task == "marketing-due" {
+		jobs, err := s.Marketing.Due(ctx)
+		if err != nil {
+			c.JSON(503, gin.H{"ok": false})
+			return
+		}
+		if jobs == nil {
+			jobs = []marketing.Job{}
+		}
+		c.JSON(200, gin.H{"ok": true, "jobs": jobs})
+		return
+	}
+	if err := s.Marketing.Dispatch(ctx, item); err != nil {
+		c.JSON(503, gin.H{"ok": false})
+		return
+	}
+	c.JSON(200, gin.H{"ok": true})
+}
