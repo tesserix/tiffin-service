@@ -5,16 +5,18 @@ import { api } from "@/lib/api";
 import { useLoad } from "@/lib/useLoad";
 import { useDecision } from "@/components/Decision";
 import { Button, Card, Chip, ErrorNote, Field, inputCls, Loading, Modal } from "@/components/ui";
+import { useSession } from "@/components/session";
+import { Assistants, clients } from "./assistants";
 import { ManageConnections } from "./connections";
 import { ConsentResult } from "./authorize";
 import { Leads } from "./leads";
 import { channels, Composer, Photo, root, type Campaign, type Status } from "./workspace";
 
 type Board = { posts: Campaign[]; owners: number; connections: Record<string, string> };
-const clients = { claude: "Claude", chatgpt: "ChatGPT" };
 const date = (value: string) => new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-function Connections({ board, status, reload }: { board: Board; status: Status; reload: () => void }) {
+function Connections({ status, reload }: { status: Status; reload: () => void }) {
+  const { user } = useSession();
   const [request, setRequest] = useState<URLSearchParams | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -45,33 +47,14 @@ function Connections({ board, status, reload }: { board: Board; status: Status; 
       location.replace(next.href);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
-  async function disconnect(client_id: string) {
-    setBusy(true);
-    setError("");
-    try {
-      await api(root + "/disconnect", { body: { client_id } });
-      reload();
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
-  }
   return <Card className="space-y-4 text-sm">
     <h2 className="font-semibold">Workspace connections</h2>
     {Object.entries({ "Google Drive": status.drive, "Drafting agent": status.agent, Facebook: status.facebook, WhatsApp: status.whatsapp })
       .map(([name, value]) => <div key={name} className="flex flex-wrap items-center justify-between gap-1">{name}
         <Chip tone={value ? "good" : "neutral"}>{value ? "Configured" : typeof value === "string" ? "Manual" : "Setup needed"}</Chip></div>)}
     <ManageConnections status={status} reload={reload} />
-    <details className="border-t border-line pt-3">
-      <summary className="cursor-pointer font-semibold">My assistants</summary>
-      <p className="my-3 text-muted">In Claude, add a custom connector. In ChatGPT, create an app in developer mode. Use this MCP URL with OAuth, then return here to allow briefs for eight hours. Your personal plan does not fund background drafts.</p>
-      <code className="block break-all rounded-lg bg-cream p-2 text-xs">https://admin-mothersden.fe3dr.com/api/v1/marketing/mcp</code>
-      {(Object.keys(clients) as (keyof typeof clients)[]).map(id => <div key={id} className="mt-3">
-        <strong>{clients[id]}</strong>
-        {board.connections[id] ? <><p>Until {date(board.connections[id])}</p>
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => disconnect(id)}>Disconnect {clients[id]}</Button></> :
-          <p className="text-muted">{status[id] ? "Ready to authorize · client ID " + id : "Setup needed"}</p>}
-      </div>)}
-      {!request && <ErrorNote message={error} />}
-    </details>
     {request && <Modal open title={"Connect " + clients[request.get("client_id") as keyof typeof clients] + "?"} onClose={cancel}>
+      <p className="mb-2 break-all text-sm font-semibold">Owner · {user?.email || user?.name}</p>
       <p className="mb-4">Allow this assistant to submit marketing briefs in your name for eight hours. It can trigger AI drafting. It cannot read campaigns, approve or publish. Only allow a connection you just started.</p>
       <ErrorNote message={error} />
       <div className="flex gap-2"><Button disabled={busy} onClick={connect}>Allow briefs</Button><Button variant="ghost" onClick={cancel}>Cancel</Button></div>
@@ -89,6 +72,9 @@ function Review({ post: p, owners, status, edit, reload }: {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const events = p.events.filter(e => e.revision === p.revision);
+  const original = p.events.find(e => e.action === "save");
+  const editor = events.find(e => e.action === "save");
+  const source = p.source === "chatgpt" || p.source === "claude" ? clients[p.source] : "Workspace";
   const votes = events.filter(e => e.action === "approve");
   const changed = events.some(e => e.action === "changes");
   const stale = p.expired || p.team_changed || status[p.channel] !== p.destination;
@@ -112,7 +98,11 @@ function Review({ post: p, owners, status, edit, reload }: {
       <strong className="text-sm">{target}</strong>
       <Chip tone={open && p.ready && !stale ? "good" : "neutral"}>{labels[p.state] ?? (changed || stale ? "Needs changes" : queued ? "Queued" : p.ready ? "Approved" : p.copy ? "In review" : "Brief")}</Chip>
     </div>
-    <div><p className="text-xs text-muted">{events.find(e => e.action === "save")?.name} · {p.source === "owner" ? "Workspace" : p.source} · Revision {p.revision}</p>
+    <div><div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
+        <span>Submitted by {original?.name || "an owner"} via {source}</span>
+        {p.revision > 1 && editor && <span>Edited by {editor.name || "an owner"}</span>}
+        <span>Revision {p.revision}</span>
+      </div>
       <h2 className="mt-1 font-semibold">{p.brief}</h2></div>
     {p.copy && <div className="space-y-3 rounded-xl bg-cream p-4"><p className="whitespace-pre-wrap leading-relaxed">{p.copy}</p>
       {p.image && <Photo file={p.image} />}</div>}
@@ -165,6 +155,7 @@ export default function Marketing() {
         <Button onClick={() => { setSeed(""); setEditor("new"); }}><Plus size={17} />New campaign</Button></div>
     </div>
     <ErrorNote message={error} />
+    <a className="inline-flex min-h-11 items-center font-semibold text-brand underline underline-offset-4 xl:hidden" href="#assistants">My assistants</a>
     <ConsentResult reload={reload} />
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="min-w-0 space-y-4">
@@ -176,7 +167,10 @@ export default function Marketing() {
           <p className="mx-auto mt-2 max-w-sm text-sm text-muted">Start with a lunch special or a menu reminder. Review the wording together before sharing.</p></Card>}
         {groups[filter].map(post => <Review key={post.id} post={post} owners={board.owners} status={status} reload={reload} edit={() => setEditor(post)} />)}
       </div>
-      <Connections board={board} status={status} reload={reload} />
+      <aside id="assistants" className="min-w-0 scroll-mt-24 space-y-4">
+        <Assistants connections={board.connections} status={status} reload={reload} />
+        <Connections status={status} reload={reload} />
+      </aside>
     </div>
     {editor && <Composer initialBrief={editor === "new" ? seed : ""} post={editor === "new" ? undefined : editor} status={status} close={() => setEditor(null)}
       done={() => { setEditor(null); setFilter("All"); reload(); }} />}
