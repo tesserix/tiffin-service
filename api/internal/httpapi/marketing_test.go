@@ -131,3 +131,32 @@ func TestMarketingSecretsAreWriteOnlyAndScoped(t *testing.T) {
 	}
 	a.must("GET", path+"drive", owner, nil, 404)
 }
+
+func TestProviderConsentOwnerBoundary(t *testing.T) {
+	a := newApp(t, true)
+	owner := a.login("samyak.rout@gmail.com")
+	other := a.login("reader@example.test")
+	const base = "/api/v1/admin/marketing/"
+	const path = base + "connections/drive"
+	const marker = "fixture-private-value"
+	app := map[string]string{"client": "fixture.apps.googleusercontent.com", "secret": marker}
+	target := map[string]string{"target": "folder-id"}
+	a.must("POST", path+"/start", owner, target, 503)
+	a.must("PUT", path+"_app", other, app, 403)
+	a.must("PUT", path+"_app", owner, app, 204)
+	a.must("POST", path+"/start", other, target, 403)
+	a.must("POST", path+"/start", owner, map[string]string{"target": "../bad"}, 400)
+	_, data, raw := a.do("POST", path+"/start", owner, target)
+	redirect, ok := data["url"].(string)
+	if !ok || !strings.HasPrefix(redirect, "https://accounts.google.com/") || strings.Contains(raw, marker) {
+		t.Fatal("unexpected consent response")
+	}
+	a.must("POST", path+"/finish", owner, map[string]string{"state": "wrong", "code": marker}, 400)
+	a.must("DELETE", path, other, nil, 403)
+	a.must("DELETE", path+"_app", owner, nil, 400)
+	a.must("DELETE", path, owner, nil, 204)
+	status := a.must("GET", base+"status", owner, nil, 200)
+	if status["drive_app"] != true || status["drive"] != false || strings.Contains(a.logs.String(), marker) {
+		t.Fatal("disconnect should retain registration without exposing credentials")
+	}
+}
