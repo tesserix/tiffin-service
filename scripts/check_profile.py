@@ -1,6 +1,7 @@
 """Exercise the exported portals with isolated synthetic identities in Chrome."""
 import json
 import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -25,6 +26,7 @@ def check(browser, staff, width, picture):
         submitted = []
         expenses = []
         campaigns = []
+        grants = {"chatgpt": (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()}
         connected = []
         preference = {"interest": ""}
         portions = [dict(size=size, pieces=count, amount=ml, revision=1)
@@ -143,7 +145,11 @@ def check(browser, staff, width, picture):
                 connected.append(True)
                 return route.fulfill(status=204)
             if path == "/api/v1/admin/marketing/status":
-                return route.fulfill(json=dict(drive_app=True, drive=bool(connected), agent=False, facebook="", whatsapp="", claude=False, chatgpt=False))
+                return route.fulfill(json=dict(drive_app=True, drive=bool(connected), agent=False, facebook="", whatsapp="", claude=True, chatgpt=True))
+            if path == "/api/v1/admin/marketing/disconnect":
+                assert route.request.post_data_json == {"client_id": "chatgpt"}
+                assert grants.pop("chatgpt")
+                return route.fulfill(status=204)
             if path == "/api/v1/admin/marketing":
                 if route.request.method == "POST":
                     data = route.request.post_data_json
@@ -151,7 +157,7 @@ def check(browser, staff, width, picture):
                     assert data["copy"] == "Our lunch menu is ready."
                     campaigns.append(dict(data, revision=1, source="owner", events=[], state="review", ready=False, destination=""))
                     return route.fulfill(status=204)
-                return route.fulfill(json=dict(owners=2, posts=campaigns, connections={}))
+                return route.fulfill(json=dict(owners=2, posts=campaigns, connections=grants))
             if path == "/api/v1/admin/inventory":
                 if route.request.method == "POST":
                     body = route.request.post_data_json
@@ -241,7 +247,29 @@ def check(browser, staff, width, picture):
                 page.keyboard.press("Escape")
                 expect(toggle).to_be_focused()
                 expect(nav).to_be_hidden()
+            campaigns.append(dict(id="demo", brief="Weekend menu", revision=2, source="chatgpt", state="review",
+                                  channel="facebook", destination="", ready=False, events=[
+                                      dict(action="save", revision=1, name="Priya", created="2026-12-22T01:00:00Z"),
+                                      dict(action="save", revision=2, name="Maya", created="2026-12-22T02:00:00Z")]))
             page.goto("http://localhost:4173/admin/marketing")
+            expect(page.get_by_text("Submitted by Priya via ChatGPT", exact=True)).to_be_visible()
+            expect(page.get_by_text("Edited by Maya", exact=True)).to_be_visible()
+            expect(page.get_by_text("Expires soon", exact=True)).to_be_visible()
+            page.get_by_role("button", name="Renew ChatGPT").click()
+            expect(page.get_by_role("link", name="Open ChatGPT")).to_have_attribute("href", "https://chatgpt.com/plugins")
+            page.keyboard.press("Escape")
+            page.get_by_role("button", name="Connect my Claude").click()
+            expect(page.get_by_role("link", name="Open Claude")).to_have_attribute("href", "https://claude.ai/settings/connectors")
+            expect(page.get_by_label("MCP server URL")).to_have_value("https://admin-mothersden.fe3dr.com/api/v1/marketing/mcp")
+            page.keyboard.press("Escape")
+            page.get_by_role("button", name="Disconnect ChatGPT").click()
+            page.get_by_role("button", name="Cancel", exact=True).click()
+            expect(page.get_by_role("button", name="Renew ChatGPT")).to_be_visible()
+            page.get_by_role("button", name="Disconnect ChatGPT").click()
+            page.get_by_role("button", name="Disconnect", exact=True).click()
+            expect(page.get_by_role("button", name="Connect my ChatGPT")).to_be_visible()
+            assert not grants
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.get_by_role("button", name="Manage connections").click()
             expect(page.get_by_label("Google refresh token")).to_have_count(0)
             page.get_by_label("Drive folder link or ID").fill("https://drive.google.com/drive/folders/demo-folder?usp=sharing")
