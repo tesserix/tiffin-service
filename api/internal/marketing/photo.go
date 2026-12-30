@@ -31,14 +31,9 @@ func (c Config) StorePhoto(ctx context.Context, raw []byte) (string, error) {
 	if c.Photos == nil || len(raw) > MaxPhoto {
 		return "", ErrInput
 	}
-	cfg, kind, err := image.DecodeConfig(bytes.NewReader(raw))
-	if err != nil || (kind != "png" && kind != "jpeg") || cfg.Width < 1 || cfg.Height < 1 ||
-		cfg.Width > 4096 || cfg.Height > 4096 || cfg.Width*cfg.Height > 12000000 {
-		return "", ErrInput
-	}
-	img, _, err := image.Decode(bytes.NewReader(raw))
+	img, err := decodePhoto(raw)
 	if err != nil {
-		return "", ErrInput
+		return "", err
 	}
 	var buf bytes.Buffer
 	if jpeg.Encode(&buf, img, &jpeg.Options{Quality: 90}) != nil || buf.Len() > 3<<20 {
@@ -65,4 +60,17 @@ func (c Config) privatePhoto(ctx context.Context, key string) ([]byte, string, e
 		return nil, "", ErrConflict
 	}
 	return data, "image/jpeg", nil
+}
+
+func decodePhoto(raw []byte) (image.Image, error) {
+	cfg, kind, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil || (kind != "png" && kind != "jpeg") || cfg.Width < 1 || cfg.Height < 1 ||
+		cfg.Width > 4096 || cfg.Height > 4096 || cfg.Width*cfg.Height > 12000000 {
+		return nil, ErrInput
+	}
+	img, _, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return nil, ErrInput
+	}
+	return img, nil
 }

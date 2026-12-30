@@ -138,3 +138,29 @@ func (c Config) Image(ctx context.Context, key string) ([]byte, string, error) {
 	}
 	return c.asset(ctx, key, "image")
 }
+
+// LibraryPhoto resolves only images visible in the configured library. Act
+// checks the pinned version again before saving the review card.
+func (c Config) LibraryPhoto(ctx context.Context, id string) (string, error) {
+	if !fileID.MatchString(id) {
+		return "", ErrInput
+	}
+	files, err := c.Library(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, file := range files {
+		if file.Kind != "image" || !strings.HasPrefix(file.Key, id+":") {
+			continue
+		}
+		data, _, err := c.asset(ctx, file.Key, "image")
+		if err != nil {
+			return "", err
+		}
+		if _, err := decodePhoto(data); err != nil {
+			return "", err
+		}
+		return file.Key, nil
+	}
+	return "", ErrInput
+}

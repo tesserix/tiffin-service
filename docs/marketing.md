@@ -87,11 +87,27 @@ shared-IP traffic. The dashboard does not send external alerts.
 
 ## Finished promotions and private photo review
 
-Apply deploy/031.sql after 030. Refresh connector tools after release. Use
-submit_campaign_draft with the finished caption, audience brief and channel.
-ChatGPT can include a temporary file reference when supported. A pasted URL
-is never a photo. Claude and clients without attachments can submit the
-caption, then an owner can paste a photo in Revise. Remove any personal
+Apply deploy/031.sql after 030. Refresh connector tools after release.
+For a finished post provide a brief, channel and caption. Choose one tool.
+
+- For an existing marketing library JPEG or PNG up to 3 MB, use
+  `submit_library_campaign` in Claude or ChatGPT with the exact
+  `drive_file_id` from the file link. The server checks folder membership,
+  pins the version and verifies that the image decodes. It does not create
+  another Drive copy. Never put private drafts in a link-accessible folder.
+- For a private ChatGPT attachment use `submit_photo_campaign` with a
+  supported temporary file reference. A sandbox path cannot transfer.
+  When unavailable, use Admin to create the campaign with the photo pasted
+  before submission. Claude can reference library photos but cannot send
+  ChatGPT file handles.
+- Use `submit_campaign_draft` only for intentionally text-only posts.
+  Never fall back to text or a brief when a required photo fails.
+
+The assistant has no tool to delete, edit, share, export, publish or vote.
+This is an application restriction. The separate Google account retains
+its existing Drive permissions. Image decoding does not assess visual quality.
+
+Remove any personal
 information before submission. Private uploads use the existing private
 media bucket, with metadata stripped and a unique key per image content.
 Cancelling the editor does not delete a previously uploaded object.
