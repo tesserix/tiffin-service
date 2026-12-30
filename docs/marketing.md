@@ -2,9 +2,11 @@
 
 ## Workflow
 
-An owner starts with an occasion, audience and call to action. One proposal covers one destination. Pick a template, guidance and optional photo from the curated folder. The API sends only the brief, selected text, channel and public menu facts to a private Tesserix ADK worker. It returns short copy, rationale and concerns. A disconnected worker leaves manual composition available. An external assistant may submit ideas only. It cannot browse the CRM, see other owners’ messages, vote or publish.
+Use Post review to paste existing promotional copy in Admin. Quick edit selects complete sentences and numeric details locally, removes icons and adds one ordering link. Compare with the original before submitting, especially prices, dates and exclusions. The short edit targets 240 characters and Make shorter targets 160. AI rewrite is optional and only appears with a priced worker. The shared monthly reservation limit is A$10. Saving sends the edited post and notes to the owner queue. It does not schedule or publish.
 
-Owners compare the proposed copy with the menu, discuss it and request changes. Each edit starts a new revision. Approvals apply to one revision including the destination, image and optional delivery time. All current owners must approve. A change request blocks release until a revision. A team change requires fresh review. Manual release is the default. Scheduled delivery requires explicit selection and a configured channel. No provider receives a test post on installation.
+An owner starts with an occasion, audience and call to action. One proposal covers one destination. Pick a template, guidance and optional photo from the curated folder. The API sends only the brief, selected text, channel and public menu facts to a private Tesserix ADK worker. It returns short copy, rationale and concerns. A disconnected worker leaves manual composition available. An external assistant may submit briefs and drafts for review. It cannot browse the CRM, see other owners’ messages, vote or publish.
+
+Owners compare the proposed copy with the menu, discuss it and request changes. Each edit starts a new revision. Approvals apply to one revision including the destination, image and optional delivery time. Migration 032 requires two distinct current owners, including the author of this revision. Saving does not count as approval. A change request blocks release until a revision. A team change requires fresh review. Manual release is the default. Scheduled delivery requires explicit selection and a configured channel. No provider receives a test post on installation.
 
 ## Boundaries
 
@@ -73,7 +75,7 @@ event metadata and cost reservations. Treat owner activity as private.
 Apply deploy/030.sql after 029 before releasing the API. Keep MaxDraftAudCents
 at zero until a conservative per-draft maximum covering both passes is known
 and provider limits are verified. Two generation leases can run at once.
-Reservations include failures and stop at A$5 per day or A$50 per month.
+Reservations include failures and stop at A$5 per day or A$10 per month.
 These limits exclude infrastructure charges and are not a provider billing cap.
 
 For CloudFront use deploy/marketing-edge.yml in us-east-1 where authorized.

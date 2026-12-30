@@ -66,7 +66,7 @@ export function SecurityPanel({ refresh }: { refresh: () => void }) {
         <div className="grid gap-3 sm:grid-cols-3">
           <div><strong>{data.daily} / 100 requests</strong><p>Today in Melbourne</p></div>
           <div><strong>{money(data.today)} / A$5</strong><p>Reserved today</p></div>
-          <div><strong>{money(data.month)} / A$50</strong><p>Reserved this month</p></div>
+          <div><strong>{money(data.month)} / A$10</strong><p>Reserved this month</p></div>
         </div>
         <p className="text-xs text-muted">Reservations count the maximum configured draft cost, including failed attempts. Actual charges may differ. Each owner can submit 5 requests per minute and 30 per day across all assistants and Admin.</p>
         <div className="flex flex-wrap gap-2">

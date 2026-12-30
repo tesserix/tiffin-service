@@ -11,6 +11,7 @@ import { ManageConnections } from "./connections";
 import { ReviewGroup, ReviewMessage } from "./review-group";
 import { SecurityPanel } from "./security";
 import { ConsentResult } from "./authorize";
+import { PostReview } from "./post-review";
 import { Leads } from "./leads";
 import { channels, Composer, Photo, root, type Campaign, type Status } from "./workspace";
 
@@ -125,7 +126,7 @@ function Review({ post: p, owners, status, edit, reload }: {
       </div>
     </div>}
     {privatePhoto && <p className="text-sm text-muted">{p.exported ? "Approved photo saved to Drive." :
-      status.drive_export ? "The last approval sends this photo to the shared Drive folder. Anyone with folder access can see it." :
+      status.drive_export ? "Approval by the author and another owner sends this photo to the shared Drive folder. Anyone with folder access can see it." :
       "Private photo. Reconnect Google Drive with file creation enabled to export after approval."}</p>}
     {p.review && <div className="rounded-xl bg-amber-50 p-3 text-sm"><strong>Draft review</strong><p className="whitespace-pre-wrap">{p.review}</p></div>}
     {p.scheduled && <p className="flex gap-2 text-sm"><CalendarClock size={18} />{open ? timing : date(p.scheduled)}</p>}
@@ -133,10 +134,10 @@ function Review({ post: p, owners, status, edit, reload }: {
     {p.receipt && <p className="text-xs text-muted">Provider reference · {p.receipt}</p>}
     {["uncertain", "sending"].includes(p.state) && <p>Check the destination before posting again. Delivery is unconfirmed.</p>}
     {open && <div className="flex flex-wrap items-center gap-2">
-      <span className="mr-auto text-sm">{stale ? 0 : votes.length} of {owners} approved</span>
+      <span className="mr-auto text-sm">{stale ? 0 : votes.length} votes · {owners} owners{!stale && !p.ready && votes.length >= 2 && !changed ? " · Waiting for the author" : ""}</span>
       <Button size="sm" variant="ghost" disabled={busy} onClick={edit}>Revise</Button>
       <Button size="sm" variant="ghost" disabled={busy} onClick={() => act("archive", "Archive campaign")}>Archive</Button>
-      {!stale && !changed && p.copy && !votes.some(e => e.mine) && <Button size="sm" disabled={busy} onClick={() => act("approve", exportPending ? "Approve revision and allow Drive export after all votes" : "Approve revision")}>Approve</Button>}
+      {!stale && !changed && p.copy && !votes.some(e => e.mine) && <Button size="sm" disabled={busy} onClick={() => act("approve", exportPending ? "Approve revision and allow Drive export after the author and another owner approve" : "Approve revision")}>Approve</Button>}
       {p.ready && !stale && exportPending && <Button disabled={busy} onClick={exportPhoto}>Save approved photo to Drive</Button>}
       {p.ready && !p.scheduled && !stale && !exportPending && (p.destination ?
         <Button disabled={busy} onClick={() => act("publish", "Queue for publishing")}>Queue for publishing</Button> :
@@ -174,7 +175,7 @@ export default function Marketing() {
     Approved: board.posts.filter(p => p.ready && !p.expired), History: board.posts.filter(p => p.state !== "review") };
   return <div className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h1 className="text-2xl font-bold">Marketing</h1><p className="text-sm text-muted">Every post needs approval from all {board.owners} owners.</p></div>
+      <div><h1 className="text-2xl font-bold">Marketing</h1><p className="text-sm text-muted">All {board.owners} owners can review. The author and one other owner must approve.</p></div>
       <div className="flex gap-2"><Button variant="ghost" aria-label="Refresh campaigns" onClick={reload}><RefreshCw size={16} /></Button>
         <Button onClick={() => { setSeed(""); setEditor("new"); }}><Plus size={17} />New campaign</Button></div>
     </div>
@@ -184,6 +185,7 @@ export default function Marketing() {
     <SecurityPanel refresh={reload} />
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="min-w-0 space-y-4">
+        <PostReview status={status} done={() => { setFilter("Review"); reload(); }} />
         <Leads start={brief => { setSeed(brief); setEditor("new"); }} />
         <div className="flex flex-wrap gap-2">{Object.entries(groups).map(([key, list]) =>
           <Button key={key} size="sm" aria-pressed={filter === key} variant={filter === key ? "soft" : "ghost"} onClick={() => setFilter(key)}>{key} · {list.length}</Button>)}</div>

@@ -88,6 +88,12 @@ func TestGuardedDrafts(t *testing.T) {
 		t.Fatal("unexpected audit", err)
 	}
 	sql("delete from marketing_audit")
+	// On the first day, the tighter daily ceiling already blocks this case.
+	sql("insert into marketing_audit(actor,source,result,cents,created) select gen_random_uuid(),'owner','accepted',500," + monthStart + " from generate_series(1,2)")
+	if _, err := reserve(1); err == nil {
+		t.Fatal("monthly budget exceeded")
+	}
+	sql("delete from marketing_audit")
 	for _, n := range []int{30, 100} {
 		actor := "'" + who.ID + "'::uuid"
 		if n == 100 {
