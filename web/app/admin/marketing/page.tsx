@@ -8,6 +8,7 @@ import { Button, Card, Chip, ErrorNote, Field, inputCls, Loading, Modal } from "
 import { useSession } from "@/components/session";
 import { Assistants, clients } from "./assistants";
 import { ManageConnections } from "./connections";
+import { ReviewGroup, ReviewMessage } from "./review-group";
 import { SecurityPanel } from "./security";
 import { ConsentResult } from "./authorize";
 import { Leads } from "./leads";
@@ -53,6 +54,7 @@ function Connections({ status, reload }: { status: Status; reload: () => void })
     {Object.entries({ "Google Drive": status.drive, "Drafting agent": status.agent, Facebook: status.facebook, WhatsApp: status.whatsapp })
       .map(([name, value]) => <div key={name} className="flex flex-wrap items-center justify-between gap-1">{name}
         <Chip tone={value ? "good" : "neutral"}>{value ? "Configured" : typeof value === "string" ? "Manual" : "Setup needed"}</Chip></div>)}
+    <ReviewGroup saved={!!status.review_group} reload={reload} />
     <ManageConnections status={status} reload={reload} />
     {request && <Modal open title={"Connect " + clients[request.get("client_id") as keyof typeof clients] + "?"} onClose={cancel}>
       <p className="mb-2 break-all text-sm font-semibold">Owner · {user?.email || user?.name}</p>
@@ -121,6 +123,8 @@ function Review({ post: p, owners, status, edit, reload }: {
         <Button disabled={busy} onClick={() => act("publish", "Queue for publishing")}>Queue for publishing</Button> :
         <Button disabled={busy} onClick={() => act("handoff", "Prepare manual handoff")}>Prepare manual handoff</Button>)}
     </div>}
+    {open && !p.ready && !stale && !!p.copy && status.review_group &&
+      <ReviewMessage key={p.revision} post={p} />}
     {p.state === "handoff" && <Button onClick={async () => {
       try { await navigator.clipboard.writeText(p.copy); setCopied(true); } catch { setError("Select the approved text above and copy it manually."); }
     }}>{copied ? "Copied" : "Copy approved text"}</Button>}

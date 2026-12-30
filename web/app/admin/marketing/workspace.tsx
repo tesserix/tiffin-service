@@ -9,7 +9,7 @@ import { Button, ErrorNote, Field, inputCls, Loading, Modal } from "@/components
 export const root = "/admin/marketing";
 export const channels = { whatsapp: "WhatsApp", facebook: "Facebook" };
 export type Status = {
-  drive_app?: boolean; facebook_app?: boolean; whatsapp_app?: boolean;
+  review_group?: boolean; drive_app?: boolean; facebook_app?: boolean; whatsapp_app?: boolean;
   facebook_saved?: boolean; whatsapp_saved?: boolean; agent_saved?: boolean;
   agent: boolean; drive: boolean; facebook: string; whatsapp: string; chatgpt: boolean; claude: boolean;
 };
