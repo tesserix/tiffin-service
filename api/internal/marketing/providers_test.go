@@ -67,3 +67,17 @@ func TestReviewerMustReturnSubmittedCaption(t *testing.T) {
 		t.Fatal("silent rewrite accepted")
 	}
 }
+
+func TestPrivateWorkerBoundaries(t *testing.T) {
+	cfg := RuntimeConfig()
+	cfg.Worker = privateWorker
+	if cfg.agentEnabled() {
+		t.Fatal("missing identity")
+	}
+	if _, err := cfg.Draft(t.Context(), Input{Brief: "Dinner", Channel: "whatsapp", Model: "untrusted"}, nil); err == nil {
+		t.Fatal("unexpected model")
+	}
+	if len(cfg.Routes()) != 0 {
+		t.Fatal("routes available before configuration")
+	}
+}

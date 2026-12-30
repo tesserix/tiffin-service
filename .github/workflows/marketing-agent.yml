@@ -20,11 +20,4 @@ jobs:
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker build -t mothersden-agent agent
-          docker run --rm --network none --entrypoint /opt/adk-venv/bin/python mothersden-agent -c "
-          import inspect
-          from tesserix_adk.models.providers import OpenAICompatibleProvider as Provider
-          print(inspect.signature(Provider))
-          for name, method in inspect.getmembers(Provider, inspect.iscoroutinefunction):
-              print(name, inspect.signature(method))
-          "
           docker run --rm --network none -v "$PWD/agent/tests:/tests:ro" --entrypoint /opt/adk-venv/bin/python mothersden-agent -m unittest discover -s /tests
