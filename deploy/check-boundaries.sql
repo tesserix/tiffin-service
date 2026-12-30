@@ -65,6 +65,11 @@ END $$;
 SET LOCAL md.scope='vendor';
 SET LOCAL md.actor='00000000-0000-0000-0000-000000000003';
 SET LOCAL md.email='owner@example.test';
+INSERT INTO marketing_audit(actor,source,result) VALUES(md_actor(),'owner','accepted');
+UPDATE marketing_audit SET lease=NULL WHERE actor=md_actor();
+SELECT marketing_sessions();
+SELECT marketing_revoke_all();
+UPDATE marketing_controls SET publishing_off=true;
 DO $$ BEGIN
  UPDATE expense_requests SET status='declined',reviewer=md_actor();
  IF NOT FOUND THEN RAISE EXCEPTION 'owner cannot review expenses'; END IF;
@@ -88,6 +93,14 @@ DO $$ BEGIN
  THEN RAISE EXCEPTION 'approval or worker boundary'; END IF;
 END $$;
 INSERT INTO secrets(name,ciphertext) VALUES ('marketing_facebook','fixture'),('unrelated','fixture');
+SET LOCAL md.scope='marketing';
+DO $$ BEGIN
+ IF EXISTS(SELECT FROM marketing_take('00000000-0000-0000-0000-000000000003',1,'123',''))
+ OR EXISTS(SELECT FROM marketing_audit) OR EXISTS(SELECT FROM marketing_controls)
+ THEN RAISE EXCEPTION 'worker ignored publishing stop or saw private audit'; END IF;
+END $$;
+SET LOCAL md.scope='vendor';
+UPDATE marketing_controls SET publishing_off=false;
 SET LOCAL md.scope='marketing';
 DO $$ BEGIN
  IF (SELECT count(*) FROM secrets)<>1 OR NOT EXISTS(SELECT FROM secrets WHERE name='marketing_facebook')

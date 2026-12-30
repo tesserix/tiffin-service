@@ -1,6 +1,14 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: Mother’s Den production API and static storefront
 Parameters:
+  MarketingWebACL:
+    Type: String
+    AllowedPattern: '^arn:aws:wafv2:us-east-1:838547582458:global/webacl/mothersden-marketing/[a-f0-9-]+$'
+  MaxDraftAudCents:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    MaxValue: 500
   MarketingWorkerUrl:
     Type: String
     Default: ''
@@ -654,6 +662,7 @@ Resources:
           LOG_KEY: !Sub '{{resolve:secretsmanager:${LogEncryption}:SecretString}}'
           RUST_LOG: "off"
           MARKETING_WORKER: !Ref MarketingWorkerUrl
+          MARKETING_MAX_DRAFT_AUD_CENTS: !Ref MaxDraftAudCents
           MARKETING_SCHEDULE: !Ref MarketingSchedule
           APP_ENV: production
           AUTH_MODE: cognito
@@ -743,6 +752,7 @@ Resources:
     Type: AWS::CloudFront::Distribution
     Properties:
       DistributionConfig:
+        WebACLId: !Ref MarketingWebACL
         Enabled: true
         Aliases: [mothersden.fe3dr.com, admin-mothersden.fe3dr.com]
         ViewerCertificate:

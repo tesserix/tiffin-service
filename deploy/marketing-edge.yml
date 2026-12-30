@@ -1,0 +1,57 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Mother’s Den marketing protection for CloudFront in us-east-1
+Resources:
+  MarketingACL:
+    Type: AWS::WAFv2::WebACL
+    Properties:
+      Name: mothersden-marketing
+      Scope: CLOUDFRONT
+      DefaultAction: {Allow: {}}
+      VisibilityConfig:
+        CloudWatchMetricsEnabled: true
+        SampledRequestsEnabled: false
+        MetricName: MothersDenMarketing
+      Rules:
+        - Name: ConnectorBurst
+          Priority: 0
+          Action: {Block: {CustomResponse: {ResponseCode: 429}}}
+          Statement:
+            RateBasedStatement:
+              AggregateKeyType: IP
+              Limit: 120
+              EvaluationWindowSec: 60
+              ScopeDownStatement:
+                RegexMatchStatement:
+                  FieldToMatch: {UriPath: {}}
+                  RegexString: '^/(api/v1/marketing(/|$)|[.]well-known/oauth-)'
+                  TextTransformations:
+                    - {Priority: 0, Type: URL_DECODE}
+                    - {Priority: 1, Type: NORMALIZE_PATH}
+                    - {Priority: 2, Type: LOWERCASE}
+          VisibilityConfig:
+            CloudWatchMetricsEnabled: true
+            SampledRequestsEnabled: false
+            MetricName: MothersDenConnectorBurst
+        - Name: MarketingTraffic
+          Priority: 1
+          Action: {Block: {CustomResponse: {ResponseCode: 429}}}
+          Statement:
+            RateBasedStatement:
+              AggregateKeyType: CONSTANT
+              Limit: 360
+              EvaluationWindowSec: 60
+              ScopeDownStatement:
+                RegexMatchStatement:
+                  FieldToMatch: {UriPath: {}}
+                  RegexString: '^/(api/v1/marketing(/|$)|api/v1/admin/marketing/(draft|leads)$|[.]well-known/oauth-)'
+                  TextTransformations:
+                    - {Priority: 0, Type: URL_DECODE}
+                    - {Priority: 1, Type: NORMALIZE_PATH}
+                    - {Priority: 2, Type: LOWERCASE}
+          VisibilityConfig:
+            CloudWatchMetricsEnabled: true
+            SampledRequestsEnabled: false
+            MetricName: MothersDenMarketingTraffic
+Outputs:
+  MarketingACLArn:
+    Value: !GetAtt MarketingACL.Arn

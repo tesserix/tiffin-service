@@ -223,6 +223,8 @@ func New(d Deps) *gin.Engine {
 	ad.POST("/marketing/draft", s.marketingDraft)
 	ad.GET("/marketing/assets", s.marketingAssets)
 	ad.GET("/marketing/status", s.marketingStatus)
+	ad.GET("/marketing/security", s.marketingSecurity)
+	ad.POST("/marketing/security", s.marketingSecurity)
 	ad.PUT("/marketing/connections/:provider", s.saveConnection)
 	ad.POST("/marketing/connections/:provider/:action", s.providerConsent)
 	ad.DELETE("/marketing/connections/:provider", s.providerConsent)
@@ -358,6 +360,8 @@ func claims(c *gin.Context) auth.Claims { return c.MustGet(ctxUser).(auth.Claims
 func (s *Server) fail(c *gin.Context, err error) {
 	status, msg := http.StatusInternalServerError, "something went wrong"
 	switch {
+	case errors.Is(err, marketing.ErrGuard):
+		status, msg = http.StatusTooManyRequests, err.Error()
 	case errors.Is(err, marketing.ErrInput):
 		status, msg = http.StatusBadRequest, err.Error()
 	case errors.Is(err, marketing.ErrConflict):

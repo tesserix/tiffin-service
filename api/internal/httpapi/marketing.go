@@ -52,12 +52,24 @@ func (s *Server) marketingDraft(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 22*time.Second)
 	defer cancel()
-	days, err := s.Menu.CustomerMenu(ctx)
+	svc, err := s.Marketing.Configured(ctx, s.Secrets, "drive", "agent")
 	if err != nil {
 		s.fail(c, err)
 		return
 	}
-	svc, err := s.Marketing.Configured(ctx, s.Secrets, "drive", "agent")
+	cost := svc.DraftCost()
+	if cost == 0 {
+		s.fail(c, marketing.ErrOffline)
+		return
+	}
+	who := marketingActor(c)
+	lease, err := svc.Reserve(ctx, who, "owner", "", in.Channel, in.Brief, cost)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	defer svc.Release(ctx, who, lease)
+	days, err := s.Menu.CustomerMenu(ctx)
 	if err != nil {
 		s.fail(c, err)
 		return
@@ -163,6 +175,7 @@ func (s *Server) marketingStatus(c *gin.Context) {
 		return
 	}
 	status := svc.Status()
+	status["agent"] = svc.DraftCost() > 0
 	entries, err := s.Secrets.List(ctx)
 	if err != nil {
 		s.fail(c, err)
@@ -223,4 +236,38 @@ func (s *Server) providerConsent(c *gin.Context) {
 	default:
 		c.AbortWithStatus(404)
 	}
+}
+
+func (s *Server) marketingSecurity(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	if c.GetHeader("X-MD-Mobile") != "" {
+		c.AbortWithStatus(403)
+		return
+	}
+	ctx := c.Request.Context()
+	who := marketingActor(c)
+	if c.Request.Method == http.MethodPost {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 512)
+		var in struct{ Action string }
+		if !bind(c, &in) {
+			return
+		}
+		if err := s.Marketing.Control(ctx, who, in.Action); err != nil {
+			s.fail(c, err)
+			return
+		}
+		c.Status(204)
+		return
+	}
+	svc, err := s.Marketing.Configured(ctx, s.Secrets, "agent")
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	data, err := svc.Security(ctx, who)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Data(200, "application/json", data)
 }
