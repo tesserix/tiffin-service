@@ -14,6 +14,8 @@ import (
 
 const driveScope = "https://www.googleapis.com/auth/drive.readonly"
 
+const exportScope = "https://www.googleapis.com/auth/drive.file"
+
 type pendingConsent struct {
 	Actor, State, Verifier, Target, Group, Registration string
 
@@ -57,6 +59,9 @@ func StartConsent(ctx context.Context, store *secrets.Store, actor, provider, ca
 		q.Set("code_challenge_method", "S256")
 		q.Set("code_challenge", base64.RawURLEncoding.EncodeToString(digest(p.Verifier)))
 		q.Set("scope", driveScope)
+		if group == "export" {
+			q.Set("scope", driveScope+" "+exportScope)
+		}
 		q.Set("access_type", "offline")
 		q.Set("prompt", "select_account consent")
 	case "facebook":
@@ -134,19 +139,30 @@ func (c Config) exchangeProvider(ctx context.Context, app map[string]string, pro
 		form.Set("grant_type", "authorization_code")
 		form.Set("code_verifier", p.Verifier)
 		token, err := c.tokenRequest(ctx, "https://oauth2.googleapis.com/token", form)
-		if err != nil || token.Refresh == "" || token.Scope != driveScope {
+		allowed := token.Scope == driveScope
+		if p.Group == "export" {
+			allowed = token.Scope == driveScope+" "+exportScope || token.Scope == exportScope+" "+driveScope
+		}
+		if err != nil || token.Refresh == "" || !allowed {
 			return nil, ErrOffline
 		}
 		var folder struct {
 			driveFile
-			Capabilities struct{ CanListChildren bool }
+			Capabilities struct{ CanListChildren, CanAddChildren bool }
 		}
-		data, err := c.request(ctx, driveBase+"/"+p.Target+"?supportsAllDrives=true&fields=id,mimeType,trashed,capabilities(canListChildren)", token.Access, "", nil, 8192)
+		data, err := c.request(ctx, driveBase+"/"+p.Target+"?supportsAllDrives=true&fields=id,mimeType,trashed,capabilities(canListChildren,canAddChildren)", token.Access, "", nil, 8192)
 		if err != nil || json.Unmarshal(data, &folder) != nil || folder.ID != p.Target || folder.Trashed ||
 			folder.MimeType != "application/vnd.google-apps.folder" || !folder.Capabilities.CanListChildren {
 			return nil, ErrOffline
 		}
-		return map[string]string{"folder": p.Target, "client": app["client"], "secret": app["secret"], "refresh": token.Refresh}, nil
+		fields := map[string]string{"folder": p.Target, "client": app["client"], "secret": app["secret"], "refresh": token.Refresh}
+		if p.Group == "export" {
+			if !folder.Capabilities.CanAddChildren {
+				return nil, ErrOffline
+			}
+			fields["export"] = "enabled"
+		}
+		return fields, nil
 	}
 
 	base := "https://graph.facebook.com/" + app["version"] + "/"

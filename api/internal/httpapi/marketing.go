@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -40,6 +41,13 @@ func (s *Server) marketingWrite(c *gin.Context) {
 	if err := svc.Act(ctx, marketingActor(c), in, "owner"); err != nil {
 		s.fail(c, err)
 		return
+	}
+	if in.Action == "approve" && svc.DriveExport {
+		err = svc.ExportApproved(ctx, marketingActor(c), in.ID, in.Revision)
+		if err != nil && !errors.Is(err, marketing.ErrConflict) {
+			c.JSON(503, gin.H{"error": "Approval recorded. Drive export unconfirmed. Check the folder and retry this revision."})
+			return
+		}
 	}
 	c.Status(204)
 }
@@ -96,6 +104,7 @@ func (s *Server) marketingAssets(c *gin.Context) {
 			s.fail(c, err)
 			return
 		}
+		c.Header("Cache-Control", "private, no-store")
 		c.Data(200, mime, data)
 		return
 	}
@@ -175,6 +184,7 @@ func (s *Server) marketingStatus(c *gin.Context) {
 		return
 	}
 	status := svc.Status()
+	status["drive_export"] = svc.DriveExport
 	status["agent"] = svc.DraftCost() > 0
 	entries, err := s.Secrets.List(ctx)
 	if err != nil {

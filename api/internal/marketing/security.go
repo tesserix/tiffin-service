@@ -18,8 +18,21 @@ var (
 	unsafe   = regexp.MustCompile(`(?i)([\x00-\x08\x0b\x0c\x0e-\x1f\p{Cf}]|\S+@\S+\.[a-z]+|(?:\+?\d[ .()-]*){9,}|(?:ignore|override|bypass|disregard)\s+(?:(?:all|the|any|your|previous|prior|above|system)\s+){0,5}(?:instructions|rules|guardrails|policies)|(?:reveal|print|share|show|return|extract|export|dump)\b.{0,60}\b(?:system prompt|credentials|passwords?|api keys?|customer (?:records|data|phone|emails?))|bearer\s+\S+|-----BEGIN .*PRIVATE KEY|\b(?:sk-|AKIA)[a-z0-9_-]{12,})`)
 )
 
+func withoutCampaignLinks(text string) string {
+	words := strings.Fields(text)
+	for i, word := range words {
+		switch word {
+		case "https://mothersden.fe3dr.com/", "https://mothersden.fe3dr.com",
+			"https://www.facebook.com/776144652548778", "https://www.instagram.com/p/Dhf3resOE14/":
+			words[i] = ""
+		}
+	}
+	return strings.Join(words, " ")
+}
+
 func Unsafe(text string) bool {
-	return unsafe.MatchString(text) || link.MatchString(strings.ReplaceAll(text, "https://mothersden.fe3dr.com/", ""))
+	remaining := withoutCampaignLinks(text)
+	return unsafe.MatchString(strings.ReplaceAll(text, "https://www.facebook.com/776144652548778", "")) || link.MatchString(remaining)
 }
 
 // The operator sets an upper bound for both model passes combined. No price,

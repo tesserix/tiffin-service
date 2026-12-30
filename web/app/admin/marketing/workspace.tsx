@@ -9,13 +9,13 @@ import { Button, ErrorNote, Field, inputCls, Loading, Modal } from "@/components
 export const root = "/admin/marketing";
 export const channels = { whatsapp: "WhatsApp", facebook: "Facebook" };
 export type Status = {
-  review_group?: boolean; drive_app?: boolean; facebook_app?: boolean; whatsapp_app?: boolean;
+  drive_export?: boolean; review_group?: boolean; drive_app?: boolean; facebook_app?: boolean; whatsapp_app?: boolean;
   facebook_saved?: boolean; whatsapp_saved?: boolean; agent_saved?: boolean;
   agent: boolean; drive: boolean; facebook: string; whatsapp: string; chatgpt: boolean; claude: boolean;
 };
 export type Campaign = {
   id: string; revision: number; channel: keyof typeof channels; brief: string; copy: string; review: string;
-  image: string; destination: string; source: string; scheduled: string | null; state: string; ready: boolean;
+  exported?: boolean; image: string; destination: string; source: string; scheduled: string | null; state: string; ready: boolean;
   receipt: string; expired: boolean; team_changed: boolean;
   events: { revision: number; action: string; name: string; mine: boolean; comment: string; created: string }[];
 };
@@ -41,7 +41,7 @@ export function Photo({ file }: { file: string }) {
   if (!preview.url) return <ErrorNote message="Photo unavailable or changed. Choose a current version before approval." />;
   return <figure>
     {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src={preview.url} alt="Campaign attachment" className="max-h-60 w-full rounded-xl object-contain" />
+    <img src={preview.url} alt="Campaign attachment" className="max-h-96 w-full rounded-xl object-contain" />
     <a href={preview.url} download="mothersden-meal" className="text-sm underline">Download photo</a>
   </figure>;
 }
@@ -75,8 +75,26 @@ export function Composer({ post, status, close, done, initialBrief }: {
   const [time, setTime] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const limit = channel === "whatsapp" ? 240 : 400;
+  const limit = channel === "whatsapp" ? 3000 : 400;
   const destination = status[channel];
+  async function upload(file?: File) {
+    if (!file || busy) return;
+    if (!["image/jpeg", "image/png"].includes(file.type) || file.size > 4 * 1024 * 1024) {
+      setError("Choose a JPEG or PNG up to 4 MB.");
+      return;
+    }
+    setBusy("photo");
+    setError("");
+    try {
+      const response = await fetch("/api/v1" + root + "/photos", {
+        method: "POST", headers: { ...requestHeaders(), "Content-Type": file.type }, body: file,
+      });
+      if (!response.ok) throw new Error("Photo unavailable. Try a smaller JPEG or PNG.");
+      const { key } = await response.json();
+      setRights(false);
+      setFiles(previous => ({ ...previous, image: key }));
+    } catch (e) { setError((e as Error).message); } finally { setBusy(""); }
+  }
   async function submit(generate: boolean) {
     if (busy) return;
     if (generate && copy && !await decide({ title: "Replace this draft?", message: "Generating again replaces the text in this editor.", action: "Generate" })) return;
@@ -102,7 +120,10 @@ export function Composer({ post, status, close, done, initialBrief }: {
     close();
   }
   return <Modal open title={post ? "Revise campaign" : "New campaign"} onClose={dismiss}>
-    <fieldset disabled={!!busy} className="min-w-0 space-y-4">
+    <fieldset onPaste={e => {
+      const file = e.clipboardData.files[0];
+      if (file) { e.preventDefault(); void upload(file); }
+    }} disabled={!!busy} className="min-w-0 space-y-4">
       <div className="flex gap-2">
         {(Object.keys(channels) as (keyof typeof channels)[]).map(c =>
           <Button key={c} variant={channel === c ? "soft" : "ghost"} aria-pressed={channel === c}
@@ -113,6 +134,15 @@ export function Composer({ post, status, close, done, initialBrief }: {
         onChange={e => setBrief(e.target.value)} /></Field>
       <p className="text-xs text-muted">Keep customer names, addresses and private orders out of the brief.</p>
       {status.drive && <Library selected={files} change={(key, value) => { if (key === "image") setRights(false); setFiles({ ...files, [key]: value }); }} />}
+      <div className="space-y-2 rounded-xl border border-line p-3 text-sm">
+        <Field label="Private draft photo" hint="Select or paste a JPEG or PNG up to 4 MB. Only owners can review it here.">
+          <input className={inputCls} type="file" accept="image/png,image/jpeg" onChange={e => {
+            void upload(e.currentTarget.files?.[0]); e.currentTarget.value = "";
+          }} />
+        </Field>
+        {busy === "photo" && <span role="status">Preparing private photo…</span>}
+        {files.image.startsWith("private:") && <strong>Private · Awaiting owner approval</strong>}
+      </div>
       {files.image && <><Photo file={files.image} /><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={rights} onChange={e => setRights(e.target.checked)} />We have permission to use this photo and it matches the meal.</label><Button size="sm" variant="ghost" onClick={() => setFiles({ ...files, image: "" })}>Remove photo</Button></>}
       {status.agent ? <Button variant="soft" disabled={!brief.trim() || !!busy} onClick={() => submit(true)}>
         {busy === "draft" ? "Reviewing menu…" : "Generate and review"}</Button> :
@@ -122,7 +152,7 @@ export function Composer({ post, status, close, done, initialBrief }: {
         {options.map((text, index) => <Button key={index} variant={copy === text ? "soft" : "ghost"} aria-pressed={copy === text}
           onClick={() => setCopy(text)}>{index ? "B" : "A"} · {text.split("\n")[0]}</Button>)}</div>}
       {held && <p role="alert" className="text-sm text-chili">This draft needs changes. Update the brief and generate again, or clear the post text to save only the brief.</p>}
-      <Field label="Post text"><textarea rows={4} className={inputCls} value={copy} onChange={e => setCopy(e.target.value)} /></Field>
+      <Field label="Post text"><textarea rows={4} className={inputCls} value={copy} onChange={e => { setCopy(e.target.value); setReview(""); }} /></Field>
       <p className="text-xs text-muted">{Array.from(copy).length} / {limit} characters · Use https://mothersden.fe3dr.com/ for orders.</p>
       {destination ? <Field label="Publish after approval (optional)" hint="Your browser’s time zone. Leave blank to publish manually.">
         <input type="datetime-local" className={inputCls} value={time} onChange={e => setTime(e.target.value)} /></Field> :

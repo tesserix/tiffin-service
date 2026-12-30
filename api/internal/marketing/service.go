@@ -16,7 +16,7 @@ import (
 )
 
 var (
-	ErrInput    = errors.New("check the brief, channel, post length and links. Only mothersden.fe3dr.com links are allowed")
+	ErrInput    = errors.New("check the brief, channel, post length and links. Use only approved Mother’s Den links")
 	ErrConflict = errors.New("refresh the campaign and check the revision, owner approvals and destination")
 	ErrOffline  = errors.New("connection unavailable. Check the integration settings or compose manually")
 	ErrDelivery = errors.New("delivery is unconfirmed. Check the destination before creating another post")
@@ -69,7 +69,7 @@ func (s *Service) Board(ctx context.Context, who Actor) (json.RawMessage, error)
 	var data json.RawMessage
 	err := s.owner(ctx, who, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `with posts as (
-			select p.id,p.revision,p.channel,p.brief,p.caption as copy,p.source,p.review,p.image,p.destination,
+			select p.id,p.revision,p.channel,p.brief,p.caption as copy,p.source,p.review,p.image,p.exported,p.destination,
 				coalesce(p.scheduled<now()-interval '15 minutes',false) expired,p.scheduled,p.updated,p.state,p.receipt,marketing_ready(p.id) ready,
 				p.team_version<>(select coalesce(max(id),0) from role_changes) team_changed,
 				coalesce((select jsonb_agg(jsonb_build_object('revision',e.revision,'action',e.action,'name',u.name,
@@ -84,13 +84,13 @@ func (s *Service) Board(ctx context.Context, who Actor) (json.RawMessage, error)
 }
 
 func validCopy(channel, caption string) bool {
-	limit := 240
+	limit := 3000
 	if channel == "facebook" {
 		limit = 400
 	} else if channel != "whatsapp" {
 		return false
 	}
-	remaining := strings.ReplaceAll(caption, "https://mothersden.fe3dr.com/", "")
+	remaining := withoutCampaignLinks(caption)
 	return !link.MatchString(remaining) && len([]rune(caption)) <= limit
 }
 
@@ -128,7 +128,7 @@ func (s *Service) Act(ctx context.Context, who Actor, in Input, source string) e
 		switch in.Action {
 		case "save":
 			if in.Brief == "" || len([]rune(in.Brief)) > 1000 || !validCopy(in.Channel, in.Copy) || len([]rune(in.Review)) > 1200 ||
-				(in.Image != "" && (!assetKey.MatchString(in.Image) || !s.driveEnabled())) {
+				(in.Image != "" && !privateKey.MatchString(in.Image) && (!assetKey.MatchString(in.Image) || !s.driveEnabled())) {
 				return ErrInput
 			}
 			dest = s.destination(in.Channel)
@@ -140,7 +140,7 @@ func (s *Service) Act(ctx context.Context, who Actor, in Input, source string) e
 				values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,(select coalesce(max(id),0) from role_changes))
 				on conflict(id) do update set revision=excluded.revision,author=excluded.author,brief=excluded.brief,
 				channel=excluded.channel,caption=excluded.caption,destination=excluded.destination,image=excluded.image,
-				review=excluded.review,scheduled=excluded.scheduled,team_version=excluded.team_version,updated=clock_timestamp()`,
+				export_id='',exported=false,review=excluded.review,scheduled=excluded.scheduled,team_version=excluded.team_version,updated=clock_timestamp()`,
 				in.ID, rev, who.ID, in.Brief, in.Channel, in.Copy, dest, in.Image, in.Review, source, in.Scheduled)
 			in.Comment = in.Copy
 		case "comment", "changes":

@@ -17,6 +17,9 @@ import (
 )
 
 type Config struct {
+	Photos      PhotoStore
+	DriveExport bool
+
 	ChatGPTCallback, ClaudeCallback string
 
 	Worker, WorkerToken string
@@ -180,7 +183,7 @@ func (c Config) publish(ctx context.Context, job delivery) (string, error) {
 	var mime string
 	if job.Image != "" {
 		var err error
-		photo, mime, err = c.asset(ctx, job.Image, "image")
+		photo, mime, err = c.Image(ctx, job.Image)
 		if err != nil {
 			return "", err
 		}
