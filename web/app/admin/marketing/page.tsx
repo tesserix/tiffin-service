@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { useLoad } from "@/lib/useLoad";
 import { useDecision } from "@/components/Decision";
 import { Button, Card, Chip, ErrorNote, Field, inputCls, Loading, Modal } from "@/components/ui";
+import { ManageConnections } from "./connections";
 import { Leads } from "./leads";
 import { channels, Composer, Photo, root, type Campaign, type Status } from "./workspace";
 
@@ -56,6 +57,7 @@ function Connections({ board, status, reload }: { board: Board; status: Status; 
     {Object.entries({ "Google Drive": status.drive, "Drafting agent": status.agent, Facebook: status.facebook, WhatsApp: status.whatsapp })
       .map(([name, value]) => <div key={name} className="flex flex-wrap items-center justify-between gap-1">{name}
         <Chip tone={value ? "good" : "neutral"}>{value ? "Configured" : typeof value === "string" ? "Manual" : "Setup needed"}</Chip></div>)}
+    <ManageConnections status={status} reload={reload} />
     <details className="border-t border-line pt-3">
       <summary className="cursor-pointer font-semibold">My assistants</summary>
       <p className="my-3 text-muted">While signed in here, add this MCP server in your assistant and approve access here. Each connection can submit briefs for eight hours.</p>

@@ -87,7 +87,14 @@ DO $$ BEGIN
  IF NOT marketing_ready(md_actor()) OR EXISTS(SELECT FROM marketing_claim('123',''))
  THEN RAISE EXCEPTION 'approval or worker boundary'; END IF;
 END $$;
+INSERT INTO secrets(name,ciphertext) VALUES ('marketing_facebook','fixture'),('unrelated','fixture');
 SET LOCAL md.scope='marketing';
+DO $$ BEGIN
+ IF (SELECT count(*) FROM secrets)<>1 OR NOT EXISTS(SELECT FROM secrets WHERE name='marketing_facebook')
+ THEN RAISE EXCEPTION 'worker secret scope'; END IF;
+ UPDATE secrets SET ciphertext='changed';
+ IF FOUND THEN RAISE EXCEPTION 'worker secret write'; END IF;
+END $$;
 DO $$
 DECLARE candidate uuid;
 BEGIN
@@ -106,6 +113,7 @@ SET LOCAL md.scope='customer';
 SET LOCAL md.actor='00000000-0000-0000-0000-000000000001';
 SET LOCAL md.email='customer@example.test';
 DO $$ BEGIN
+ IF EXISTS(SELECT FROM secrets) THEN RAISE EXCEPTION 'customer read secrets'; END IF;
  IF EXISTS(SELECT FROM marketing_posts) OR EXISTS(SELECT FROM marketing_events) THEN RAISE EXCEPTION 'customer can read campaigns'; END IF;
  IF EXISTS(SELECT FROM expense_allocations) OR EXISTS(SELECT FROM expense_balances)
     OR EXISTS(SELECT FROM expense_splits) OR EXISTS(SELECT FROM expense_settlements)

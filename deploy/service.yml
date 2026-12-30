@@ -1,6 +1,10 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: Mother’s Den production API and static storefront
 Parameters:
+  MarketingWorkerUrl:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|https://[a-zA-Z0-9.-]+(/[a-zA-Z0-9/_-]*)?'
   MarketingSchedule:
     Type: String
     Default: DISABLED
@@ -636,7 +640,7 @@ Resources:
       Handler: bootstrap
       MemorySize: 512
       Timeout: 25
-      ReservedConcurrentExecutions: 16
+      ReservedConcurrentExecutions: 7
       Code:
         S3Bucket: mothersden-releases-838547582458
         S3Key: !Sub 'api/${Release}.zip'
@@ -649,6 +653,7 @@ Resources:
         Variables:
           LOG_KEY: !Sub '{{resolve:secretsmanager:${LogEncryption}:SecretString}}'
           RUST_LOG: "off"
+          MARKETING_WORKER: !Ref MarketingWorkerUrl
           MARKETING_SCHEDULE: !Ref MarketingSchedule
           APP_ENV: production
           AUTH_MODE: cognito

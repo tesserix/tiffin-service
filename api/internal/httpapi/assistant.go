@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/tesserix/tiffin-service/api/internal/db"
 	"github.com/tesserix/tiffin-service/api/internal/marketing"
 )
 
@@ -53,10 +54,15 @@ func (s *Server) assistantRoutes(r *gin.Engine, ad *gin.RouterGroup) {
 		})
 	})
 	public.GET("/api/v1/marketing/authorize", func(c *gin.Context) {
+		svc, err := s.Marketing.Configured(db.MarketingClients(c.Request.Context()), s.Secrets, "claude", "chatgpt")
+		if err != nil {
+			s.fail(c, err)
+			return
+		}
 		q := c.Request.URL.Query()
 		req := marketing.Consent{Client: q.Get("client_id"), Redirect: q.Get("redirect_uri"), Challenge: q.Get("code_challenge")}
 		if q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" || q.Get("resource") != resource ||
-			q.Get("scope") != scope || q.Get("state") == "" || len(q.Get("state")) > 1024 || !s.Marketing.Allowed(req) {
+			q.Get("scope") != scope || q.Get("state") == "" || len(q.Get("state")) > 1024 || !svc.Allowed(req) {
 			c.JSON(400, gin.H{"error": "invalid_request"})
 			return
 		}
@@ -68,7 +74,12 @@ func (s *Server) assistantRoutes(r *gin.Engine, ad *gin.RouterGroup) {
 			c.JSON(400, gin.H{"error": "invalid_request"})
 			return
 		}
-		token, err := s.Marketing.Exchange(c.Request.Context(), c.PostForm("client_id"), c.PostForm("redirect_uri"), c.PostForm("code"), c.PostForm("code_verifier"))
+		svc, err := s.Marketing.Configured(db.MarketingClients(c.Request.Context()), s.Secrets, "claude", "chatgpt")
+		if err != nil {
+			s.fail(c, err)
+			return
+		}
+		token, err := svc.Exchange(c.Request.Context(), c.PostForm("client_id"), c.PostForm("redirect_uri"), c.PostForm("code"), c.PostForm("code_verifier"))
 		if err != nil {
 			c.JSON(400, gin.H{"error": "invalid_grant"})
 			return
@@ -91,7 +102,12 @@ func (s *Server) assistantConsent(c *gin.Context) {
 		c.AbortWithStatus(400)
 		return
 	}
-	code, err := s.Marketing.Consent(c.Request.Context(), marketingActor(c), in.Consent)
+	svc, err := s.Marketing.Configured(c.Request.Context(), s.Secrets, "claude", "chatgpt")
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	code, err := svc.Consent(c.Request.Context(), marketingActor(c), in.Consent)
 	if err != nil {
 		s.fail(c, err)
 		return
@@ -111,7 +127,12 @@ func (s *Server) assistantCall(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	who, client, err := s.Marketing.Principal(ctx, token)
+	svc, err := s.Marketing.Configured(db.MarketingClients(ctx), s.Secrets, "claude", "chatgpt")
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	who, client, err := svc.Principal(ctx, token)
 	if err != nil {
 		c.Header("WWW-Authenticate", `Bearer resource_metadata="`+issuer+`/.well-known/oauth-protected-resource/api/v1/marketing/mcp", scope="`+scope+`"`)
 		c.AbortWithStatus(401)
@@ -167,15 +188,21 @@ func (s *Server) assistantCall(c *gin.Context) {
 		}
 		id[6], id[8] = id[6]&15|64, id[8]&63|128
 		in := marketing.Input{ID: fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:]), Action: "save", Brief: args.Brief, Channel: args.Channel}
+		ctx = db.WithActor(ctx, who.ID, who.Email, true)
+		svc, err = svc.Configured(ctx, s.Secrets, "agent", "facebook", "whatsapp")
+		if err != nil {
+			s.fail(c, err)
+			return
+		}
 		if days, err := s.Menu.CustomerMenu(ctx); err == nil {
-			if d, err := s.Marketing.Draft(ctx, in, days); err == nil {
+			if d, err := svc.Draft(ctx, in, days); err == nil {
 				in.Review = d.Review
 				if !d.Held {
 					in.Copy = d.Copy
 				}
 			}
 		}
-		if err := s.Marketing.Act(ctx, who, in, client); err != nil {
+		if err := svc.Act(ctx, who, in, client); err != nil {
 			reply["error"] = gin.H{"code": -32603, "message": "Could not submit. Check the owner workspace."}
 			break
 		}

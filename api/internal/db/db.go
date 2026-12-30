@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -124,4 +125,18 @@ func AcceptanceWorker(ctx context.Context) context.Context {
 // MarketingWorker allows only approved delivery claims and receipts.
 func MarketingWorker(ctx context.Context) context.Context {
 	return context.WithValue(ctx, identityKey{}, identity{"", "", "marketing"})
+}
+
+func MarketingClients(ctx context.Context) context.Context {
+	return context.WithValue(ctx, identityKey{}, identity{"", "", "marketing_clients"})
+}
+
+// ReleaseIdle returns database slots before Lambda freezes the process.
+// An acquired connection belongs to another operation and must not be closed.
+func ReleaseIdle(pool *pgxpool.Pool) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	for _, idle := range pool.AcquireAllIdle(ctx) {
+		_ = idle.Hijack().Close(ctx)
+	}
 }
