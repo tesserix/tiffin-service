@@ -138,3 +138,43 @@ func (s *Store) Selected(ctx context.Context, names []string) (map[string]string
 	}
 	return values, rows.Err()
 }
+
+// ReplacePending commits a provider credential only if its original pending
+// request still exists. A competing callback or disconnect invalidates it.
+func (s *Store) ReplacePending(ctx context.Context, pending, expected, name, value string) error {
+	if !namePattern.MatchString(name) || value == "" || expected == "" {
+		return ErrInvalid
+	}
+	sealed, err := s.box.seal(name, []byte(value))
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var raw []byte
+		err := tx.QueryRow(ctx, "delete from secrets where name=$1 and updated_at > now()-interval '10 minutes' returning ciphertext", pending).Scan(&raw)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		plain, err := s.box.open(pending, raw)
+		if err != nil || string(plain) != expected {
+			return ErrInvalid
+		}
+		_, err = tx.Exec(ctx, `insert into secrets(name,ciphertext) values($1,$2)
+			on conflict(name) do update set ciphertext=excluded.ciphertext,updated_at=now()`, name, sealed)
+		return err
+	})
+}
+
+func (s *Store) Disconnect(ctx context.Context, pending, name string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		for _, key := range []string{pending, name} {
+			if _, err := tx.Exec(ctx, "delete from secrets where name=$1", key); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

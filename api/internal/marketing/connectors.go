@@ -31,7 +31,11 @@ func (c Config) callback(client string) string {
 
 func (c Config) Allowed(req Consent) bool {
 	challenge, err := base64.RawURLEncoding.Strict().DecodeString(req.Challenge)
-	return err == nil && len(challenge) == 32 && req.Redirect != "" && req.Redirect == c.callback(req.Client)
+	return err == nil && len(challenge) == 32 && c.Registered(req.Client, req.Redirect)
+}
+
+func (c Config) Registered(client, redirect string) bool {
+	return redirect != "" && redirect == c.callback(client)
 }
 
 func digest(value string) []byte {

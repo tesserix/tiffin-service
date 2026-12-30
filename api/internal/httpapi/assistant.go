@@ -47,12 +47,14 @@ func (s *Server) assistantRoutes(r *gin.Engine, ad *gin.RouterGroup) {
 	})
 	public.GET("/.well-known/oauth-authorization-server", func(c *gin.Context) {
 		c.JSON(200, gin.H{
+			"registration_endpoint": issuer + "/api/v1/marketing/register", "authorization_response_iss_parameter_supported": true,
 			"issuer": issuer, "authorization_endpoint": issuer + "/api/v1/marketing/authorize",
 			"token_endpoint": issuer + "/api/v1/marketing/token", "response_types_supported": []string{"code"},
 			"grant_types_supported": []string{"authorization_code"}, "code_challenge_methods_supported": []string{"S256"},
 			"token_endpoint_auth_methods_supported": []string{"none"}, "scopes_supported": []string{scope},
 		})
 	})
+	public.POST("/api/v1/marketing/register", s.registerAssistant)
 	public.GET("/api/v1/marketing/authorize", func(c *gin.Context) {
 		svc, err := s.Marketing.Configured(db.MarketingClients(c.Request.Context()), s.Secrets, "claude", "chatgpt")
 		if err != nil {
@@ -88,6 +90,32 @@ func (s *Server) assistantRoutes(r *gin.Engine, ad *gin.RouterGroup) {
 	})
 	public.POST("/api/v1/marketing/mcp", s.assistantCall)
 	public.GET("/api/v1/marketing/mcp", func(c *gin.Context) { c.Status(405) })
+}
+
+// Return only pre-registered public clients. Never persist arbitrary callback URLs.
+func (s *Server) registerAssistant(c *gin.Context) {
+	var in struct {
+		Redirects []string `json:"redirect_uris"`
+		Method    string   `json:"token_endpoint_auth_method"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	svc, err := s.Marketing.Configured(db.MarketingClients(c.Request.Context()), s.Secrets, "claude", "chatgpt")
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	if len(in.Redirects) == 1 && in.Method == "none" {
+		for _, id := range []string{"claude", "chatgpt"} {
+			if svc.Registered(id, in.Redirects[0]) {
+				c.JSON(201, gin.H{"client_id": id, "redirect_uris": in.Redirects, "token_endpoint_auth_method": "none",
+					"grant_types": []string{"authorization_code"}, "response_types": []string{"code"}, "scope": scope})
+				return
+			}
+		}
+	}
+	c.JSON(400, gin.H{"error": "invalid_client_metadata"})
 }
 
 func (s *Server) assistantConsent(c *gin.Context) {

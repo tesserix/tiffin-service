@@ -81,3 +81,20 @@ func TestAssistantOnlySubmitsBriefAfterPersonalConsent(t *testing.T) {
 	a.must("POST", admin+"/disconnect", owner, map[string]string{"client_id": "claude"}, 204)
 	send("POST", root+"mcp", response.Token, "{}", 401)
 }
+
+func TestAssistantRegistrationOnlyAcceptsKnownPublicClients(t *testing.T) {
+	a := newApp(t, true)
+	for callback, want := range map[string]int{
+		"https://claude.ai/api/mcp/auth_callback":      201,
+		"https://claude.ai/api/mcp/auth_callback.evil": 400,
+		"https://other.test/":                          400,
+	} {
+		req := httptest.NewRequest("POST", "/api/v1/marketing/register", strings.NewReader(`{"redirect_uris":["`+callback+`"],"token_endpoint_auth_method":"none"}`))
+		req.Header.Set("X-Portal", "admin-mothersden.fe3dr.com")
+		out := httptest.NewRecorder()
+		a.h.ServeHTTP(out, req)
+		if out.Code != want || (want == 201 && !strings.Contains(out.Body.String(), `"client_id":"claude"`)) {
+			t.Fatalf("unexpected registration response %d", out.Code)
+		}
+	}
+}
