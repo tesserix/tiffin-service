@@ -105,4 +105,18 @@ DO $$ BEGIN
  IF (SELECT balance FROM personal_expense_balance()) IS DISTINCT FROM -500
  THEN RAISE EXCEPTION 'wrong personal balance'; END IF;
 END $$;
+INSERT INTO meal_subscriptions(actor,interest) VALUES(md_actor(),'solo');
+SET LOCAL md.actor='00000000-0000-0000-0000-000000000002';
+SET LOCAL md.email='driver@example.test';
+DO $$ BEGIN
+ IF EXISTS(SELECT FROM meal_subscriptions) THEN RAISE EXCEPTION 'foreign subscription visible'; END IF;
+END $$;
+SET LOCAL md.scope='vendor';
+SET LOCAL md.actor='00000000-0000-0000-0000-000000000003';
+SET LOCAL md.email='owner@example.test';
+DO $$ BEGIN
+ IF (SELECT count(*) FROM meal_subscriptions)<>1 THEN RAISE EXCEPTION 'owner cannot see sign-ups'; END IF;
+ DELETE FROM meal_subscriptions;
+ IF FOUND THEN RAISE EXCEPTION 'owner changed customer consent'; END IF;
+END $$;
 ROLLBACK;

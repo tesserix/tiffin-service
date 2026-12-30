@@ -1,5 +1,6 @@
 """Exercise the exported portals with isolated synthetic identities in Chrome."""
 import json
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -24,6 +25,7 @@ def check(browser, staff, width, picture):
         submitted = []
         expenses = []
         campaigns = []
+        preference = {"interest": ""}
         portions = [dict(size=size, pieces=count, amount=ml, revision=1)
                     for size, count, ml in [("small", 2, 250), ("medium", 3, 500), ("large", 5, 750)]]
         failures = {320: [503], 768: [503, 503]}.get(width, [])
@@ -106,6 +108,21 @@ def check(browser, staff, width, picture):
                     avg_rating=0, per_day=[], top_items=[]))
             if path == "/api/v1/admin/queue":
                 return route.fulfill(json={"cards": []})
+            if path == "/api/v1/me/meal-updates":
+                if route.request.method == "GET":
+                    return route.fulfill(json=preference)
+                if route.request.method == "PUT":
+                    assert route.request.post_data_json == {"interest": "two", "consent": True}
+                    preference["interest"] = "two"
+                else:
+                    assert route.request.method == "DELETE"
+                    preference["interest"] = ""
+                return route.fulfill(status=204)
+            if path == "/api/v1/admin/marketing/subscribers":
+                return route.fulfill(json={"subscribers": []})
+            if path == "/api/v1/admin/marketing/leads":
+                return route.fulfill(json={"leads": [dict(name="Local Hub", segment="Community centres",
+                    reason="Group meals", km=4, source="https://www.openstreetmap.org/way/4")]})
             if path == "/api/v1/admin/marketing/status":
                 return route.fulfill(json=dict(drive=False, agent=False, facebook="", whatsapp="", claude=False, chatgpt=False))
             if path == "/api/v1/admin/marketing":
@@ -213,6 +230,10 @@ def check(browser, staff, width, picture):
             expect(page.get_by_text("Our lunch menu is ready.", exact=True)).to_be_visible()
             expect(page.get_by_role("button", name="Publish now")).to_have_count(0)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.get_by_role("button", name="Find local leads").click()
+            expect(page.get_by_text("Local Hub", exact=True)).to_be_visible()
+            page.get_by_role("button", name="Create brief").click()
+            expect(page.get_by_label("Campaign brief")).to_have_value(re.compile(".*Group meals.*"))
             page.goto("http://localhost:4173/admin/inventory")
             expect(page.get_by_label("Quantity")).to_have_count(0)
             page.get_by_label("What did you buy?").fill("Fuel")
@@ -317,6 +338,11 @@ def check(browser, staff, width, picture):
             confirmation = page.get_by_role("status").filter(has_text="Order received")
             expect(confirmation).to_contain_text("$16.50")
             expect(confirmation).to_contain_text(user["email"])
+            page.goto("http://localhost:4173/meal-updates")
+            page.get_by_label("Weeknight dinners for two").check()
+            page.get_by_role("button", name="Subscribe by email").click()
+            page.get_by_role("button", name="Unsubscribe").click()
+            expect(page.get_by_role("button", name="Subscribe by email")).to_be_visible()
             page.goto("http://localhost:4173/expenses")
             expect(page.get_by_role("combobox", name="Paid by")).to_have_count(0)
             page.get_by_label("What did you buy?").fill("Milk")

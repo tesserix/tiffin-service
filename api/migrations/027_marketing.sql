@@ -110,3 +110,14 @@ END $$;
 REVOKE ALL ON FUNCTION marketing_revoke_owner() FROM PUBLIC;
 CREATE TRIGGER revoke_marketing_access AFTER DELETE ON admin_emails
  FOR EACH ROW EXECUTE FUNCTION marketing_revoke_owner();
+
+CREATE TABLE meal_subscriptions (
+ actor uuid PRIMARY KEY REFERENCES users ON DELETE CASCADE,
+ interest text NOT NULL CHECK(interest IN ('solo','two','student','group')),
+ consented_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+ALTER TABLE meal_subscriptions ENABLE ROW LEVEL SECURITY;
+CREATE POLICY own_subscription ON meal_subscriptions
+ USING(actor=md_actor() AND current_setting('md.scope',true)='customer'
+ AND EXISTS(SELECT FROM users WHERE id=md_actor() AND email=current_setting('md.email',true)));
+CREATE POLICY review_subscriptions ON meal_subscriptions FOR SELECT USING(md_vendor());

@@ -61,3 +61,10 @@ class DraftContract(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first.kwargs["tenant"], "mothersden")
         self.assertNotEqual(first.kwargs["run_id"], second.kwargs["run_id"])
         self.assertIn("Plan dinner.", second.args[1])
+
+
+class AudienceTests(unittest.TestCase):
+    def test_primary_and_secondary_audiences(self):
+        guidance = definition("fixture").agent.instructions.lower()
+        for term in ("meals for one", "working couples", "students", "partnership"):
+            self.assertIn(term, guidance)

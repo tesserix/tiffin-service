@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { useLoad } from "@/lib/useLoad";
 import { useDecision } from "@/components/Decision";
 import { Button, Card, Chip, ErrorNote, Field, inputCls, Loading, Modal } from "@/components/ui";
+import { Leads } from "./leads";
 import { channels, Composer, Photo, root, type Campaign, type Status } from "./workspace";
 
 type Board = { posts: Campaign[]; owners: number; connections: Record<string, string> };
@@ -143,6 +144,7 @@ function Review({ post: p, owners, status, edit, reload }: {
 export default function Marketing() {
   const { data, error, reload } = useLoad(() => Promise.all([api<Board>(root), api<Status>(root + "/status")]), "");
   const [editor, setEditor] = useState<Campaign | "new" | null>(null);
+  const [seed, setSeed] = useState("");
   const [filter, setFilter] = useState("All");
   useEffect(() => {
     const timer = setInterval(() => { if (!document.hidden) reload(); }, 60000);
@@ -156,11 +158,12 @@ export default function Marketing() {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h1 className="text-2xl font-bold">Marketing</h1><p className="text-sm text-muted">Every post needs approval from all {board.owners} owners.</p></div>
       <div className="flex gap-2"><Button variant="ghost" aria-label="Refresh campaigns" onClick={reload}><RefreshCw size={16} /></Button>
-        <Button onClick={() => setEditor("new")}><Plus size={17} />New campaign</Button></div>
+        <Button onClick={() => { setSeed(""); setEditor("new"); }}><Plus size={17} />New campaign</Button></div>
     </div>
     <ErrorNote message={error} />
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="min-w-0 space-y-4">
+        <Leads start={brief => { setSeed(brief); setEditor("new"); }} />
         <div className="flex flex-wrap gap-2">{Object.entries(groups).map(([key, list]) =>
           <Button key={key} size="sm" aria-pressed={filter === key} variant={filter === key ? "soft" : "ghost"} onClick={() => setFilter(key)}>{key} · {list.length}</Button>)}</div>
         {!groups[filter].length && <Card className="py-12 text-center"><Megaphone className="mx-auto mb-3 text-brand" />
@@ -170,7 +173,7 @@ export default function Marketing() {
       </div>
       <Connections board={board} status={status} reload={reload} />
     </div>
-    {editor && <Composer post={editor === "new" ? undefined : editor} status={status} close={() => setEditor(null)}
+    {editor && <Composer initialBrief={editor === "new" ? seed : ""} post={editor === "new" ? undefined : editor} status={status} close={() => setEditor(null)}
       done={() => { setEditor(null); setFilter("All"); reload(); }} />}
   </div>;
 }

@@ -78,3 +78,18 @@ func (s *Server) marketingAssets(c *gin.Context) {
 	}
 	c.JSON(200, gin.H{"assets": assets})
 }
+
+func (s *Server) marketingLeads(c *gin.Context) {
+	ctx := c.Request.Context()
+	cfg, err := s.Settings.Get(ctx)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	leads, err := s.Marketing.Leads(ctx, cfg.Kitchen, cfg.DeliveryRadius.ThresholdKm)
+	if err != nil {
+		c.JSON(503, gin.H{"error": "Local listings unavailable. Try again later."})
+		return
+	}
+	c.JSON(200, gin.H{"leads": leads})
+}

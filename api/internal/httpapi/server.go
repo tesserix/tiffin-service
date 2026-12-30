@@ -164,6 +164,9 @@ func New(d Deps) *gin.Engine {
 
 	me := v1.Group("", s.authn())
 	me.GET("/me", s.getMe)
+	me.GET("/me/meal-updates", s.mealUpdates)
+	me.PUT("/me/meal-updates", s.mealUpdates)
+	me.DELETE("/me/meal-updates", s.mealUpdates)
 	me.GET("/me/expenses", s.myExpenses)
 	me.POST("/me/expenses", s.submitExpense)
 	me.PUT("/me", s.putMe)
@@ -212,6 +215,8 @@ func New(d Deps) *gin.Engine {
 	cook.POST("/queue/:id/work", s.adminWork)
 	s.assistantRoutes(r, ad)
 	ad.GET("/marketing", s.marketingBoard)
+	ad.GET("/marketing/leads", s.marketingLeads)
+	ad.GET("/marketing/subscribers", s.subscribers)
 	ad.POST("/marketing", s.marketingWrite)
 	ad.POST("/marketing/draft", s.marketingDraft)
 	ad.GET("/marketing/assets", s.marketingAssets)

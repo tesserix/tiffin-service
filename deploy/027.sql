@@ -18,4 +18,5 @@ GRANT SELECT,INSERT ON marketing_events TO mothersden_app;
 GRANT EXECUTE ON FUNCTION marketing_ready(uuid),marketing_claim(text,text),marketing_finish(uuid,text) TO mothersden_app;
 GRANT SELECT,INSERT,UPDATE,DELETE ON marketing_grants TO mothersden_app;
 GRANT EXECUTE ON FUNCTION marketing_exchange(text,text,bytea,text,bytea),marketing_principal(bytea) TO mothersden_app;
+GRANT SELECT,INSERT,UPDATE,DELETE ON meal_subscriptions TO mothersden_app;
 COMMIT;

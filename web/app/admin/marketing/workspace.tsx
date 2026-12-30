@@ -55,13 +55,13 @@ function Library({ selected, change }: { selected: Record<string, string>; chang
   </div>;
 }
 
-export function Composer({ post, status, close, done }: {
-  post?: Campaign; status: Status; close: () => void; done: () => void;
+export function Composer({ post, status, close, done, initialBrief }: {
+  initialBrief?: string; post?: Campaign; status: Status; close: () => void; done: () => void;
 }) {
   const decide = useDecision();
   const [id] = useState(() => post?.id ?? crypto.randomUUID());
   const [channel, setChannel] = useState<keyof typeof channels>(post?.channel ?? "whatsapp");
-  const [brief, setBrief] = useState(post?.brief ?? "");
+  const [brief, setBrief] = useState(post?.brief ?? initialBrief ?? "");
   const [copy, setCopy] = useState(post?.copy ?? "");
   const [review, setReview] = useState(post?.review ?? "");
   const [options, setOptions] = useState<string[]>([]);
