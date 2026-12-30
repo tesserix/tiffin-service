@@ -325,6 +325,17 @@ def check(browser, staff, width, picture):
             page.get_by_label("Only reviewers can access this group").check()
             page.get_by_role("button", name="Save review group").click()
             expect(page.get_by_role("button", name="Change review group")).to_be_visible()
+            editor = page.get_by_label("Post to review", exact=True)
+            editor.fill("❤️ Dinner for two! 🍲🍲\nOrders open: 2 January 2027\nFirst deliveries: 4 January 2027\nhttps://mothersden.fe3dr.com/\nFollow us! " + "Thank you! " * 30)
+            page.get_by_role("button", name="Review my post", exact=True).click()
+            short = page.get_by_label("Suggested post", exact=True)
+            text = short.input_value()
+            assert "Dinner for two" in text and "2 January 2027" in text and "4 January 2027" in text
+            assert "🍲" not in text and "❤" not in text and len(text) <= 240
+            assert text.count("https://mothersden.fe3dr.com/") == 1
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.get_by_role("button", name="Start over", exact=True).click()
+            expect(editor).to_have_value("")
             page.get_by_role("button", name="New campaign").click()
             expect(page.get_by_label("Private draft photo")).to_be_visible()
             expect(page.get_by_role("button", name="Save approved photo to Drive")).to_have_count(0)

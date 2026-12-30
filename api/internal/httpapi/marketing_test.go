@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestMarketingRequiresEveryCurrentOwnerAndFreshApprovals(t *testing.T) {
+func TestMarketingRequiresAuthorAndAnotherCurrentOwner(t *testing.T) {
 	a := newApp(t, true)
 	owner := a.login("samyak.rout@gmail.com")
 	peer := a.login("second@example.test")
@@ -15,17 +15,24 @@ func TestMarketingRequiresEveryCurrentOwnerAndFreshApprovals(t *testing.T) {
 	a.must("GET", path, peer, nil, 403)
 	a.must("GET", path+"/leads", peer, nil, 403)
 	a.must("PUT", "/api/v1/admin/team", owner, map[string]any{"email": "second@example.test", "owner": true}, 204)
+	third := a.login("third@example.test")
+	for _, email := range []string{"third@example.test", "fourth@example.test"} {
+		a.must("PUT", "/api/v1/admin/team", owner, map[string]any{"email": email, "owner": true}, 204)
+	}
 	post := map[string]any{"id": "b1111111-1111-4111-8111-111111111111", "action": "save", "channel": "whatsapp", "brief": "Lunch", "copy": "Our lunch menu is ready."}
 	a.must("POST", path, owner, post, 204)
 	act := func(user, action string, rev, status int) {
 		t.Helper()
 		a.must("POST", path, user, map[string]any{"action": action, "id": post["id"], "revision": rev, "comment": "Check wording"}, status)
 	}
+	act(peer, "approve", 1, 204)
+	act(third, "approve", 1, 204)
+	act(peer, "handoff", 1, 409)
+	act(peer, "changes", 1, 204)
 	act(owner, "approve", 1, 204)
 	act(owner, "approve", 1, 204)
 	act(owner, "handoff", 1, 409)
 	act(peer, "comment", 1, 204)
-	act(peer, "changes", 1, 204)
 	act(owner, "handoff", 1, 409)
 	post["copy"], post["revision"] = "Explore our lunch menu.", 1
 	a.must("POST", path, peer, post, 204)
