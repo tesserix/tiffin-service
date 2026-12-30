@@ -247,9 +247,8 @@ func (s *Server) marketingSecurity(c *gin.Context) {
 	ctx := c.Request.Context()
 	who := marketingActor(c)
 	if c.Request.Method == http.MethodPost {
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 512)
 		var in struct{ Action string }
-		if !bind(c, &in) {
+		if !connectorJSON(c, &in, 512) {
 			return
 		}
 		if err := s.Marketing.Control(ctx, who, in.Action); err != nil {

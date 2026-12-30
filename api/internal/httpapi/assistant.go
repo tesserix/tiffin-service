@@ -24,7 +24,7 @@ func (s *Server) assistantRoutes(r *gin.Engine, ad *gin.RouterGroup) {
 	ad.POST("/marketing/consent", s.assistantConsent)
 	ad.POST("/marketing/disconnect", func(c *gin.Context) {
 		var in marketing.Consent
-		if !bind(c, &in) {
+		if !connectorJSON(c, &in, 16384) {
 			return
 		}
 		if err := s.Marketing.Disconnect(c.Request.Context(), marketingActor(c), in.Client); err != nil {
@@ -35,7 +35,7 @@ func (s *Server) assistantRoutes(r *gin.Engine, ad *gin.RouterGroup) {
 	})
 	public := r.Group("", func(c *gin.Context) {
 		c.Header("Cache-Control", "private, no-store")
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16384)
+		c.Header("X-Content-Type-Options", "nosniff")
 		if portal(c) != vendorHost || s.Marketing == nil {
 			c.AbortWithStatus(404)
 			return
@@ -56,12 +56,16 @@ func (s *Server) assistantRoutes(r *gin.Engine, ad *gin.RouterGroup) {
 	})
 	public.POST("/api/v1/marketing/register", s.registerAssistant)
 	public.GET("/api/v1/marketing/authorize", func(c *gin.Context) {
+		q, err := url.ParseQuery(c.Request.URL.RawQuery)
+		if err != nil || !singleValues(q) {
+			c.JSON(400, gin.H{"error": "invalid_request"})
+			return
+		}
 		svc, err := s.Marketing.Configured(db.MarketingClients(c.Request.Context()), s.Secrets, "claude", "chatgpt")
 		if err != nil {
 			s.fail(c, err)
 			return
 		}
-		q := c.Request.URL.Query()
 		req := marketing.Consent{Client: q.Get("client_id"), Redirect: q.Get("redirect_uri"), Challenge: q.Get("code_challenge")}
 		if q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" || q.Get("resource") != resource ||
 			q.Get("scope") != scope || q.Get("state") == "" || len(q.Get("state")) > 1024 || !svc.Allowed(req) {
@@ -72,7 +76,12 @@ func (s *Server) assistantRoutes(r *gin.Engine, ad *gin.RouterGroup) {
 			"code_challenge": {req.Challenge}, "state": {q.Get("state")}}.Encode())
 	})
 	public.POST("/api/v1/marketing/token", func(c *gin.Context) {
-		if c.PostForm("grant_type") != "authorization_code" || c.PostForm("resource") != resource {
+		body, ok := connectorBody(c, "application/x-www-form-urlencoded", 16384)
+		if !ok {
+			return
+		}
+		form, err := url.ParseQuery(string(body))
+		if err != nil || !singleValues(form) || c.Request.URL.RawQuery != "" || form.Get("grant_type") != "authorization_code" || form.Get("resource") != resource {
 			c.JSON(400, gin.H{"error": "invalid_request"})
 			return
 		}
@@ -81,7 +90,7 @@ func (s *Server) assistantRoutes(r *gin.Engine, ad *gin.RouterGroup) {
 			s.fail(c, err)
 			return
 		}
-		token, err := svc.Exchange(c.Request.Context(), c.PostForm("client_id"), c.PostForm("redirect_uri"), c.PostForm("code"), c.PostForm("code_verifier"))
+		token, err := svc.Exchange(c.Request.Context(), form.Get("client_id"), form.Get("redirect_uri"), form.Get("code"), form.Get("code_verifier"))
 		if err != nil {
 			c.JSON(400, gin.H{"error": "invalid_grant"})
 			return
@@ -98,7 +107,7 @@ func (s *Server) registerAssistant(c *gin.Context) {
 		Redirects []string `json:"redirect_uris"`
 		Method    string   `json:"token_endpoint_auth_method"`
 	}
-	if !bind(c, &in) {
+	if !connectorJSON(c, &in, 16384) {
 		return
 	}
 	svc, err := s.Marketing.Configured(db.MarketingClients(c.Request.Context()), s.Secrets, "claude", "chatgpt")
@@ -123,7 +132,7 @@ func (s *Server) assistantConsent(c *gin.Context) {
 		marketing.Consent
 		State string `json:"state"`
 	}
-	if !bind(c, &in) {
+	if !connectorJSON(c, &in, 16384) {
 		return
 	}
 	if in.State == "" || len(in.State) > 1024 || c.GetHeader("X-MD-Mobile") != "" {
@@ -149,9 +158,21 @@ func (s *Server) assistantCall(c *gin.Context) {
 		return
 	}
 	token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
-	if !ok || len(token) != 52 {
+	if !ok || len(token) != 52 || len(c.Request.Header.Values("Authorization")) != 1 {
 		c.Header("WWW-Authenticate", `Bearer resource_metadata="`+issuer+`/.well-known/oauth-protected-resource/api/v1/marketing/mcp", scope="`+scope+`"`)
 		c.AbortWithStatus(401)
+		return
+	}
+	var call struct {
+		JSONRPC string          `json:"jsonrpc"`
+		ID      json.RawMessage `json:"id"`
+		Method  string          `json:"method"`
+		Params  struct {
+			Name      string            `json:"name"`
+			Arguments map[string]string `json:"arguments"`
+		} `json:"params"`
+	}
+	if !connectorJSON(c, &call, 16384) {
 		return
 	}
 	ctx := c.Request.Context()
@@ -164,21 +185,6 @@ func (s *Server) assistantCall(c *gin.Context) {
 	if err != nil {
 		c.Header("WWW-Authenticate", `Bearer resource_metadata="`+issuer+`/.well-known/oauth-protected-resource/api/v1/marketing/mcp", scope="`+scope+`"`)
 		c.AbortWithStatus(401)
-		return
-	}
-	var call struct {
-		JSONRPC string          `json:"jsonrpc"`
-		ID      json.RawMessage `json:"id"`
-		Method  string          `json:"method"`
-		Params  struct {
-			Name      string `json:"name"`
-			Arguments struct {
-				Brief   string `json:"brief"`
-				Channel string `json:"channel"`
-			} `json:"arguments"`
-		} `json:"params"`
-	}
-	if !bind(c, &call) {
 		return
 	}
 	if call.JSONRPC != "2.0" || len(call.ID) == 0 {
@@ -199,9 +205,9 @@ func (s *Server) assistantCall(c *gin.Context) {
 				"properties": gin.H{"brief": gin.H{"type": "string", "maxLength": 1000, "minLength": 1}, "channel": gin.H{"type": "string", "enum": []string{"facebook", "whatsapp"}}}},
 		}}}
 	case "tools/call":
-		args := call.Params.Arguments
-		if call.Params.Name != "submit_campaign_brief" || strings.TrimSpace(args.Brief) == "" || len([]rune(args.Brief)) > 1000 ||
-			(args.Channel != "facebook" && args.Channel != "whatsapp") {
+		brief, channel := call.Params.Arguments["brief"], call.Params.Arguments["channel"]
+		if len(call.Params.Arguments) != 2 || call.Params.Name != "submit_campaign_brief" || strings.TrimSpace(brief) == "" || len([]rune(brief)) > 1000 ||
+			(channel != "facebook" && channel != "whatsapp") {
 			reply["error"] = gin.H{"code": -32602, "message": "Invalid tool or brief"}
 			break
 		}
@@ -212,7 +218,7 @@ func (s *Server) assistantCall(c *gin.Context) {
 			return
 		}
 		cost := svc.DraftCost()
-		lease, err := svc.Reserve(ctx, who, client, token, args.Channel, strings.TrimSpace(args.Brief), cost)
+		lease, err := svc.Reserve(ctx, who, client, token, channel, strings.TrimSpace(brief), cost)
 		if err != nil {
 			reply["error"] = gin.H{"code": -32000, "message": "Brief blocked. Check marketing security, duplicate submissions and connection limits."}
 			break
@@ -226,7 +232,7 @@ func (s *Server) assistantCall(c *gin.Context) {
 			return
 		}
 		id[6], id[8] = id[6]&15|64, id[8]&63|128
-		in := marketing.Input{ID: fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:]), Action: "save", Brief: args.Brief, Channel: args.Channel}
+		in := marketing.Input{ID: fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:]), Action: "save", Brief: brief, Channel: channel}
 		if cost > 0 {
 			days, err := s.Menu.CustomerMenu(ctx)
 			if err != nil {

@@ -75,7 +75,8 @@ func TestAssistantOnlySubmitsBriefAfterPersonalConsent(t *testing.T) {
 	params := `{"name":"submit_campaign_brief","arguments":{"brief":"Dinner","channel":"facebook"}}`
 	send("POST", root+"mcp", response.Token, `{"jsonrpc":"2.0","method":"ping","id":1}{}`, 400)
 	send("POST", root+"mcp", response.Token, `{"id":1,"id":2,"jsonrpc":"2.0","method":"ping"}`, 400)
-	for _, extra := range []string{`"publish":true`, `"Brief":"Other"`} {
+	send("POST", root+"mcp", response.Token, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":`+strings.Replace(params, `"brief"`, `"Brief":"Other","brief"`, 1)+`}`, 400)
+	for _, extra := range []string{`"publish":"true"`, `"audience":"other"`} {
 		if !strings.Contains(call("tools/call", strings.Replace(params, `"brief"`, extra+`,"brief"`, 1)), "error") {
 			t.Fatal("unexpected tool arguments accepted")
 		}
