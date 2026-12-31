@@ -15,9 +15,17 @@ type Job = Omit<Card, "lines"> & {
   history?: { line?: string; action: string; actor: string; chef?: string }[];
 };
 
+function QueueFrame({children}: {children: React.ReactNode}) {
+  return <View style={{flex:1}}>{children}</View>;
+}
+
 export default function Work() {
+  return <WorkQueue />;
+}
+
+export function WorkQueue({ initial }: { initial?: "Kitchen" | "Deliveries" }) {
   const { user, config, ready } = useSession();
-  const [selection, setSelection] = useState<"Kitchen" | "Deliveries">();
+  const [selection, setSelection] = useState<"Kitchen" | "Deliveries" | undefined>(initial);
   const [date, setDate] = useState<string>();
   if (!ready) return <Screen><Loading /></Screen>;
   const areas = staffAreas(user);
@@ -25,9 +33,10 @@ export default function Work() {
   const area = selection && areas.includes(selection) ? selection : areas[0];
   const day = date ?? config?.today;
   if (!day) return <Screen><Empty title="Schedule unavailable" body="Check your connection and reopen the app." /></Screen>;
-  return <Screen>
+  const Frame = initial ? QueueFrame : Screen;
+  return <Frame>
     <View style={s.head}>
-      <View style={s.row}>{areas.map(title => <Button key={title} label={title} variant={title === area ? "primary" : "ghost"} onPress={() => setSelection(title)} />)}</View>
+      <View style={s.row}>{!initial && areas.map(title => <Button key={title} label={title} variant={title === area ? "primary" : "ghost"} onPress={() => setSelection(title)} />)}</View>
       <View style={s.row}>
         <Button label="‹" variant="ghost" onPress={() => setDate(addDays(day, -1))} />
         <Text style={{flex: 1, textAlign: "center", fontWeight: font.bold}}>{longDay(day)}</Text>
@@ -35,7 +44,7 @@ export default function Work() {
       </View>
     </View>
     <Jobs key={user.id + area + day} user={user} day={day} kitchen={area === "Kitchen"} />
-  </Screen>;
+  </Frame>;
 }
 
 function Jobs({user, day, kitchen}: {user: User; day: string; kitchen: boolean}) {

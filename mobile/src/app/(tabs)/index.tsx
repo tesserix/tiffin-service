@@ -1,3 +1,4 @@
+import { Dashboard } from "@/components/admin/Dashboard";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -18,7 +19,11 @@ const closedText: Record<string, string> = {
   sold_out: "This day is fully booked.",
 };
 
-export default function MenuScreen() {
+export default function Home() {
+  return process.env.EXPO_PUBLIC_PORTAL === "admin" ? <Dashboard /> : <MenuScreen />;
+}
+
+function MenuScreen() {
   const { config, user } = useSession();
   const { cart, meals, setQty, prune } = useCart();
   const [days, setDays] = useState<MenuDay[] | null>(null);

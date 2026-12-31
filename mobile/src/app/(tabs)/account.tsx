@@ -1,3 +1,5 @@
+import { router } from "expo-router";
+import { staffAreas } from "@/lib/portal";
 import { useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Button, Loading, Screen } from "@/components/ui";
@@ -43,6 +45,28 @@ function AccountForm() {
       setBusy(false);
     }
   };
+  if (process.env.EXPO_PUBLIC_PORTAL === "admin") {
+    return (
+      <Screen>
+        <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }}>
+          <Text style={s.title}>Mother’s Den Admin</Text>
+          {user ? (
+            <>
+              <Text>{user.email}</Text>
+              <Text style={s.sub}>{staffAreas(user).length
+                ? "Open Home to see the tools available to your account."
+                : "This account has no kitchen or delivery access. Sign out to try another Google account."}</Text>
+              <Button label="Sign out" variant="ghost" onPress={logout} />
+            </>
+          ) : (
+            <Button label={busy ? "Opening…" : "Continue with Google"} disabled={busy} onPress={() => guard(async () => { await login(); router.replace("/"); })} />
+          )}
+          {error && <Text style={s.error} accessibilityRole="alert">{error}</Text>}
+        </ScrollView>
+      </Screen>
+    );
+  }
+
 
   return (
     <Screen>
@@ -51,7 +75,7 @@ function AccountForm() {
           {!user ? (
             <>
               <Text style={s.title}>Welcome to Mother’s Den</Text>
-              <Text style={s.sub}>Browse freely. Sign in to order, track meals or access your kitchen workspace.</Text>
+              <Text style={s.sub}>Browse freely. Sign in to order, track meals or manage your details.</Text>
               <Field label="Referral code (optional)" placeholder="MD-XXXX-XXXX" value={referral} autoCapitalize="characters" autoCorrect={false} onChangeText={setReferral} />
               <Text style={s.sub}>New customers with a code earn 100 points once delivered food from one order exceeds A$30, excluding delivery fees.</Text>
               <Button label={busy ? "Opening Google…" : "Continue with Google"} disabled={busy} onPress={() => guard(async () => {
