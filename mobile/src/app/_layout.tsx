@@ -18,6 +18,9 @@ function Navigation() {
       <StatusBar style="dark" />
       <Stack key={user?.id ?? "guest"} screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(tabs)" />
+        <Stack.Protected guard={process.env.EXPO_PUBLIC_PORTAL === "admin" && !!user}>
+          <Stack.Screen name="manage" options={{ headerShown: true, title: "Workspace", headerBackTitle: "Home" }} />
+        </Stack.Protected>
         <Stack.Protected guard={process.env.EXPO_PUBLIC_PORTAL !== "admin"}>
           <Stack.Screen name="checkout" options={{ presentation: "modal" }} />
         </Stack.Protected>

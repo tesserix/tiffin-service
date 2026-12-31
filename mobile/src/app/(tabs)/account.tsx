@@ -1,9 +1,8 @@
-import { openBrowserAsync } from "expo-web-browser";
 import { staffAreas } from "@/lib/portal";
 import { useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Button, Loading, Screen } from "@/components/ui";
-import { api, staffURL } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { color, font, radius } from "@/lib/theme";
 
@@ -54,16 +53,13 @@ function AccountForm() {
             <>
               <Text>{user.email}</Text>
               <Text style={s.sub}>{staffAreas(user).length
-                ? "Open Work for your kitchen or delivery tasks."
+                ? "Open Home to see the tools available to your account."
                 : "This account has no kitchen or delivery access. Sign out to try another Google account."}</Text>
               <Button label="Sign out" variant="ghost" onPress={logout} />
             </>
           ) : (
             <Button label={busy ? "Opening…" : "Continue with Google"} disabled={busy} onPress={() => guard(() => login())} />
           )}
-          <Button label="Open full admin in browser" variant="ghost" disabled={busy}
-            onPress={() => guard(async () => { await openBrowserAsync(staffURL + "/admin"); })} />
-          <Text style={s.sub}>The browser uses a separate sign-in session.</Text>
           {error && <Text style={s.error} accessibilityRole="alert">{error}</Text>}
         </ScrollView>
       </Screen>

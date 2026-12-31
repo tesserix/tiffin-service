@@ -1,5 +1,6 @@
+import { Dashboard } from "@/components/admin/Dashboard";
 import { Image } from "expo-image";
-import { Redirect, router } from "expo-router";
+import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { availableItem, matchesDish, mealPrice, parseItem } from "@/lib/portal";
 import { TextInput, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -19,7 +20,7 @@ const closedText: Record<string, string> = {
 };
 
 export default function Home() {
-  return process.env.EXPO_PUBLIC_PORTAL === "admin" ? <Redirect href="/work" /> : <MenuScreen />;
+  return process.env.EXPO_PUBLIC_PORTAL === "admin" ? <Dashboard /> : <MenuScreen />;
 }
 
 function MenuScreen() {

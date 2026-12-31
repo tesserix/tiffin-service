@@ -15,10 +15,12 @@ Each job signs its APK with a disposable key and lists its SHA-256 in the run su
 
 - **mothersden-customer.apk** — Browse the menu, then use Account → Continue
   with Google. Check that Orders and Rewards open and Work is absent.
-- **mothersden-admin.apk** — Use Continue with Google with an authorized
-  staff account. Work shows Kitchen or Deliveries according to server roles.
-  Confirm that a regular customer sees no staff tools. Open full admin in
-  browser uses the live web portal with its own Google session.
+- **mothersden-admin.apk** — Use Continue with Google. Open Home. Owners
+  should see a dashboard, service, planning and business tools. Check the
+  menu for a future date, customer search, finance and inventory reports.
+  Chefs should see kitchen tools and drivers should see deliveries. Verify
+  a regular customer sees only the account screen. Test Android Back from
+  a tool, sign out, then reopen and check that protected screens are gone.
 
-After signing out, reopen the app and confirm private screens need sign-in.
-If the browser stays signed in, sign out there separately.
+Use a controlled environment for write tests. Do not change live orders,
+permissions or settings just to verify navigation.

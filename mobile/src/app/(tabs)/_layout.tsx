@@ -10,7 +10,7 @@ export default function TabsLayout() {
   return (
     <Tabs screenOptions={{ headerShown: false, tabBarActiveTintColor: color.brand, tabBarInactiveTintColor: color.muted,
       tabBarLabelStyle: { fontWeight: font.semi, fontSize: 12, marginBottom: 10 }, tabBarIconStyle: { display: "none" }, tabBarStyle: { borderTopColor: color.line } }}>
-      <Tabs.Screen name="index" options={{ title: "Menu", href: portal === "admin" ? null : "/" }} />
+      <Tabs.Screen name="index" options={{ title: portal === "admin" ? "Home" : "Menu" }} />
       <Tabs.Protected guard={portal !== "admin"}>
       <Tabs.Screen name="rewards" options={{ title: "Rewards" }} />
       <Tabs.Screen name="orders" options={{ title: "Orders" }} />
