@@ -25,7 +25,7 @@ export default function Work() {
 
 export function WorkQueue({ initial }: { initial?: "Kitchen" | "Deliveries" }) {
   const { user, config, ready } = useSession();
-  const [selection, setSelection] = useState<"Kitchen" | "Deliveries">(initial);
+  const [selection, setSelection] = useState<"Kitchen" | "Deliveries" | undefined>(initial);
   const [date, setDate] = useState<string>();
   if (!ready) return <Screen><Loading /></Screen>;
   const areas = staffAreas(user);
@@ -36,7 +36,7 @@ export function WorkQueue({ initial }: { initial?: "Kitchen" | "Deliveries" }) {
   const Frame = initial ? QueueFrame : Screen;
   return <Frame>
     <View style={s.head}>
-      <View style={s.row}>{areas.map(title => <Button key={title} label={title} variant={title === area ? "primary" : "ghost"} onPress={() => setSelection(title)} />)}</View>
+      <View style={s.row}>{!initial && areas.map(title => <Button key={title} label={title} variant={title === area ? "primary" : "ghost"} onPress={() => setSelection(title)} />)}</View>
       <View style={s.row}>
         <Button label="‹" variant="ghost" onPress={() => setDate(addDays(day, -1))} />
         <Text style={{flex: 1, textAlign: "center", fontWeight: font.bold}}>{longDay(day)}</Text>

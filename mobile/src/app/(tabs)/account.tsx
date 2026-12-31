@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { staffAreas } from "@/lib/portal";
 import { useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -58,7 +59,7 @@ function AccountForm() {
               <Button label="Sign out" variant="ghost" onPress={logout} />
             </>
           ) : (
-            <Button label={busy ? "Opening…" : "Continue with Google"} disabled={busy} onPress={() => guard(() => login())} />
+            <Button label={busy ? "Opening…" : "Continue with Google"} disabled={busy} onPress={() => guard(async () => { await login(); router.replace("/"); })} />
           )}
           {error && <Text style={s.error} accessibilityRole="alert">{error}</Text>}
         </ScrollView>

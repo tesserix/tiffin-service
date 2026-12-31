@@ -80,7 +80,7 @@ function Dish({item, done}: {item?: Item; done: () => void}) {
   const [price, setPrice] = useState(item ? (item.price_cents/100).toFixed(2) : "");
   const [active, setActive] = useState(item?.active ?? false);
   return <View style={s.card}>
-    {item?.photo_key ? <><Photo photoKey={item.photo_key} style={{height:150}} />
+    {item?.photo_key ? <><Photo name={item.name} photoKey={item.photo_key} style={{height:150}} />
       <Choice label="Available for sale" checked={active} toggle={() => setActive(!active)} /></> :
       <Text style={s.note}>Draft only. Add a photo on the owner site before selling.</Text>}
     <Input label="Dish name" value={name} onChangeText={setName} />
