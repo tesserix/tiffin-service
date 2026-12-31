@@ -32,6 +32,9 @@ def find(label: str, *, scroll: bool = False) -> tuple[int, int]:
     attempts = 0
     while time.monotonic() < deadline:
         nodes = screen()
+        if label in nodes:
+            print("Found", label, flush=True)
+            return nodes[label]
         for text, center in nodes.items():
             if " ".join(label.casefold().split()) in " ".join(text.casefold().split()):
                 print("Found", label, flush=True)
