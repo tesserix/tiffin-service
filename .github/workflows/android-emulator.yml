@@ -31,25 +31,30 @@ jobs:
           node-version: "24.24.0"
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec expo prebuild --platform android --no-install
-      - name: Build unmodified admin app for the emulator
-        working-directory: mobile/android
-        run: |
-          export JAVA_HOME="$JAVA_HOME_21_X64"
-          ./gradlew :app:assembleRelease --max-workers 2 -PreactNativeArchitectures=x86_64
-          ./gradlew --stop
-      - name: Boot Android and verify the signed-out app
+      - name: Boot Android 15
         run: |
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           sudo chmod 666 /dev/kvm
           image="system-images;android-35;google_apis;x86_64"
           sdkmanager --install "emulator" "$image" >/dev/null
-          echo no | avdmanager create avd -f -n staff -k "$image" --device pixel_6
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -f -n staff -k "$image" --device pixel_6 -p "$ANDROID_AVD_HOME/staff.avd"
+          test -s "$ANDROID_AVD_HOME/staff.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/staff.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/staff.ini"
+          emulator -list-avds | grep -F staff
           emulator -avd staff -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -cores 2 -memory 2048 >"$RUNNER_TEMP/emulator.log" 2>&1 &
           timeout 300 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
           adb shell input keyevent 82
+          adb shell settings put system screen_off_timeout 3600000
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
+      - name: Build unmodified admin app and verify sign-in screen
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          (cd android && ./gradlew :app:assembleRelease --max-workers 2 -PreactNativeArchitectures=x86_64)
+          adb shell input keyevent 82
           adb install android/app/build/outputs/apk/release/app-release.apk
           python3 tests/android/workspace.py signed-out
       - name: Build isolated test bundle and exercise staff roles
@@ -61,7 +66,7 @@ jobs:
           grep -q 'await fixtureFetch(' src/lib/api.ts
           grep -q 'from "./fixtures"' src/lib/session.tsx
           export JAVA_HOME="$JAVA_HOME_21_X64"
-          (cd android && ./gradlew :app:assembleRelease --no-daemon --max-workers 2 -PreactNativeArchitectures=x86_64)
+          (cd android && ./gradlew :app:assembleRelease --max-workers 2 -PreactNativeArchitectures=x86_64)
           adb shell am force-stop "$APP"
           adb install -r android/app/build/outputs/apk/release/app-release.apk
           python3 tests/android/workspace.py roles
