@@ -1,7 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 
 export const API_URL = "https://mothersden.fe3dr.com";
-const staffURL = "https://admin-mothersden.fe3dr.com";
+export const staffURL = "https://admin-mothersden.fe3dr.com";
 let expire: (() => void) | undefined;
 export function onExpiry(callback?: () => void) {
   expire = callback;

@@ -18,3 +18,52 @@ jobs:
         with:
           node-version: '24.24.0'
       - run: node --test mobile/tests/*.test.mjs
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        portal: [customer, admin]
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      CI: '1'
+      EXPO_PUBLIC_PORTAL: ${{ matrix.portal }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: '10.34.10'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.24.0'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc --noEmit && pnpm exec eslint src
+      - run: pnpm exec expo prebuild --platform android --no-install
+      - name: Build standalone APK for Android phones
+        working-directory: mobile/android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          ./gradlew :app:assembleRelease --no-daemon --max-workers 2 \
+            -PreactNativeArchitectures=arm64-v8a
+      - name: Verify package and test signature
+        run: |
+          apk="mothersden-$EXPO_PUBLIC_PORTAL.apk"
+          mv android/app/build/outputs/apk/release/app-release.apk "$apk"
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
+          grep -F "package: name='app.tesserix.tiffin.$EXPO_PUBLIC_PORTAL.test'" "$RUNNER_TEMP/badging"
+          sha256sum "$apk" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: mobile/mothersden-${{ matrix.portal }}.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 30

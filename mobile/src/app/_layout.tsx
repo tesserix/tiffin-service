@@ -18,7 +18,9 @@ function Navigation() {
       <StatusBar style="dark" />
       <Stack key={user?.id ?? "guest"} screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="checkout" options={{ presentation: "modal" }} />
+        <Stack.Protected guard={process.env.EXPO_PUBLIC_PORTAL !== "admin"}>
+          <Stack.Screen name="checkout" options={{ presentation: "modal" }} />
+        </Stack.Protected>
       </Stack>
     </CartProvider>
   );

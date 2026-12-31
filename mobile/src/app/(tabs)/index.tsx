@@ -1,5 +1,5 @@
 import { Image } from "expo-image";
-import { router } from "expo-router";
+import { Redirect, router } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { availableItem, matchesDish, mealPrice, parseItem } from "@/lib/portal";
 import { TextInput, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -18,7 +18,11 @@ const closedText: Record<string, string> = {
   sold_out: "This day is fully booked.",
 };
 
-export default function MenuScreen() {
+export default function Home() {
+  return process.env.EXPO_PUBLIC_PORTAL === "admin" ? <Redirect href="/work" /> : <MenuScreen />;
+}
+
+function MenuScreen() {
   const { config, user } = useSession();
   const { cart, meals, setQty, prune } = useCart();
   const [days, setDays] = useState<MenuDay[] | null>(null);

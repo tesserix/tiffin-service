@@ -1,7 +1,9 @@
+import { openBrowserAsync } from "expo-web-browser";
+import { staffAreas } from "@/lib/portal";
 import { useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Button, Loading, Screen } from "@/components/ui";
-import { api } from "@/lib/api";
+import { api, staffURL } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { color, font, radius } from "@/lib/theme";
 
@@ -43,6 +45,31 @@ function AccountForm() {
       setBusy(false);
     }
   };
+  if (process.env.EXPO_PUBLIC_PORTAL === "admin") {
+    return (
+      <Screen>
+        <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }}>
+          <Text style={s.title}>Mother’s Den Admin</Text>
+          {user ? (
+            <>
+              <Text>{user.email}</Text>
+              <Text style={s.sub}>{staffAreas(user).length
+                ? "Open Work for your kitchen or delivery tasks."
+                : "This account has no kitchen or delivery access. Sign out to try another Google account."}</Text>
+              <Button label="Sign out" variant="ghost" onPress={logout} />
+            </>
+          ) : (
+            <Button label={busy ? "Opening…" : "Continue with Google"} disabled={busy} onPress={() => guard(() => login())} />
+          )}
+          <Button label="Open full admin in browser" variant="ghost" disabled={busy}
+            onPress={() => guard(async () => { await openBrowserAsync(staffURL + "/admin"); })} />
+          <Text style={s.sub}>The browser uses a separate sign-in session.</Text>
+          {error && <Text style={s.error} accessibilityRole="alert">{error}</Text>}
+        </ScrollView>
+      </Screen>
+    );
+  }
+
 
   return (
     <Screen>
@@ -51,7 +78,7 @@ function AccountForm() {
           {!user ? (
             <>
               <Text style={s.title}>Welcome to Mother’s Den</Text>
-              <Text style={s.sub}>Browse freely. Sign in to order, track meals or access your kitchen workspace.</Text>
+              <Text style={s.sub}>Browse freely. Sign in to order, track meals or manage your details.</Text>
               <Field label="Referral code (optional)" placeholder="MD-XXXX-XXXX" value={referral} autoCapitalize="characters" autoCorrect={false} onChangeText={setReferral} />
               <Text style={s.sub}>New customers with a code earn 100 points once delivered food from one order exceeds A$30, excluding delivery fees.</Text>
               <Button label={busy ? "Opening Google…" : "Continue with Google"} disabled={busy} onPress={() => guard(async () => {
